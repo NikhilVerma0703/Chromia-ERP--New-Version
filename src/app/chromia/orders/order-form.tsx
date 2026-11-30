@@ -61,16 +61,17 @@ const primary =
 
 /**
  * Order Entry (Orders, 17 Nov 2026) — a new order, or one opened from its
- * Customer Name to change. Ten Order Details (Printing Completed? last,
- * 21 Nov 2026), then DELIVERY STATUS: Actual
- * Delivery Date, Person In-Charge, Reference Photo and Remarks. Only the
- * customer's name is required. Status follows the Actual Delivery Date:
- * Pending without one, Order Completed with one.
+ * Customer Name to change. Nine Order Details, then DELIVERY STATUS:
+ * Printing Completed? (first since 30 Nov 2026), Actual Delivery Date,
+ * Person In-Charge, Remarks and the Reference Photo. Only the customer's name
+ * is required. Status follows the Actual Delivery Date: Pending without one,
+ * Order Completed with one.
  *
- * `limited` is the Chromia Operator's form (19 Nov 2026): Customer Name and
- * Order Initiated By are not on it at all — not hidden, absent — and the
- * server keeps the order's own values for both (saveOrderAction). Every other
- * field, Requested and Actual Delivery Date included, is the operator's.
+ * `limited` is the Chromia Operator's form (30 Nov 2026), on an existing
+ * order only — the operator enters no new order: DELIVERY STATUS alone. The
+ * Order Details, Customer Name and Order Initiated By among them, are not on
+ * it at all — not hidden, absent — and the server writes nothing but the
+ * Delivery Status and the photo from an operator's save (saveOrderAction).
  */
 export function OrderForm({
   order,
@@ -131,82 +132,87 @@ export function OrderForm({
     <form onSubmit={onSubmit} className="flex flex-col gap-6" noValidate>
       <input type="hidden" name="id" value={initial.id} />
       <div key={round} className="flex flex-col gap-6">
-        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-          {limited ? null : (
-            <>
-              <Field label="Customer Name *" htmlFor="customerName" error={errors?.customerName?.[0]}>
-                <input id="customerName" name="customerName" required list="order-customers" defaultValue={initial.customerName} maxLength={120} className={field} />
-                <datalist id="order-customers">
-                  {customerNames.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-              </Field>
-              <Field label={ORDER_INITIATED_BY_LABEL} htmlFor="requestedBy" error={errors?.requestedBy?.[0]}>
-                <input id="requestedBy" name="requestedBy" defaultValue={initial.requestedBy} maxLength={120} className={field} />
-              </Field>
-            </>
-          )}
-          <Field label="Design Name" htmlFor="designName" error={errors?.designName?.[0]}>
-            <input id="designName" name="designName" defaultValue={initial.designName} maxLength={120} className={field} />
-          </Field>
-          <Field label="Base Material Name" htmlFor="baseMaterialName" error={errors?.baseMaterialName?.[0]}>
-            <input id="baseMaterialName" name="baseMaterialName" list="order-materials" defaultValue={initial.baseMaterialName} maxLength={120} className={field} />
-            <datalist id="order-materials">
-              {baseMaterials.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Printing File Name" htmlFor="printingFileName" error={errors?.printingFileName?.[0]}>
-            <input id="printingFileName" name="printingFileName" list="order-files" defaultValue={initial.printingFileName} maxLength={160} className={field} />
-            <datalist id="order-files">
-              {fileNames.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Quantity of Slabs" htmlFor="quantity" error={errors?.quantity?.[0]}>
-            <input id="quantity" name="quantity" inputMode="numeric" defaultValue={initial.quantity} className={field} />
-          </Field>
-          <Field label="Thickness of Slabs" htmlFor="thickness" error={errors?.thickness?.[0] ?? errors?.thicknessOther?.[0]}>
-            <select id="thickness" name="thickness" value={thickness} onChange={(e) => setThickness(e.target.value)} className={selectField}>
-              <option value="">Select</option>
-              {ORDER_THICKNESS_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-              <option value={ORDER_OTHERS}>Others</option>
-            </select>
-            {thickness === ORDER_OTHERS ? (
-              <div className="flex gap-2">
-                <input name="thicknessOther" inputMode="decimal" defaultValue={initial.thicknessOther} placeholder="e.g. 1.8" aria-label="Other thickness" className={field} />
-                <select name="thicknessUnit" defaultValue="cm" aria-label="Unit" className={`${selectField} w-24 shrink-0`}>
-                  <option value="cm">cm</option>
-                  <option value="mm">mm</option>
-                </select>
-              </div>
-            ) : null}
-          </Field>
-          <Field label="Finishing Type" htmlFor="finishing" error={errors?.finishing?.[0] ?? errors?.finishingOther?.[0]}>
-            <select id="finishing" name="finishing" value={finishing} onChange={(e) => setFinishing(e.target.value)} className={selectField}>
-              <option value="">Select</option>
-              {ORDER_FINISHING_OPTIONS.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-              <option value={ORDER_OTHERS}>Others</option>
-            </select>
-            {finishing === ORDER_OTHERS ? (
-              <input name="finishingOther" defaultValue={initial.finishingOther} maxLength={60} placeholder="Type the finishing type" aria-label="Other finishing type" className={field} />
-            ) : null}
-          </Field>
-          <Field label="Requested Delivery Date" htmlFor="requestedDeliveryDate" error={errors?.requestedDeliveryDate?.[0]}>
-            <input id="requestedDeliveryDate" name="requestedDeliveryDate" type="date" defaultValue={initial.requestedDeliveryDate} className={field} />
-          </Field>
-          {/* Every role's, the Chromia Operator's included (21 Nov 2026). */}
+        {limited ? null : (
+          <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Customer Name *" htmlFor="customerName" error={errors?.customerName?.[0]}>
+              <input id="customerName" name="customerName" required list="order-customers" defaultValue={initial.customerName} maxLength={120} className={field} />
+              <datalist id="order-customers">
+                {customerNames.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </Field>
+            <Field label={ORDER_INITIATED_BY_LABEL} htmlFor="requestedBy" error={errors?.requestedBy?.[0]}>
+              <input id="requestedBy" name="requestedBy" defaultValue={initial.requestedBy} maxLength={120} className={field} />
+            </Field>
+            <Field label="Design Name" htmlFor="designName" error={errors?.designName?.[0]}>
+              <input id="designName" name="designName" defaultValue={initial.designName} maxLength={120} className={field} />
+            </Field>
+            <Field label="Base Material Name" htmlFor="baseMaterialName" error={errors?.baseMaterialName?.[0]}>
+              <input id="baseMaterialName" name="baseMaterialName" list="order-materials" defaultValue={initial.baseMaterialName} maxLength={120} className={field} />
+              <datalist id="order-materials">
+                {baseMaterials.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </Field>
+            <Field label="Printing File Name" htmlFor="printingFileName" error={errors?.printingFileName?.[0]}>
+              <input id="printingFileName" name="printingFileName" list="order-files" defaultValue={initial.printingFileName} maxLength={160} className={field} />
+              <datalist id="order-files">
+                {fileNames.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </Field>
+            <Field label="Quantity of Slabs" htmlFor="quantity" error={errors?.quantity?.[0]}>
+              <input id="quantity" name="quantity" inputMode="numeric" defaultValue={initial.quantity} className={field} />
+            </Field>
+            <Field label="Thickness of Slabs" htmlFor="thickness" error={errors?.thickness?.[0] ?? errors?.thicknessOther?.[0]}>
+              <select id="thickness" name="thickness" value={thickness} onChange={(e) => setThickness(e.target.value)} className={selectField}>
+                <option value="">Select</option>
+                {ORDER_THICKNESS_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+                <option value={ORDER_OTHERS}>Others</option>
+              </select>
+              {thickness === ORDER_OTHERS ? (
+                <div className="flex gap-2">
+                  <input name="thicknessOther" inputMode="decimal" defaultValue={initial.thicknessOther} placeholder="e.g. 1.8" aria-label="Other thickness" className={field} />
+                  <select name="thicknessUnit" defaultValue="cm" aria-label="Unit" className={`${selectField} w-24 shrink-0`}>
+                    <option value="cm">cm</option>
+                    <option value="mm">mm</option>
+                  </select>
+                </div>
+              ) : null}
+            </Field>
+            <Field label="Finishing Type" htmlFor="finishing" error={errors?.finishing?.[0] ?? errors?.finishingOther?.[0]}>
+              <select id="finishing" name="finishing" value={finishing} onChange={(e) => setFinishing(e.target.value)} className={selectField}>
+                <option value="">Select</option>
+                {ORDER_FINISHING_OPTIONS.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+                <option value={ORDER_OTHERS}>Others</option>
+              </select>
+              {finishing === ORDER_OTHERS ? (
+                <input name="finishingOther" defaultValue={initial.finishingOther} maxLength={60} placeholder="Type the finishing type" aria-label="Other finishing type" className={field} />
+              ) : null}
+            </Field>
+            <Field label="Requested Delivery Date" htmlFor="requestedDeliveryDate" error={errors?.requestedDeliveryDate?.[0]}>
+              <input id="requestedDeliveryDate" name="requestedDeliveryDate" type="date" defaultValue={initial.requestedDeliveryDate} className={field} />
+            </Field>
+          </div>
+        )}
+
+        <div className="bg-brand-50 border-brand-200 rounded-xl border px-5 py-2.5 text-center">
+          <h3 className="text-brand-800 text-[17px] font-bold tracking-[0.12em]">DELIVERY STATUS</h3>
+        </div>
+
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+          {/* First in DELIVERY STATUS (30 Nov 2026); every role's, the Chromia Operator's included. */}
           <Field label="Printing Completed?" htmlFor="printingCompleted" error={errors?.printingCompleted?.[0]}>
             <select id="printingCompleted" name="printingCompleted" defaultValue={initial.printingCompleted} className={selectField}>
               <option value="">Select</option>
@@ -217,13 +223,6 @@ export function OrderForm({
               ))}
             </select>
           </Field>
-        </div>
-
-        <div className="bg-brand-50 border-brand-200 rounded-xl border px-5 py-2.5 text-center">
-          <h3 className="text-brand-800 text-[17px] font-bold tracking-[0.12em]">DELIVERY STATUS</h3>
-        </div>
-
-        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
           <Field
             label="Actual Delivery Date"
             htmlFor="actualDeliveryDate"
@@ -246,7 +245,7 @@ export function OrderForm({
           <Field label="Person In-Charge Name" htmlFor="personInCharge" error={errors?.personInCharge?.[0]}>
             <input id="personInCharge" name="personInCharge" defaultValue={initial.personInCharge} maxLength={120} className={field} />
           </Field>
-          <Field label="Remarks" htmlFor="remarks" error={errors?.remarks?.[0]} className="sm:col-span-2 lg:col-span-1">
+          <Field label="Remarks" htmlFor="remarks" error={errors?.remarks?.[0]}>
             <textarea id="remarks" name="remarks" defaultValue={initial.remarks} maxLength={1000} rows={2} className={`${field} h-auto min-h-11 py-2.5`} />
           </Field>
         </div>
@@ -277,14 +276,16 @@ export function OrderForm({
         <FormError message={state.error} />
         {state.savedAt && !editing && !state.error ? (
           <p className="text-status-done text-sm font-medium" role="status">
-            {state.savedCustomer ? `Order for ${state.savedCustomer} saved` : 'Order saved'} — it is at the top of Recent Orders.
+            {state.savedCustomer ? `Order for ${state.savedCustomer} saved` : 'Order saved'} — it is at the top of ORDERS.
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-4">
           <button type="submit" disabled={busy} className={primary}>
-            {busy ? (isReturning ? 'Saved — returning…' : 'Saving…') : editing ? 'Update Order' : 'Save Order'}
+            {busy ? (isReturning ? 'Saved — returning…' : 'Saving…') : limited ? 'Update Delivery Status' : editing ? 'Update Order' : 'Save Order'}
           </button>
-          <span className="text-muted text-sm">Only the customer name is required — the rest can be filled in later.</span>
+          <span className="text-muted text-sm">
+            {limited ? 'This login updates the Delivery Status only — the order’s details stay as they are.' : 'Only the customer name is required — the rest can be filled in later.'}
+          </span>
         </div>
       </div>
     </form>

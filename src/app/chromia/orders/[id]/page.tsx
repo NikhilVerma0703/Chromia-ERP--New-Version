@@ -21,9 +21,10 @@ export const dynamic = 'force-dynamic';
  * One order, opened from its Customer Name (Orders, 17 Nov 2026): the same
  * form, filled in. Entering the Actual Delivery Date is what completes it.
  *
- * The Chromia Operator opens it from its Design Name (19 Nov 2026) and gets
- * the operator's form: no Customer Name or Order Initiated By anywhere on the
- * page, the title included, and none of the customer names to pick from.
+ * The Chromia Operator opens it from its Design Name or Edit (19 Nov 2026)
+ * and gets the operator's form — DELIVERY STATUS only (30 Nov 2026): no
+ * Customer Name or Order Initiated By anywhere on the page, the title
+ * included, and none of the Order Details' lists to pick from.
  */
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePageUser();
@@ -32,8 +33,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const [order, customerNames, baseMaterials, fileNames] = await Promise.all([
     loadOrder(id),
     full ? loadCustomerNames() : Promise.resolve([]),
-    loadBaseMaterialNames(),
-    loadDesignFileNames(),
+    full ? loadBaseMaterialNames() : Promise.resolve([]),
+    full ? loadDesignFileNames() : Promise.resolve([]),
   ]);
   if (!order) notFound();
 
@@ -52,7 +53,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           </Link>
         }
       />
-      <SectionCard title="Update Order" accent="active">
+      <SectionCard title={full ? 'Update Order' : 'Update Delivery Status'} accent="active">
         <OrderForm
           key={order.id}
           // The operator's form carries no customer, not even in hidden fields.

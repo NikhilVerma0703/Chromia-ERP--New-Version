@@ -12,7 +12,7 @@ import { AppError, ErrorCode, isAppError } from '@/lib/chromia/errors';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/tier';
 import { currentUser } from '@/lib/rbac';
 import { createLogger } from '@/lib/chromia/logger';
-import { ORDER_FORM_FIELDS, parseOrderForm } from '@/lib/chromia/orders';
+import { deliveryStatusOf, ORDER_DELIVERY_FIELDS, ORDER_FORM_FIELDS, parseOrderForm } from '@/lib/chromia/orders';
 import { ORDER_PHOTO_MODEL } from '@/lib/chromia/server/repositories/order-repository';
 
 const log = createLogger('orders');
@@ -55,11 +55,14 @@ async function readPhoto(value: FormDataEntryValue | null): Promise<Photo | null
  * against the order, and any photo it had before is replaced. Nothing outside
  * chromia_order and its photos is read or written.
  *
- * THE CHROMIA OPERATOR (19 Nov 2026) has no Customer Name and no Order
- * Initiated By. Decided here from the signed-in login, not from the form: an
- * operator's save keeps the order's own two values whatever the request
- * carries (none, for a new order — a role that sees customers adds the name
- * later), and does not need a customer name to save.
+ * THE CHROMIA OPERATOR (30 Nov 2026; until then, 19 Nov 2026, every field
+ * but Customer Name and Order Initiated By) changes only an existing order's
+ * DELIVERY STATUS — Printing Completed?, Actual Delivery Date, Person
+ * In-Charge Name, Remarks — and its Reference Photo. Decided here from the
+ * signed-in login, not from the form: only those fields are read from an
+ * operator's request and only they are written, so the order keeps every
+ * other value (its customer included) whatever the request carries. An
+ * operator cannot enter a new order (the owner, 30 Nov 2026).
  */
 export async function saveOrderAction(_previous: OrderFormState, formData: FormData): Promise<OrderFormState> {
   const text = (key: string) => {
@@ -67,7 +70,10 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
     return typeof value === 'string' ? value : '';
   };
   const full = chromiaHasFullOrderAccess(await currentUser());
-  const parsed = parseOrderForm(Object.fromEntries(ORDER_FORM_FIELDS.map((key) => [key, text(key)])), { withCustomer: full });
+  const id = text('id').trim();
+  if (!full && !id) return { error: 'The Chromia Operator login cannot enter a new order. Ask the In-Charge or an admin.' };
+  const readable = full ? ORDER_FORM_FIELDS : ORDER_DELIVERY_FIELDS;
+  const parsed = parseOrderForm(Object.fromEntries(readable.map((key) => [key, text(key)])), { withCustomer: full });
   if (!parsed.ok) return { fieldErrors: parsed.fieldErrors, error: 'Check the highlighted fields.' };
 
   const original = await readPhoto(formData.get('photoOriginal'));
@@ -77,19 +83,18 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
   // One file alone is both the original and the edited copy.
   const pair = original || edited ? { original: (original ?? edited) as Photo, edited: (edited ?? original) as Photo } : null;
 
-  const id = text('id').trim();
   const values = parsed.values;
+  // What this save writes: every field, or — the operator's — the Delivery Status alone.
+  const written = full ? values : deliveryStatusOf(values);
+  let customer = values.customerName;
 
   try {
     const user = await requireActingUser();
     await prisma.$transaction(async (tx) => {
       const before = id ? await tx.chromiaOrder.findUnique({ where: { id } }) : null;
       if (id && !before) throw new Error('This order no longer exists. Reload the page.');
-      if (!full) {
-        // Not the operator's to set or see: kept as the order has them.
-        values.customerName = before?.customerName ?? '';
-        values.requestedBy = before?.requestedBy ?? null;
-      }
+      // Not the operator's to set or see: the order keeps its own customer (for the audit row).
+      if (!full) customer = before?.customerName ?? '';
 
       const orderId = before?.id ?? randomUUID();
       let photoIds: { photoOriginalId: string; photoEditedId: string } | null = null;
@@ -116,7 +121,7 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
       }
 
       if (before) {
-        await tx.chromiaOrder.update({ where: { id: orderId }, data: { ...values, ...photoIds, updatedById: user.id } });
+        await tx.chromiaOrder.update({ where: { id: orderId }, data: { ...written, ...photoIds, updatedById: user.id } });
       } else {
         await tx.chromiaOrder.create({ data: { id: orderId, ...values, ...photoIds, createdById: user.id, updatedById: user.id } });
       }
@@ -126,11 +131,16 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
           entityId: orderId,
           action: before ? AuditAction.UPDATE : AuditAction.CREATE,
           userId: user.id,
-          changes: { customerName: values.customerName, delivered: values.actualDeliveryDate !== null, newPhoto: pair !== null },
+          changes: {
+            customerName: customer,
+            delivered: written.actualDeliveryDate !== null,
+            newPhoto: pair !== null,
+            ...(full ? {} : { deliveryStatusOnly: true }),
+          },
         },
       });
     });
-    log.info({ customer: values.customerName, edit: Boolean(id) }, 'Order saved');
+    log.info({ customer, edit: Boolean(id), deliveryStatusOnly: !full }, 'Order saved');
   } catch (error) {
     if (isAppError(error) || error instanceof Error) return { error: error.message };
     throw error;

@@ -24,9 +24,6 @@ export const ORDER_THICKNESS_OPTIONS = [
 /** Finishing Type — the three usual ones, then Others (typed). */
 export const ORDER_FINISHING_OPTIONS = ['Polishing', 'Leather', 'Honed'] as const;
 
-/** Recent Orders shows this many, the latest first. */
-export const RECENT_ORDERS_LIMIT = 10;
-
 /** The Dashboard's Pending Orders KPI opens this view. */
 export const PENDING_VIEW = 'pending' as const;
 /** …and Completed Orders this one (19 Nov 2026). */
@@ -52,6 +49,15 @@ export const ORDER_INITIATED_BY_LABEL = 'Order Initiated By';
 export const NO_CUSTOMER_LABEL = 'Customer not entered';
 
 /**
+ * The Chromia Operator never sees an order's Customer Name or Order Initiated
+ * By (19 Nov 2026; everywhere in Orders, 30 Nov 2026): the page empties both
+ * on every row before drawing it, so neither reaches the operator's browser.
+ */
+export function hideCustomer<T extends { customerName: string; requestedBy: string | null }>(row: T): T {
+  return { ...row, customerName: '', requestedBy: null };
+}
+
+/**
  * Quantity of Slabs added up over exactly these rows (the KPI lists' Total
  * row, on screen and in the Excel). An order with no quantity adds nothing.
  */
@@ -60,9 +66,10 @@ export function quantityTotal(rows: readonly { quantity: number | null }[]): num
 }
 
 /**
- * Printing Completed? (21 Nov 2026) — Yes or No on the form, right after the
- * Requested Delivery Date; every role's, the Chromia Operator's included.
- * Stored as true / false, and null for an order where nobody has chosen yet.
+ * Printing Completed? (21 Nov 2026) — Yes or No on the form, the first field
+ * of DELIVERY STATUS since 30 Nov 2026 (it followed the Requested Delivery
+ * Date); every role's, the Chromia Operator's included. Stored as true /
+ * false, and null for an order where nobody has chosen yet.
  */
 export const PRINTING_COMPLETED_OPTIONS = [
   { value: 'YES', label: 'Yes' },
@@ -112,10 +119,13 @@ export function finishingChoiceOf(finishing: string | null | undefined): string 
 }
 
 /** The text of a search box: trimmed, at most 100 characters, '' for none. */
-export function parseCustomerSearch(value: string | string[] | undefined): string {
+export function parseOrderSearch(value: string | string[] | undefined): string {
   const raw = Array.isArray(value) ? value[0] : value;
   return (raw ?? '').trim().slice(0, 100);
 }
+
+/** The Dashboard's Search Customer Name — a search box like any other. */
+export const parseCustomerSearch = parseOrderSearch;
 
 /* ── The form ─────────────────────────────────────────────────────────── */
 
@@ -247,6 +257,26 @@ export function parseOrderForm(
   };
 }
 
+/**
+ * DELIVERY STATUS (30 Nov 2026): Printing Completed? — moved here, first —
+ * Actual Delivery Date, Person In-Charge Name and Remarks, with the Reference
+ * Photo under them. These are all the Chromia Operator may change on an order;
+ * the save keeps every other field as the order has it, whatever the request.
+ */
+export const ORDER_DELIVERY_FIELDS = ['printingCompleted', 'actualDeliveryDate', 'personInCharge', 'remarks'] as const;
+
+export type DeliveryStatusValues = Pick<OrderValues, (typeof ORDER_DELIVERY_FIELDS)[number]>;
+
+/** Just the Delivery Status of a read form — what an operator's save writes. */
+export function deliveryStatusOf(values: OrderValues): DeliveryStatusValues {
+  return {
+    printingCompleted: values.printingCompleted,
+    actualDeliveryDate: values.actualDeliveryDate,
+    personInCharge: values.personInCharge,
+    remarks: values.remarks,
+  };
+}
+
 /** A stored date as the form's yyyy-mm-dd, '' for none. */
 export const dayInput = (date: Date | null | undefined): string => (date ? toPlantDateInput(date) : '');
 
@@ -271,6 +301,16 @@ export const ORDER_EXPORT_COLUMNS = [
   'Status',
 ] as const;
 
+export type OrderExportColumn = (typeof ORDER_EXPORT_COLUMNS)[number];
+
+/** The two columns the Chromia Operator's download leaves out (30 Nov 2026). */
+const CUSTOMER_COLUMNS: readonly OrderExportColumn[] = ['Customer Name', ORDER_INITIATED_BY_LABEL];
+
+/** A download's columns: all of them, or — the Chromia Operator's — without Customer Name and Order Initiated By. */
+export function orderExportColumns({ withCustomer = true }: { withCustomer?: boolean } = {}): OrderExportColumn[] {
+  return ORDER_EXPORT_COLUMNS.filter((label) => withCustomer || !CUSTOMER_COLUMNS.includes(label));
+}
+
 export interface OrderExportRow {
   customerName: string;
   requestedBy: string | null;
@@ -291,17 +331,22 @@ export interface OrderExportRow {
 /**
  * The download's rows: exactly the list shown, in its order and with its
  * S.No. (counting down), then the Total row under Quantity of Slabs.
- * `thickness` and `day` format as the screen does.
+ * `thickness` and `day` format as the screen does. `withCustomer: false` is
+ * the Chromia Operator's download (30 Nov 2026): the columns of
+ * orderExportColumns, without Customer Name and Order Initiated By.
  */
 export function orderExportMatrix(
   rows: readonly OrderExportRow[],
   format: { thickness: (mm: number) => string; day: (d: Date) => string },
+  { withCustomer = true }: { withCustomer?: boolean } = {},
 ): { body: (string | number)[][]; total: (string | number)[] } {
   const serials = descendingSerials(rows.length);
-  const body = rows.map((row, i) => [
+  const columns = orderExportColumns({ withCustomer });
+  const keep = (cells: (string | number)[]) => cells.filter((_, at) => columns.includes(ORDER_EXPORT_COLUMNS[at]!));
+  const body = rows.map((row, i) => keep([
     serials[i]!,
-    row.customerName || NO_CUSTOMER_LABEL,
-    row.requestedBy ?? '',
+    withCustomer ? row.customerName || NO_CUSTOMER_LABEL : '',
+    withCustomer ? (row.requestedBy ?? '') : '',
     row.designName ?? '',
     row.baseMaterialName ?? '',
     row.printingFileName ?? '',
@@ -314,8 +359,8 @@ export function orderExportMatrix(
     row.personInCharge ?? '',
     row.remarks ?? '',
     ORDER_STATUS_LABELS[row.status],
-  ]);
-  const total: (string | number)[] = ORDER_EXPORT_COLUMNS.map((label) =>
+  ]));
+  const total: (string | number)[] = columns.map((label) =>
     label === 'S.No.' ? 'Total' : label === 'Quantity of Slabs' ? quantityTotal(rows) : '',
   );
   return { body, total };

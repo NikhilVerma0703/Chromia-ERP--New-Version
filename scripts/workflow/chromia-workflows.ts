@@ -22,7 +22,7 @@ import { deleteSlabRecordAction } from '@/lib/chromia/server/actions/slab-record
 import { sendFromStockAction } from '@/lib/chromia/server/actions/stockyard';
 import { alterFromDispatchedAction } from '@/lib/chromia/server/actions/dispatched-alter';
 import { addTrimmingWithoutPrintingAction, deleteTrimmingAction, updateTrimmingSlabAction } from '@/lib/chromia/server/actions/trimming';
-import { listRecentOrders } from '@/lib/chromia/server/repositories/order-repository';
+import { listOrders } from '@/lib/chromia/server/repositories/order-repository';
 import { checkSlabNoAction } from '@/lib/chromia/server/actions/slab-record';
 import { loadTrimmingBoard, loadTrimmingRecord } from '@/lib/chromia/server/repositories/trimming-repository';
 import { parseTrimFilters, type TrimBoardKpis } from '@/lib/chromia/trimming-board';
@@ -644,33 +644,40 @@ async function main() {
     const saved = await saveOrderAction({}, form({ customerName: `WF${RUN} Customer`, requestedBy: 'Sales desk', designName: designA, quantity: '5' }));
     expect('saved', Boolean(saved.savedAt), true);
   });
-  runAs(OPERATOR);
-  await step('Orders (Chromia Operator): a new order saves with no customer name', async () => {
-    const saved = await saveOrderAction({}, form({ designName: designB, quantity: '11', requestedDeliveryDate: TODAY }));
+  await step('Orders (admin): a second order, Printing Completed? No', async () => {
+    const saved = await saveOrderAction({}, form({ customerName: `WF${RUN} Customer B`, designName: designB, quantity: '11', requestedDeliveryDate: TODAY, printingCompleted: 'NO' }));
     expect('saved', Boolean(saved.savedAt), true);
-    expect('no customer, no initiator', await orderNamed(designB).then((o) => [o?.customerName, o?.requestedBy, o?.quantity]), ['', null, 11]);
   });
-  await step('Orders (Chromia Operator): a customer name or initiator in the request is ignored', async () => {
+  // ── Orders: the Chromia Operator manages Delivery Status only (30 Nov 2026) ─
+  runAs(OPERATOR);
+  await step('Orders (Chromia Operator): a new order is refused on the server, nothing saved', async () => {
+    const designN = `WF${RUN} Design N`;
+    const refused = await saveOrderAction({}, form({ designName: designN, quantity: '1', printingCompleted: 'YES' }));
+    expect('refused, and says why', /Chromia Operator login cannot enter a new order/.test(String(refused.error)), true);
+    expect('no order made', await prisma.chromiaOrder.count({ where: { designName: designN } }), 0);
+  });
+  await step('Orders (Chromia Operator): Edit saves the Delivery Status only — every other field in the request is ignored', async () => {
     const before = await orderNamed(designA);
     const saved = await saveOrderAction({}, form({
-      id: before!.id, customerName: 'Forged Customer', requestedBy: 'Forged', designName: designA, quantity: '5',
-      requestedDeliveryDate: TODAY, actualDeliveryDate: TODAY,
+      id: before!.id, customerName: 'Forged Customer', requestedBy: 'Forged', designName: `${designA} forged`, quantity: '99',
+      thickness: '30', finishing: 'Honed', requestedDeliveryDate: TODAY,
+      printingCompleted: 'YES', actualDeliveryDate: TODAY, personInCharge: 'Line in-charge', remarks: 'Delivered by the operator',
     }));
     expect('saved', Boolean(saved.savedAt), true);
     const after = await orderNamed(designA);
-    expect('customer and initiator kept; both delivery dates saved', [after?.customerName, after?.requestedBy, Boolean(after?.requestedDeliveryDate), Boolean(after?.actualDeliveryDate)],
-      [`WF${RUN} Customer`, 'Sales desk', true, true]);
+    expect('the order details and customer kept', [after?.customerName, after?.requestedBy, after?.designName, after?.quantity, after?.thicknessMm, after?.finishingType, after?.requestedDeliveryDate],
+      [before?.customerName, before?.requestedBy, before?.designName, before?.quantity, before?.thicknessMm, before?.finishingType, before?.requestedDeliveryDate]);
+    expect('the Delivery Status saved — the order is now completed', [after?.printingCompleted, Boolean(after?.actualDeliveryDate), after?.personInCharge, after?.remarks],
+      [true, true, 'Line in-charge', 'Delivered by the operator']);
   });
-  await step('Orders (Chromia Operator): Printing Completed? No on a new order, then Yes through Edit (21 Nov 2026)', async () => {
-    const designP = `WF${RUN} Design P`;
-    const created = await saveOrderAction({}, form({ designName: designP, quantity: '3', printingCompleted: 'NO' }));
-    expect('saved with No', [Boolean(created.savedAt), (await orderNamed(designP))?.printingCompleted], [true, false]);
-    const order = await orderNamed(designP);
-    const edited = await saveOrderAction({}, form({ id: order!.id, designName: designP, quantity: '3', printingCompleted: 'YES' }));
-    expect('updated to Yes; still no customer', [Boolean(edited.savedAt), (await orderNamed(designP))?.printingCompleted, (await orderNamed(designP))?.customerName], [true, true, '']);
-    const row = (await listRecentOrders()).find((r) => r.designName === designP);
-    expect('Recent Orders shows it at once', row?.printingCompleted, true);
-    await prisma.chromiaOrder.delete({ where: { id: order!.id } });
+  await step('Orders (Chromia Operator): Printing Completed? No → Yes through Edit; ORDERS lists every order and finds it by Design Name', async () => {
+    const order = await orderNamed(designB);
+    const edited = await saveOrderAction({}, form({ id: order!.id, printingCompleted: 'YES' }));
+    const after = await orderNamed(designB);
+    expect('updated to Yes; its customer and quantity kept', [Boolean(edited.savedAt), after?.printingCompleted, after?.customerName, after?.quantity], [true, true, `WF${RUN} Customer B`, 11]);
+    expect('ORDERS: every order ever entered, not the latest ten', (await listOrders()).length, await prisma.chromiaOrder.count());
+    expect('ORDERS shows it at once', (await listOrders()).find((r) => r.designName === designB)?.printingCompleted, true);
+    expect('Search by Design Name: a part of the name, any case', (await listOrders({ design: `${designB}`.toLowerCase().slice(2) })).map((r) => r.designName), [designB]);
   });
   await step('Orders (Chromia Operator): Delete is refused on the server', async () => {
     const order = await orderNamed(designA);
@@ -679,11 +686,12 @@ async function main() {
     expect('still there', await prisma.chromiaOrder.count({ where: { id: order!.id } }), 1);
   });
   runAs(GIBIN_IN_CHROMIA);
-  await step('Orders (Fab & Chromia Head): adds the customer to the operator\'s order', async () => {
+  await step('Orders (Fab & Chromia Head): changes every field, the customer included', async () => {
     const order = await orderNamed(designB);
-    const saved = await saveOrderAction({}, form({ id: order!.id, customerName: `WF${RUN} Late Customer`, designName: designB, quantity: '11' }));
+    const saved = await saveOrderAction({}, form({ id: order!.id, customerName: `WF${RUN} Late Customer`, requestedBy: 'Head office', designName: designB, quantity: '12', printingCompleted: 'YES' }));
     expect('saved', Boolean(saved.savedAt), true);
-    expect('customer now set', (await orderNamed(designB))?.customerName, `WF${RUN} Late Customer`);
+    const after = await orderNamed(designB);
+    expect('customer, initiator and quantity now set', [after?.customerName, after?.requestedBy, after?.quantity], [`WF${RUN} Late Customer`, 'Head office', 12]);
   });
   await step('Orders (Fab & Chromia Head): deletes both orders, for good', async () => {
     for (const design of [designA, designB]) {

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/chromia/db';
-import { orderStatusOf, RECENT_ORDERS_LIMIT, type OrderStatus } from '@/lib/chromia/orders';
+import { orderStatusOf, type OrderStatus } from '@/lib/chromia/orders';
 
 /** entry_photo rows of an order's Reference Photo carry this model name. */
 export const ORDER_PHOTO_MODEL = 'ChromiaOrder';
@@ -54,9 +54,17 @@ function toRow(o: Stored): OrderRow {
 /** The latest first: by when the order was entered. */
 const LATEST_FIRST = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
 
-/** Recent Orders: the latest ten entered. */
-export async function listRecentOrders(): Promise<OrderRow[]> {
-  const rows = await prisma.chromiaOrder.findMany({ orderBy: LATEST_FIRST, take: RECENT_ORDERS_LIMIT });
+/**
+ * ORDERS (30 Nov 2026; it was Recent Orders, the latest ten): every order ever
+ * entered, the latest first — or, with a design, every order whose Design
+ * Name contains it, any case. The same search is the Chromia Operator's
+ * Dashboard search.
+ */
+export async function listOrders({ design = '' }: { design?: string } = {}): Promise<OrderRow[]> {
+  const rows = await prisma.chromiaOrder.findMany({
+    where: design ? { designName: { contains: design, mode: 'insensitive' } } : undefined,
+    orderBy: LATEST_FIRST,
+  });
   return rows.map(toRow);
 }
 

@@ -3,7 +3,14 @@ import { type NextRequest } from 'next/server';
 import { chromiaGate } from '@/lib/chromia/access';
 import { withErrorHandling } from '@/lib/chromia/api';
 import type { ExportColumn } from '@/lib/chromia/exports';
-import { ORDER_EXPORT_COLUMNS, ORDER_VIEW_LABELS, orderExportFileName, orderExportMatrix, parseOrderView } from '@/lib/chromia/orders';
+import {
+  ORDER_EXPORT_COLUMNS,
+  ORDER_VIEW_LABELS,
+  orderExportColumns,
+  orderExportFileName,
+  orderExportMatrix,
+  parseOrderView,
+} from '@/lib/chromia/orders';
 import { formatPlantDay, toPlantDateInput } from '@/lib/chromia/plant-time';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/tier';
 import { formatThickness } from '@/lib/chromia/trimming';
@@ -38,24 +45,31 @@ const GROUP: Record<(typeof ORDER_EXPORT_COLUMNS)[number], ExportColumn['group']
  * exactly the list the KPI shows (listOrdersInView — the condition it counts),
  * in its order and with its S.No., and the Total of Quantity of Slabs.
  *
- * The Dashboard's: refused to the Chromia Operator, whatever the request.
+ * Every Chromia login's (30 Nov 2026 — the Dashboard is the Chromia
+ * Operator's too; it was refused to the operator from 19 Nov). The operator's
+ * workbook has no Customer Name and no Order Initiated By — decided here from
+ * the signed-in login, whatever the request asks.
  */
 export const GET = withErrorHandling(async (request: NextRequest) => {
   const gate = await chromiaGate();
   if (!gate.ok) return new Response(gate.status === 401 ? 'Unauthorized' : 'Forbidden', { status: gate.status });
-  if (!chromiaHasFullOrderAccess(await currentUser())) return new Response('Forbidden', { status: 403 });
+  const withCustomer = chromiaHasFullOrderAccess(await currentUser());
 
   const view = parseOrderView(request.nextUrl.searchParams.get('view') ?? undefined);
   if (!view) return new Response('Choose Pending or Completed orders', { status: 400 });
 
   const rows = await listOrdersInView(view);
-  const { body, total } = orderExportMatrix(rows, {
-    thickness: formatThickness,
-    day: (d) => formatPlantDay(toPlantDateInput(d)),
-  });
+  const { body, total } = orderExportMatrix(
+    rows,
+    {
+      thickness: formatThickness,
+      day: (d) => formatPlantDay(toPlantDateInput(d)),
+    },
+    { withCustomer },
+  );
   const buffer = writeStyledWorkbook({
     sheetName: ORDER_VIEW_LABELS[view],
-    columns: ORDER_EXPORT_COLUMNS.map((label) => ({ label, group: GROUP[label], width: label === 'Remarks' ? 36 : label.length > 14 ? 22 : 16 })),
+    columns: orderExportColumns({ withCustomer }).map((label) => ({ label, group: GROUP[label], width: label === 'Remarks' ? 36 : label.length > 14 ? 22 : 16 })),
     rows: body,
     footer: total,
   });

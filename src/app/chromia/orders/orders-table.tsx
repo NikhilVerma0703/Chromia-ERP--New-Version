@@ -56,7 +56,7 @@ export function PrintingStatus({ printingCompleted }: { printingCompleted: boole
 }
 
 /**
- * An Orders table — Recent Orders, a customer's search results, the Pending
+ * An Orders table — ORDERS (every order), a Dashboard search's results, the Pending
  * and Completed Orders lists. S.No. counts down, so the newest row has the
  * highest number.
  *

@@ -5,9 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import { navigation } from '@/lib/chromia/config/navigation';
 import {
+  deliveryStatusOf,
   descendingSerials,
   finishingChoiceOf,
+  hideCustomer,
+  ORDER_DELIVERY_FIELDS,
   ORDER_EXPORT_COLUMNS,
+  orderExportColumns,
+  parseOrderSearch,
   ORDER_INITIATED_BY_LABEL,
   ORDER_OTHERS,
   orderExportMatrix,
@@ -136,10 +141,13 @@ describe('Orders — the page', () => {
   const table = read('src/app/chromia/orders/orders-table.tsx');
   const form = read('src/app/chromia/orders/order-form.tsx');
 
-  it('is Dashboard, then Order Entry, then Recent Orders', () => {
+  it('is Dashboard, then Order Entry, then ORDERS (renamed from Recent Orders, 30 Nov 2026)', () => {
     const titles = [...page.matchAll(/<SectionCard\s+title="([^"]+)"/g)].map((m) => m[1]);
-    expect(titles).toEqual(['Dashboard', 'Order Entry', 'Recent Orders']);
+    expect(titles).toEqual(['Dashboard', 'Order Entry', 'ORDERS']);
+    expect(page).not.toMatch(/Recent Orders/);
     expect(page).toMatch(/Search Customer Name/);
+    expect(page).toMatch(/Search Design Name/);
+    expect(page).toMatch(/Search by Design Name/);
     expect(page).toMatch(/Total Completed Orders/);
     expect(page).toMatch(/Total Pending Orders/);
     // Both KPI cards open their orders (19 Nov 2026).
@@ -148,7 +156,7 @@ describe('Orders — the page', () => {
     expect(page).toMatch(/title=\{ORDER_VIEW_LABELS\[view\]\}/);
   });
 
-  it('Recent Orders has the columns asked for, in order, then Action after Status (19 Nov 2026)', () => {
+  it('ORDERS has the columns asked for, in order, then Action after Status (19 Nov 2026)', () => {
     const head = table.slice(table.indexOf('<thead'), table.indexOf('</thead>'));
     const heads = [...head.matchAll(/<th className=\{[^>]+\}>([^<]+)<\/th>/g)].map((m) => m[1]);
     expect(heads).toEqual([
@@ -172,7 +180,7 @@ describe('Orders — the page', () => {
     expect(table).toMatch(/row\.actualDeliveryDate \? dateFmt\.format\(row\.actualDeliveryDate\) : '--'/);
   });
 
-  it('the form: ten Order Details (Printing Completed? after Requested Delivery Date), the DELIVERY STATUS heading, then its four', () => {
+  it('the form: nine Order Details, the DELIVERY STATUS heading, then its fields — Printing Completed? first (30 Nov 2026)', () => {
     const labels = [...form.matchAll(/<Field\s+label=(?:"([^"]+)"|\{([A-Z_]+)\})/g)].map((m) => m[1] ?? m[2]);
     expect(labels).toEqual([
       'Customer Name *',
@@ -190,8 +198,9 @@ describe('Orders — the page', () => {
       'Remarks',
       'Reference Photo',
     ]);
-    expect(form.indexOf('>DELIVERY STATUS<')).toBeGreaterThan(form.indexOf('label="Printing Completed?"'));
-    expect(form.indexOf('>DELIVERY STATUS<')).toBeLessThan(form.indexOf('label="Actual Delivery Date"'));
+    expect(form.indexOf('>DELIVERY STATUS<')).toBeGreaterThan(form.indexOf('label="Requested Delivery Date"'));
+    expect(form.indexOf('label="Printing Completed?"')).toBeGreaterThan(form.indexOf('>DELIVERY STATUS<'));
+    expect(form.indexOf('label="Printing Completed?"')).toBeLessThan(form.indexOf('label="Actual Delivery Date"'));
   });
 
   it('is last in both navigations, in its own Orders section', () => {
@@ -247,30 +256,57 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     if (operator.ok) expect(operator.values.designName).toBe('Tajvein');
   });
 
-  it('the server, not the form, keeps the operator off Customer Name and Order Initiated By', () => {
+  it('the server, not the form, keeps the operator to the Delivery Status of an existing order (30 Nov 2026)', () => {
     expect(actions).toMatch(/const full = chromiaHasFullOrderAccess\(await currentUser\(\)\);/);
-    expect(actions).toMatch(/if \(!full\) \{\n\s+\/\/[^\n]*\n\s+values\.customerName = before\?\.customerName \?\? '';\n\s+values\.requestedBy = before\?\.requestedBy \?\? null;/);
+    // No new order from the operator, whatever the request.
+    expect(actions).toMatch(/if \(!full && !id\) return \{ error: 'The Chromia Operator login cannot enter a new order\./);
+    // Only the Delivery Status is read from the operator's request, and only it is written.
+    expect(actions).toMatch(/const readable = full \? ORDER_FORM_FIELDS : ORDER_DELIVERY_FIELDS;/);
+    expect(actions).toMatch(/const written = full \? values : deliveryStatusOf\(values\);/);
+    expect(actions).toMatch(/tx\.chromiaOrder\.update\(\{ where: \{ id: orderId \}, data: \{ \.\.\.written, \.\.\.photoIds, updatedById: user\.id \} \}\)/);
   });
 
-  it('Delete and the Excel are refused to the operator on the server', () => {
+  it('Delete is refused to the operator on the server; the operator\'s Excel has no customer columns (30 Nov 2026)', () => {
     const del = actions.slice(actions.indexOf('export async function deleteOrderAction'));
     expect(del).toMatch(/const user = await requireActingUser\(\);\n\s+if \(!chromiaHasFullOrderAccess\(await currentUser\(\)\)\) \{\n\s+throw new AppError\(ErrorCode\.FORBIDDEN,/);
     expect(del).toMatch(/tx\.entryPhoto\.deleteMany\(\{ where: \{ model: ORDER_PHOTO_MODEL, recordId: id \} \}\)/);
     expect(del).toMatch(/action: AuditAction\.DELETE/);
-    expect(route).toMatch(/if \(!chromiaHasFullOrderAccess\(await currentUser\(\)\)\) return new Response\('Forbidden', \{ status: 403 \}\);/);
+    expect(route).toMatch(/const withCustomer = chromiaHasFullOrderAccess\(await currentUser\(\)\);/);
+    expect(route).toMatch(/orderExportColumns\(\{ withCustomer \}\)/);
+    expect(route).toMatch(/\{ withCustomer \},\n\s+\);/);
+    expect(route).not.toMatch(/status: 403/);
   });
 
-  it('the operator gets no Dashboard, no customers and no Delete on the page', () => {
+  it('the operator has the Dashboard (Search Design Name), no Order Entry, no customers and no Delete on the page (30 Nov 2026)', () => {
     expect(page).toMatch(/const full = chromiaHasFullOrderAccess\(user\);/);
-    expect(page).toMatch(/const customer = full \? parseCustomerSearch\(params\.customer\) : '';/);
-    expect(page).toMatch(/const view = full \? parseOrderView\(params\.view\) : null;/);
+    expect(page).toMatch(/const customer = full \? parseOrderSearch\(params\.customer\) : '';/);
+    expect(page).toMatch(/const design = full \? '' : parseOrderSearch\(params\.design\);/);
+    expect(page).toMatch(/const view = parseOrderView\(params\.view\);/);
     expect(page).toMatch(/full \? loadCustomerNames\(\) : Promise\.resolve\(\[\]\)/);
-    expect(page).toMatch(/\{full \? \(\n\s+<div className="mb-6">\n\s+<SectionCard title="Dashboard"/);
-    expect(page).toMatch(/<OrderForm [^>]*limited=\{!full\} \/>/);
-    expect(page).toMatch(/<OrdersTable rows=\{recent\} [^>]*operator=\{!full\} canDelete=\{full\} \/>/);
-    expect(form).toMatch(/\{limited \? null : \(\n\s+<>\n\s+<Field label="Customer Name \*"/);
+    // The Dashboard for every role; Order Entry for the roles that enter orders.
+    expect(page).toMatch(/\{\/\* -+ Dashboard --- \*\/\}\n\s+<div className="mb-6">\n\s+<SectionCard title="Dashboard"/);
+    expect(page).toMatch(/\{full \? \(\n\s+<div className="mb-6">\n\s+<SectionCard title="Order Entry"/);
+    // Every table: the operator's rows emptied of the two fields, its shape, Delete only for full access.
+    expect(page).toMatch(/const visible = \(rows: OrderRow\[\]\) => \(full \? rows : rows\.map\(hideCustomer\)\);/);
+    const tables = [...page.matchAll(/<OrdersTable\s+rows=\{([^}]+)\}[\s\S]*?\/>/g)];
+    expect(tables).toHaveLength(3);
+    for (const [table, rows] of tables) {
+      expect(rows).toMatch(/^visible\(/);
+      expect(table).toMatch(/operator=\{!full\}/);
+      expect(table).toMatch(/canDelete=\{full\}/);
+    }
+    expect(form).toMatch(/\{limited \? null : \(\n\s+<div className="grid[^"]*">\n\s+<Field label="Customer Name \*"/);
     expect(one).toMatch(/full \? loadCustomerNames\(\) : Promise\.resolve\(\[\]\)/);
     expect(one).toMatch(/limited=\{!full\}/);
+  });
+
+  it('ORDERS lists every order (no latest-ten limit) and searches by Design Name', () => {
+    const repo = read('src/lib/chromia/server/repositories/order-repository.ts');
+    const list = repo.slice(repo.indexOf('export async function listOrders('), repo.indexOf('export async function searchOrdersByCustomer'));
+    expect(list).not.toMatch(/take:/);
+    expect(list).toMatch(/designName: \{ contains: design, mode: 'insensitive' \}/);
+    expect(page).toMatch(/listOrders\(\{ design: ordersDesign \}\)/);
+    expect(page).toMatch(/name="ordersDesign"/);
   });
 
   it('the operator\'s table: S.No., then Design Name, highlighted, which opens the order; no customer columns', () => {
@@ -322,12 +358,16 @@ describe('Orders — Printing Completed? and Printing Status (21 Nov 2026)', () 
     expect(bad.ok).toBe(false);
   });
 
-  it('the Chromia Operator\'s form has it too: only Customer Name and Order Initiated By are left out', () => {
-    const r = parseOrderForm({ designName: 'Tajvein', printingCompleted: 'NO' }, { withCustomer: false });
+  it('the Chromia Operator\'s form has it too — its form is DELIVERY STATUS alone (30 Nov 2026)', () => {
+    const r = parseOrderForm({ printingCompleted: 'NO' }, { withCustomer: false });
     expect(r.ok && r.values.printingCompleted).toBe(false);
     const form = read('src/app/chromia/orders/order-form.tsx');
-    const limitedBlock = form.slice(form.indexOf('{limited ? null : ('), form.indexOf('label="Design Name"'));
-    expect(limitedBlock).not.toContain('printingCompleted');
+    // Everything the operator's form leaves out: the nine Order Details, nothing of DELIVERY STATUS.
+    const limitedBlock = form.slice(form.indexOf('{limited ? null : ('), form.indexOf('>DELIVERY STATUS<'));
+    for (const name of ['customerName', 'requestedBy', 'designName', 'baseMaterialName', 'printingFileName', 'quantity', 'thickness', 'finishing', 'requestedDeliveryDate']) {
+      expect(limitedBlock).toContain(`name="${name}"`);
+    }
+    for (const name of ['printingCompleted', 'actualDeliveryDate', 'personInCharge', 'remarks']) expect(limitedBlock).not.toContain(`name="${name}"`);
   });
 
   it('reads back into the form, and labels the column', () => {
@@ -343,5 +383,58 @@ describe('Orders — Printing Completed? and Printing Status (21 Nov 2026)', () 
 
   it('the Excel keeps the table\'s order: Printing Status after Requested Delivery Date', () => {
     expect(ORDER_EXPORT_COLUMNS.indexOf('Printing Status')).toBe(ORDER_EXPORT_COLUMNS.indexOf('Requested Delivery Date') + 1);
+  });
+});
+
+describe('Orders — the Chromia Operator manages Delivery Status only (30 Nov 2026)', () => {
+  it('DELIVERY STATUS is Printing Completed? first, then Actual Delivery Date, Person In-Charge Name and Remarks', () => {
+    expect(ORDER_DELIVERY_FIELDS).toEqual(['printingCompleted', 'actualDeliveryDate', 'personInCharge', 'remarks']);
+  });
+
+  it('an operator\'s save keeps only the Delivery Status of what was sent', () => {
+    const r = parseOrderForm(
+      { customerName: 'Forged', requestedBy: 'Forged', designName: 'Forged', quantity: '99', printingCompleted: 'YES', actualDeliveryDate: '2026-11-30', personInCharge: 'Ravi', remarks: 'Done' },
+      { withCustomer: false },
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const kept = deliveryStatusOf(r.values);
+    expect(Object.keys(kept).sort()).toEqual([...ORDER_DELIVERY_FIELDS].sort());
+    expect(kept.printingCompleted).toBe(true);
+    expect(toPlantDateInput(kept.actualDeliveryDate!)).toBe('2026-11-30');
+    expect([kept.personInCharge, kept.remarks]).toEqual(['Ravi', 'Done']);
+    expect(kept).not.toHaveProperty('customerName');
+    expect(kept).not.toHaveProperty('designName');
+  });
+
+  it('every row the operator is shown has no customer and no initiator — the rest as it is', () => {
+    const row = { id: 'o1', customerName: 'Acme Tiles', requestedBy: 'Sales desk', designName: 'Tajvein', quantity: 4 };
+    expect(hideCustomer(row)).toEqual({ id: 'o1', customerName: '', requestedBy: null, designName: 'Tajvein', quantity: 4 });
+    expect(row.customerName).toBe('Acme Tiles');
+  });
+
+  it('the operator\'s Excel: every column but Customer Name and Order Initiated By, in the table\'s order', () => {
+    expect(orderExportColumns()).toEqual([...ORDER_EXPORT_COLUMNS]);
+    const operator = orderExportColumns({ withCustomer: false });
+    expect(operator).toEqual(ORDER_EXPORT_COLUMNS.filter((c) => c !== 'Customer Name' && c !== ORDER_INITIATED_BY_LABEL));
+    const day = new Date('2026-11-30T00:00:00Z');
+    const order = {
+      customerName: 'Acme Tiles', requestedBy: 'Sales desk', designName: 'Tajvein', baseMaterialName: null, printingFileName: null, quantity: 7,
+      thicknessMm: 20, finishingType: null, requestedDeliveryDate: day, printingCompleted: true, actualDeliveryDate: null, personInCharge: null, remarks: null,
+      status: 'PENDING' as const,
+    };
+    const { body, total } = orderExportMatrix([order], { thickness: (mm) => `${mm} mm`, day: () => '30 Nov 2026' }, { withCustomer: false });
+    expect(body[0]).toHaveLength(operator.length);
+    expect(body[0]).not.toContain('Acme Tiles');
+    expect(body[0]).not.toContain('Sales desk');
+    expect(body[0]![operator.indexOf('Design Name')]).toBe('Tajvein');
+    expect(total[operator.indexOf('Quantity of Slabs')]).toBe(7);
+    expect(total).toHaveLength(operator.length);
+  });
+
+  it('the searches read a search box the same way', () => {
+    expect(parseOrderSearch('  Tajvein ')).toBe('Tajvein');
+    expect(parseOrderSearch(['Taj', 'x'])).toBe('Taj');
+    expect(parseOrderSearch('x'.repeat(300))).toHaveLength(100);
   });
 });

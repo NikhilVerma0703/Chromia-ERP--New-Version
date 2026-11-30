@@ -32,7 +32,7 @@ export function DeleteOrderButton({ id, name }: { id: string; name: string }) {
         open={asking}
         busy={isPending}
         title={`Delete the order ${name} permanently?`}
-        detail="The order and its Reference Photo are deleted from the database. It disappears from Recent Orders, the search, the Pending and Completed counts and their downloads. This cannot be undone."
+        detail="The order and its Reference Photo are deleted from the database. It disappears from ORDERS, the searches, the Pending and Completed counts and their downloads. This cannot be undone."
         error={state.error}
         onCancel={() => setAsking(false)}
       >

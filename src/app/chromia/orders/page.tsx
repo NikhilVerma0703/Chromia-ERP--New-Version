@@ -1,18 +1,19 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { PageHeader } from '@/components/chromia/ui';
+import { EmptyState, PageHeader } from '@/components/chromia/ui';
 import { field, SectionCard } from '@/components/chromia/ui/form';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/access';
 import { API_ROUTES, APP_ROUTES } from '@/lib/chromia/constants/app';
-import { ORDER_VIEW_LABELS, parseCustomerSearch, parseOrderView, type OrderView } from '@/lib/chromia/orders';
+import { hideCustomer, ORDER_VIEW_LABELS, parseOrderSearch, parseOrderView, type OrderView } from '@/lib/chromia/orders';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 import {
   countOrders,
+  listOrders,
   listOrdersInView,
-  listRecentOrders,
   loadCustomerNames,
   searchOrdersByCustomer,
+  type OrderRow,
 } from '@/lib/chromia/server/repositories/order-repository';
 import { loadBaseMaterialNames, loadDesignFileNames } from '@/lib/chromia/server/services/operator-service';
 import { requirePageUser } from '@/lib/pageUser';
@@ -23,13 +24,30 @@ import { OrdersTable } from './orders-table';
 export const metadata: Metadata = { title: 'Orders' };
 export const dynamic = 'force-dynamic';
 
-/** A link to this page with the given search and view, keeping the URL short. */
-function ordersHref(customer: string, view: OrderView | null): string {
+/** What the page's address carries: the Dashboard's search, the KPI list open, and ORDERS' Design Name search. */
+type OrdersQuery = { customer?: string; design?: string; view?: OrderView | null; ordersDesign?: string };
+
+/** A link to this page with the given searches and view, keeping the URL short. */
+function ordersHref({ customer, design, view, ordersDesign }: OrdersQuery, hash = ''): string {
   const params = new URLSearchParams();
   if (customer) params.set('customer', customer);
+  if (design) params.set('design', design);
   if (view) params.set('view', view);
+  if (ordersDesign) params.set('ordersDesign', ordersDesign);
   const query = params.toString();
-  return query ? `${APP_ROUTES.orders}?${query}` : APP_ROUTES.orders;
+  return `${query ? `${APP_ROUTES.orders}?${query}` : APP_ROUTES.orders}${hash}`;
+}
+
+/** The rest of the address, as hidden fields of a GET search form. */
+function KeepQuery({ query }: { query: OrdersQuery }) {
+  const params = new URLSearchParams(ordersHref(query).split('?')[1] ?? '');
+  return (
+    <>
+      {[...params].map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
+    </>
+  );
 }
 
 const countPill = (n: number) => (
@@ -37,6 +55,11 @@ const countPill = (n: number) => (
     <span className="text-foreground font-semibold tabular-nums">{n}</span> {n === 1 ? 'order' : 'orders'}
   </span>
 );
+
+const searchButton =
+  'bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-6 text-sm font-semibold text-white';
+const clearButton =
+  'border-line surface hover:border-line-strong inline-flex h-11 items-center justify-center rounded-lg border px-5 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]';
 
 /** Each KPI card: its colour, and the words on it. */
 const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: string }> = {
@@ -49,145 +72,215 @@ const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: s
  * it reads and writes only chromia_order and its photos, and no slab page,
  * count, KPI or report reads it.
  *
- *   Dashboard       Search Customer Name; Total Completed Orders (green) and
- *                   Total Pending Orders (red), each opening its orders with
- *                   the Total of Quantity of Slabs and an Excel download;
- *   Order Entry     the order form, with DELIVERY STATUS and Reference Photo;
- *   Recent Orders   the latest ten, S.No. counting down, then Action.
+ *   Dashboard       Search Customer Name (the Chromia Operator: Search Design
+ *                   Name); Total Completed Orders (green) and Total Pending
+ *                   Orders (red), each opening its orders with the Total of
+ *                   Quantity of Slabs and an Excel download;
+ *   Order Entry     the order form, with DELIVERY STATUS and Reference Photo
+ *                   — not the operator's (who enters no new order);
+ *   ORDERS          every order ever entered (30 Nov 2026; it was Recent
+ *                   Orders, the latest ten), with Search by Design Name; S.No.
+ *                   counting down, then Action.
  *
- * WHO SEES WHAT (19 Nov 2026). The Chromia Operator (chromiaHasFullOrderAccess
- * is false) has no Dashboard — not drawn, and its data never read, so neither
- * ?customer= nor ?view= shows it anything — and no Customer Name or Order
- * Initiated By, in the form or the table; Design Name opens an order; Edit,
- * no Delete. Every other Chromia login, the Fab & Chromia Head included, has
- * all of it. The actions and the download ask the same rule.
+ * WHO SEES WHAT (30 Nov 2026; first 19 Nov 2026). The Chromia Operator
+ * (chromiaHasFullOrderAccess is false) has the Dashboard too — both KPIs,
+ * their lists and downloads — but never an order's Customer Name or Order
+ * Initiated By: not in a search, a list, the Excel, the form or the page's
+ * data (hideCustomer empties both on every row before it is drawn). Edit
+ * opens the order's DELIVERY STATUS only; no Delete. Every other Chromia
+ * login, the Fab & Chromia Head included, has all of it. The actions and the
+ * download ask the same rule.
  */
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const user = await requirePageUser();
   const full = chromiaHasFullOrderAccess(user);
   const params = await searchParams;
-  // The Dashboard's two queries are read only for the roles that have it.
-  const customer = full ? parseCustomerSearch(params.customer) : '';
-  const view = full ? parseOrderView(params.view) : null;
+  // The Dashboard's search: Customer Name for the roles that see customers, Design Name for the operator.
+  const customer = full ? parseOrderSearch(params.customer) : '';
+  const design = full ? '' : parseOrderSearch(params.design);
+  const view = parseOrderView(params.view);
+  const ordersDesign = parseOrderSearch(params.ordersDesign);
+  const query: OrdersQuery = { customer, design, view, ordersDesign };
 
-  const [counts, recent, found, listed, customerNames, baseMaterials, fileNames] = await Promise.all([
+  const [counts, orders, found, listed, customerNames, baseMaterials, fileNames] = await Promise.all([
     countOrders(),
-    listRecentOrders(),
-    customer ? searchOrdersByCustomer(customer) : Promise.resolve(null),
+    listOrders({ design: ordersDesign }),
+    customer ? searchOrdersByCustomer(customer) : design ? listOrders({ design }) : Promise.resolve(null),
     view ? listOrdersInView(view) : Promise.resolve(null),
     full ? loadCustomerNames() : Promise.resolve([]),
-    loadBaseMaterialNames(),
-    loadDesignFileNames(),
+    full ? loadBaseMaterialNames() : Promise.resolve([]),
+    full ? loadDesignFileNames() : Promise.resolve([]),
   ]);
   const total = counts.completed + counts.pending;
+  // The operator's rows carry no customer and no initiator, whatever is drawn from them.
+  const visible = (rows: OrderRow[]) => (full ? rows : rows.map(hideCustomer));
+  const searched = customer || design;
 
   return (
     <>
       <PageHeader
         title="Orders"
-        description={full ? `${total} ${total === 1 ? 'order' : 'orders'} · ${counts.pending} pending` : 'Enter an order, or open one from its Design Name to update it'}
+        description={
+          full
+            ? `${total} ${total === 1 ? 'order' : 'orders'} · ${counts.pending} pending`
+            : `${total} ${total === 1 ? 'order' : 'orders'} · ${counts.pending} pending · Edit an order to update its Delivery Status`
+        }
       />
 
       {/* ------------------------------------------------------ Dashboard --- */}
+      <div className="mb-6">
+        <SectionCard title="Dashboard" accent="brand">
+          <div className="flex flex-col gap-5">
+            <form action={APP_ROUTES.orders} method="get" className="flex flex-wrap items-end gap-3" role="search">
+              <KeepQuery query={{ view, ordersDesign }} />
+              <label className="flex min-w-[240px] flex-1 flex-col gap-1.5 sm:max-w-md">
+                <span className="text-muted text-[13px] font-medium">{full ? 'Search Customer Name' : 'Search Design Name'}</span>
+                {full ? (
+                  <input name="customer" type="search" defaultValue={customer} placeholder="Customer name" maxLength={100} className={field} />
+                ) : (
+                  <input name="design" type="search" defaultValue={design} placeholder="Design name" maxLength={100} className={field} />
+                )}
+              </label>
+              <button type="submit" className={searchButton}>
+                Search
+              </button>
+              {searched ? (
+                <Link href={ordersHref({ view, ordersDesign })} className="text-brand-700 inline-flex h-11 items-center text-sm font-medium hover:underline">
+                  Clear search
+                </Link>
+              ) : null}
+            </form>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
+              {(['completed', 'pending'] as const).map((kpi) => {
+                const active = view === kpi;
+                const k = KPI[kpi];
+                return (
+                  <Link
+                    key={kpi}
+                    href={ordersHref({ ...query, view: active ? null : kpi })}
+                    scroll={false}
+                    data-kpi={kpi}
+                    aria-current={active ? 'true' : undefined}
+                    title={active ? `Showing the ${kpi} orders — click again to close` : `Show every ${kpi} order`}
+                    className={`surface block rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${active ? k.ring : 'border-line'}`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className={`${k.dot} mt-[6px] inline-block size-2 shrink-0 rounded-full`} />
+                      <span className="text-muted text-[12px] font-semibold tracking-[0.1em] uppercase">{k.title}</span>
+                    </div>
+                    <p className={`${k.tone} mt-3 text-[34px] leading-none font-bold tabular-nums`}>{counts[kpi]}</p>
+                    <p className={`${k.tone} mt-2 text-xs font-semibold`}>{active ? 'Shown below · click to close' : 'Click to See Orders'}</p>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </SectionCard>
+
+        {found ? (
+          <div className="mt-4">
+            <SectionCard
+              title={full ? `Orders for “${customer}”` : `Orders for design “${design}”`}
+              accent="active"
+              padded={found.length === 0}
+              actions={countPill(found.length)}
+            >
+              <OrdersTable
+                rows={visible(found)}
+                empty={full ? `No order found for a customer named like “${customer}”.` : `No order found for a design named like “${design}”.`}
+                operator={!full}
+                canDelete={full}
+              />
+            </SectionCard>
+          </div>
+        ) : null}
+
+        {view && listed ? (
+          <div className="mt-4">
+            <SectionCard
+              title={ORDER_VIEW_LABELS[view]}
+              accent={view === 'pending' ? 'grade' : 'active'}
+              padded={listed.length === 0}
+              actions={
+                <span className="flex flex-wrap items-center gap-2">
+                  {countPill(listed.length)}
+                  {listed.length > 0 ? (
+                    <a
+                      href={`${API_ROUTES.ordersExport}?view=${view}`}
+                      data-orders-download={view}
+                      className="bg-brand-600 hover:bg-brand-700 inline-flex h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold text-white"
+                    >
+                      Download Excel
+                    </a>
+                  ) : null}
+                </span>
+              }
+            >
+              <OrdersTable
+                rows={visible(listed)}
+                empty={view === 'pending' ? 'No order is pending.' : 'No order has been completed yet.'}
+                operator={!full}
+                canDelete={full}
+                showTotal
+              />
+            </SectionCard>
+          </div>
+        ) : null}
+      </div>
+
+      {/* ---------------------------------------------------- Order Entry --- */}
       {full ? (
         <div className="mb-6">
-          <SectionCard title="Dashboard" accent="brand">
-            <div className="flex flex-col gap-5">
-              <form action={APP_ROUTES.orders} method="get" className="flex flex-wrap items-end gap-3" role="search">
-                {view ? <input type="hidden" name="view" value={view} /> : null}
-                <label className="flex min-w-[240px] flex-1 flex-col gap-1.5 sm:max-w-md">
-                  <span className="text-muted text-[13px] font-medium">Search Customer Name</span>
-                  <input name="customer" type="search" defaultValue={customer} placeholder="Customer name" maxLength={100} className={field} />
-                </label>
-                <button type="submit" className="bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-6 text-sm font-semibold text-white">
-                  Search
-                </button>
-                {customer ? (
-                  <Link href={ordersHref('', view)} className="text-brand-700 inline-flex h-11 items-center text-sm font-medium hover:underline">
-                    Clear search
-                  </Link>
-                ) : null}
-              </form>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
-                {(['completed', 'pending'] as const).map((kpi) => {
-                  const active = view === kpi;
-                  const k = KPI[kpi];
-                  return (
-                    <Link
-                      key={kpi}
-                      href={ordersHref(customer, active ? null : kpi)}
-                      scroll={false}
-                      data-kpi={kpi}
-                      aria-current={active ? 'true' : undefined}
-                      title={active ? `Showing the ${kpi} orders — click again to close` : `Show every ${kpi} order`}
-                      className={`surface block rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${active ? k.ring : 'border-line'}`}
-                    >
-                      <div className="flex items-start gap-2">
-                        <span className={`${k.dot} mt-[6px] inline-block size-2 shrink-0 rounded-full`} />
-                        <span className="text-muted text-[12px] font-semibold tracking-[0.1em] uppercase">{k.title}</span>
-                      </div>
-                      <p className={`${k.tone} mt-3 text-[34px] leading-none font-bold tabular-nums`}>{counts[kpi]}</p>
-                      <p className={`${k.tone} mt-2 text-xs font-semibold`}>{active ? 'Shown below · click to close' : 'Click to See Orders'}</p>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
+          <SectionCard title="Order Entry" accent="active">
+            <OrderForm customerNames={customerNames} baseMaterials={baseMaterials} fileNames={fileNames} />
           </SectionCard>
-
-          {found ? (
-            <div className="mt-4">
-              <SectionCard title={`Orders for “${customer}”`} accent="active" padded={found.length === 0} actions={countPill(found.length)}>
-                <OrdersTable rows={found} empty={`No order found for a customer named like “${customer}”.`} canDelete />
-              </SectionCard>
-            </div>
-          ) : null}
-
-          {view && listed ? (
-            <div className="mt-4">
-              <SectionCard
-                title={ORDER_VIEW_LABELS[view]}
-                accent={view === 'pending' ? 'grade' : 'active'}
-                padded={listed.length === 0}
-                actions={
-                  <span className="flex flex-wrap items-center gap-2">
-                    {countPill(listed.length)}
-                    {listed.length > 0 ? (
-                      <a
-                        href={`${API_ROUTES.ordersExport}?view=${view}`}
-                        data-orders-download={view}
-                        className="bg-brand-600 hover:bg-brand-700 inline-flex h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold text-white"
-                      >
-                        Download Excel
-                      </a>
-                    ) : null}
-                  </span>
-                }
-              >
-                <OrdersTable rows={listed} empty={view === 'pending' ? 'No order is pending.' : 'No order has been completed yet.'} canDelete showTotal />
-              </SectionCard>
-            </div>
-          ) : null}
         </div>
       ) : null}
 
-      {/* ---------------------------------------------------- Order Entry --- */}
-      <div className="mb-6">
-        <SectionCard title="Order Entry" accent="active">
-          <OrderForm customerNames={customerNames} baseMaterials={baseMaterials} fileNames={fileNames} limited={!full} />
+      {/* --------------------------------------------------------- ORDERS --- */}
+      <div id="orders" className="scroll-mt-6">
+        <SectionCard
+          title="ORDERS"
+          accent="brand"
+          padded={false}
+          actions={
+            <span className="text-muted text-xs font-medium">
+              {ordersDesign ? `${orders.length} of ${total} ${total === 1 ? 'order' : 'orders'}` : `All ${total} ${total === 1 ? 'order' : 'orders'}`}
+            </span>
+          }
+        >
+          {/* Search by Design Name (30 Nov 2026), every role's: a GET form that keeps the Dashboard's searches and list. */}
+          <form
+            method="get"
+            action={`${APP_ROUTES.orders}#orders`}
+            role="search"
+            className="border-line flex flex-wrap items-end gap-3 border-b py-4 pr-6 pl-7"
+            data-orders-search=""
+          >
+            <KeepQuery query={{ customer, design, view }} />
+            <label className="flex w-full min-w-0 flex-col gap-1.5 sm:w-80">
+              <span className="text-sm font-medium">Search by Design Name</span>
+              <input name="ordersDesign" type="search" defaultValue={ordersDesign} placeholder="Full or part of a design name" maxLength={100} className={field} />
+            </label>
+            <button type="submit" className={searchButton}>
+              Search
+            </button>
+            {ordersDesign ? (
+              <Link href={ordersHref({ customer, design, view }, '#orders')} className={clearButton}>
+                Clear Search
+              </Link>
+            ) : null}
+          </form>
+          {orders.length === 0 ? (
+            <div className="py-6 pr-6 pl-7">
+              <EmptyState>{ordersDesign ? `No order found for a design named like “${ordersDesign}”.` : 'No order has been recorded yet.'}</EmptyState>
+            </div>
+          ) : (
+            <OrdersTable rows={visible(orders)} empty="" operator={!full} canDelete={full} />
+          )}
         </SectionCard>
       </div>
-
-      {/* -------------------------------------------------- Recent Orders --- */}
-      <SectionCard
-        title="Recent Orders"
-        accent="brand"
-        padded={recent.length === 0}
-        actions={<span className="text-muted text-xs font-medium">{full ? `Latest ${recent.length} of ${total}` : `Latest ${recent.length}`}</span>}
-      >
-        <OrdersTable rows={recent} empty="No order has been recorded yet." operator={!full} canDelete={full} />
-      </SectionCard>
     </>
   );
 }

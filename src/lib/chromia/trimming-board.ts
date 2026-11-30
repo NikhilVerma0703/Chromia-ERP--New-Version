@@ -34,6 +34,7 @@
  *                              on: Total Received minus the receipts already
  *                              processed. One row per receipt.
  */
+import { parseSlabSearch } from '@/lib/chromia/kpi-slab-search';
 import { isPlantDayKey, plantDayRange } from '@/lib/chromia/plant-time';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 
@@ -122,6 +123,10 @@ function inOverallView(attempt: TrimAttempt, view: TrimOverallView): boolean {
 
 const isOverall = (view: TrimBoardView): view is TrimOverallView => (TRIM_OVERALL_VIEWS as readonly string[]).includes(view);
 
+/** A Current Status card — the four whose list has Search by Slab Number (30 Nov 2026). */
+export const isTrimCurrentView = (view: TrimBoardView | null): view is TrimCurrentView =>
+  view !== null && (TRIM_CURRENT_VIEWS as readonly string[]).includes(view);
+
 /** The rows for a view: a record per row (no view, or a Current card), an attempt per row (an Overall card), newest attempt first. */
 export function trimBoardRows(records: readonly TrimBoardRecord[], view: TrimBoardView | null): TrimBoardRow[] {
   const rows: TrimBoardRow[] = [];
@@ -160,6 +165,12 @@ export interface TrimFilters {
   baseMaterial: string;
   fileName: string;
   view: TrimBoardView | null;
+  /**
+   * Search by Slab Number in the chosen Current Status card's list (30 Nov
+   * 2026, lib/chromia/kpi-slab-search.ts) — empty unless a Current card is
+   * chosen. Not a Find a Slab field: it narrows that card's rows only.
+   */
+  slabSearch: string;
 }
 
 /** What Find a Slab reads of a Trimming record's row. */
@@ -178,14 +189,16 @@ function first(value: string | string[] | undefined): string {
 
 export function parseTrimFilters(params: RawSearchParams): TrimFilters {
   const productionDate = first(params.productionDate);
-  const view = first(params.view);
+  const named = first(params.view);
+  const view = (TRIM_BOARD_VIEWS as readonly string[]).includes(named) ? (named as TrimBoardView) : null;
   return {
     productionDate: isPlantDayKey(productionDate) ? productionDate : '',
     batchNo: first(params.batchNo).slice(0, 80),
     slabNo: first(params.slabNo).slice(0, 80),
     baseMaterial: first(params.baseMaterial).slice(0, 120),
     fileName: first(params.fileName).slice(0, 120),
-    view: (TRIM_BOARD_VIEWS as readonly string[]).includes(view) ? (view as TrimBoardView) : null,
+    view,
+    slabSearch: isTrimCurrentView(view) ? parseSlabSearch(params.slabSearch) : '',
   };
 }
 
@@ -231,6 +244,7 @@ export function buildTrimQuery(f: TrimFilters, overrides: Partial<Record<keyof T
     baseMaterial: f.baseMaterial,
     fileName: f.fileName,
     view: f.view ?? '',
+    slabSearch: f.slabSearch,
     ...overrides,
   };
   for (const [key, value] of Object.entries(values)) if (value) params.set(key, value);

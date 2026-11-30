@@ -535,6 +535,31 @@ async function main() {
   ], [[tw], [[2, 'Sent for Trimming (2 cm → 1.2 cm)'], [1, 'Trimmed — Grade A: Stock']]]);
   expect('Find a Slab: a slab number that is not there finds nothing', (await loadTrimmingBoard(parseTrimFilters({ slabNo: `${tw}-none` }))).rows.length, 0);
 
+  // ── Search by Slab Number in a Current Status card's list (30 Nov 2026) ─
+  const rs = n('31');
+  await step('QC: Grade C → Recalibration — Ready (for Search by Slab Number)', () => enter(rs, { grade: 'C', disposition: 'RECALIBRATION', reason: 'Pinholes' }),
+    { produced: 1, recalibration: 1, recalibrated: 1, ready: 1, todayProduced: 1 });
+  await step('Search by Slab Number: inside the chosen card only, across its pages, the KPIs untouched', async () => {
+    const recal = (params: Record<string, string>, pageSize = 100_000) => loadRecalibrationBoard(parseBoardFilters(params), { page: 1, pageSize });
+    const ready = await recal({ view: 'ready' });
+    // One row a page: found on page 1 whatever page it would be on unsearched.
+    const hit = await recal({ view: 'ready', slabSearch: rs.toLowerCase() }, 1);
+    expect('Recalibration · Ready: the slab, found by its number in any case', hit.rows.map((r) => r.slabNo), [rs]);
+    expect('… out of the whole card, the KPIs as they were', [hit.inView, hit.kpis], [ready.total, ready.kpis]);
+    expect('… a part of the number finds it too', (await recal({ view: 'ready', slabSearch: rs.slice(-5) })).rows.some((r) => r.slabNo === rs), true);
+    expect('… never from another card: Sent for Recalibration', (await recal({ view: 'out', slabSearch: rs })).rows.length, 0);
+    expect('… ignored on an Overall card', (await recal({ view: 'recalibrated', slabSearch: rs })).total, ready.kpis.recalibrated);
+    expect('… Clear Search: the whole card again', (await recal({ view: 'ready', slabSearch: '' })).total, ready.kpis.ready);
+
+    const trim = (params: Record<string, string>) => loadTrimmingBoard(parseTrimFilters(params));
+    const out = await trim({ view: 'out' });
+    const found = await trim({ view: 'out', slabSearch: tw });
+    expect('Trimming · Sent for Trimming: the slab out on its 2nd trimming', found.rows.map((r) => r.slabNo), [tw]);
+    expect('… out of the whole card, the KPIs as they were', [found.inView, found.kpis], [out.kpis.out, out.kpis]);
+    expect('… never from another card: Ready for Trimming', (await trim({ view: 'ready', slabSearch: tw })).rows.length, 0);
+    expect('… Clear Search: the whole card again', (await trim({ view: 'out', slabSearch: '' })).rows.length, out.kpis.out);
+  });
+
   // ── Duplicate Slab Detection on Slab Entry (21 Nov 2026) ──────────────
   await step('Slab Entry: a slab number already in a section is named, from the database', async () => {
     const section = async (slabNo: string) => (await checkSlabNoAction(slabNo)).section;

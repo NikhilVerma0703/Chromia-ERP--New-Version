@@ -41,6 +41,7 @@
  * The count on a card is its rows, always — the same function makes both.
  * With no card chosen, each slab is one row, on its latest trip.
  */
+import { parseSlabSearch } from '@/lib/chromia/kpi-slab-search';
 import { attemptsUsed, openTrip, stageOf, type Trip } from '@/lib/chromia/recalibration-flow';
 import { isPlantDayKey, plantDayRange } from '@/lib/chromia/plant-time';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
@@ -67,6 +68,8 @@ export const BOARD_VIEW_LABELS: Record<BoardView, string> = {
 
 export interface BoardSlab {
   id: string;
+  /** The slab's number — what Search by Slab Number reads (30 Nov 2026). */
+  slabNo?: string;
   disposition: string | null;
   writtenOff: boolean;
   trips: readonly Trip[];
@@ -131,6 +134,10 @@ function inOverallView(trip: Trip, view: OverallView): boolean {
 
 const isOverall = (view: BoardView): view is OverallView => (OVERALL_VIEWS as readonly string[]).includes(view);
 
+/** A Current Status card — the four whose list has Search by Slab Number (30 Nov 2026). */
+export const isCurrentView = (view: BoardView | null): view is CurrentView =>
+  view !== null && (CURRENT_VIEWS as readonly string[]).includes(view);
+
 /** The eight KPIs — each the number of rows its card shows (boardRows). */
 export function boardKpis(slabs: readonly BoardSlab[]): BoardKpis {
   const kpis = Object.fromEntries(BOARD_VIEWS.map((v) => [v, 0])) as BoardKpis;
@@ -183,6 +190,12 @@ export interface BoardFilters {
   baseMaterial: string;
   fileName: string;
   view: BoardView | null;
+  /**
+   * Search by Slab Number in the chosen Current Status card's list (30 Nov
+   * 2026, lib/chromia/kpi-slab-search.ts) — empty unless a Current card is
+   * chosen. Not a Find a Slab field: it narrows that card's rows only.
+   */
+  slabSearch: string;
 }
 
 function first(value: string | string[] | undefined): string {
@@ -192,14 +205,16 @@ function first(value: string | string[] | undefined): string {
 
 export function parseBoardFilters(params: RawSearchParams): BoardFilters {
   const productionDate = first(params.productionDate);
-  const view = first(params.view);
+  const named = first(params.view);
+  const view = (BOARD_VIEWS as readonly string[]).includes(named) ? (named as BoardView) : null;
   return {
     productionDate: isPlantDayKey(productionDate) ? productionDate : '',
     batchNo: first(params.batchNo).slice(0, 80),
     slabNo: first(params.slabNo).slice(0, 80),
     baseMaterial: first(params.baseMaterial).slice(0, 120),
     fileName: first(params.fileName).slice(0, 120),
-    view: (BOARD_VIEWS as readonly string[]).includes(view) ? (view as BoardView) : null,
+    view,
+    slabSearch: isCurrentView(view) ? parseSlabSearch(params.slabSearch) : '',
   };
 }
 
@@ -239,6 +254,7 @@ export function buildBoardQuery(f: BoardFilters, overrides: Partial<Record<keyof
     baseMaterial: f.baseMaterial,
     fileName: f.fileName,
     view: f.view ?? '',
+    slabSearch: f.slabSearch,
     ...overrides,
   };
   for (const [key, value] of Object.entries(values)) if (value) params.set(key, value);

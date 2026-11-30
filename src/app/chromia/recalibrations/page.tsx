@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { EmptyState, PageHeader } from '@/components/chromia/ui';
 import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { KpiSlabSearch } from '@/components/chromia/ui/kpi-slab-search';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
@@ -14,6 +15,7 @@ import {
   CURRENT_VIEWS,
   OVERALL_VIEWS,
   hasBoardFilters,
+  isCurrentView,
   parseBoardFilters,
   type BoardView,
 } from '@/lib/chromia/recalibration-board';
@@ -81,6 +83,9 @@ const CARD_HINT: Record<BoardView, string> = {
  *                        (lib/chromia/recalibration-board.ts says how it counts);
  *   Find a Slab          Production Date, Batch, Slab, Material, Design;
  *   Recalibration Records  the fourteen columns, a page at a time (CHR-10).
+ *                        A Current Status card's list opens with Search by
+ *                        Slab Number (30 Nov 2026), which narrows that card's
+ *                        rows only — every page of them.
  *
  * The Slab No. is bold and highlighted: it is what the in-charge clicks, over
  * and over, to open the slab's one form — Send and Receive, Update Slab
@@ -104,10 +109,18 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
   const { kpis, rows } = board;
 
   // The card's rows, in Recalibration Records below — a second click shows every slab again.
+  // Another card (or none) starts unsearched.
   const cardHref = (view: BoardView) =>
-    `${APP_ROUTES.recalibrations}?${buildBoardQuery(filters, { view: filters.view === view ? '' : view })}${filters.view === view ? '' : '#records'}`;
+    `${APP_ROUTES.recalibrations}?${buildBoardQuery(filters, { view: filters.view === view ? '' : view, slabSearch: '' })}${filters.view === view ? '' : '#records'}`;
   const pageHref = (page: number) => `${APP_ROUTES.recalibrations}?${buildBoardQuery(filters, { page: String(page) })}`;
   const shown = filters.view ? BOARD_VIEW_LABELS[filters.view] : 'All recalibration slabs';
+  // Search by Slab Number (30 Nov 2026): in a Current Status card's list only.
+  const searchView = isCurrentView(filters.view) ? filters.view : null;
+  const empty = filters.slabSearch
+    ? `No slab in ${shown} matches “${filters.slabSearch}”.`
+    : filtered || filters.view
+      ? 'No slab matches.'
+      : 'No slab has been sent to recalibration yet.';
 
   return (
     <>
@@ -166,7 +179,7 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
       {/* ---------------------------------------------------- Find a Slab --- */}
       <div className="mb-6">
         <RecalibrationFindASlab
-          key={buildBoardQuery(filters)}
+          key={buildBoardQuery(filters, { slabSearch: '' })}
           options={options}
           values={{
             productionDate: filters.productionDate,
@@ -184,16 +197,33 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
       <SectionCard
         title="Recalibration Records"
         accent="grade"
-        padded={rows.length === 0}
+        padded={rows.length === 0 && !searchView}
         actions={
           <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
             {shown}: <span className="text-foreground font-semibold tabular-nums">{board.total}</span>
-            {filtered ? ' · filtered' : ''}
+            {filtered || filters.slabSearch ? ' · filtered' : ''}
           </span>
         }
       >
+        {searchView ? (
+          <KpiSlabSearch
+            key={searchView}
+            action={APP_ROUTES.recalibrations}
+            query={buildBoardQuery(filters, { slabSearch: '' })}
+            value={filters.slabSearch}
+            cardLabel={BOARD_VIEW_LABELS[searchView]}
+            shown={board.total}
+            total={board.inView}
+          />
+        ) : null}
         {rows.length === 0 ? (
-          <EmptyState>{filtered || filters.view ? 'No slab matches.' : 'No slab has been sent to recalibration yet.'}</EmptyState>
+          searchView ? (
+            <div className="py-6 pr-6 pl-7">
+              <EmptyState>{empty}</EmptyState>
+            </div>
+          ) : (
+            <EmptyState>{empty}</EmptyState>
+          )
         ) : (
           <>
             <div className="overflow-x-auto">

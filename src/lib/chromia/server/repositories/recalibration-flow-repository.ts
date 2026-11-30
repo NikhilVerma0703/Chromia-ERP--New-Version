@@ -1,5 +1,6 @@
 import { ChromiaDisposition as Disposition, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/chromia/db';
+import { searchBySlabNo } from '@/lib/chromia/kpi-slab-search';
 import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-slabs';
 import { pageWindow } from '@/lib/chromia/list-limits';
 import type { TrackedSlab } from '@/lib/chromia/recalibration-kpis';
@@ -228,6 +229,7 @@ async function boardStates(where: Record<string, unknown>): Promise<BoardSlab[]>
     orderBy: [{ receivedDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
     select: {
       id: true,
+      slabNo: true,
       currentDisposition: true,
       status: true,
       recalibrations: {
@@ -238,6 +240,7 @@ async function boardStates(where: Record<string, unknown>): Promise<BoardSlab[]>
   });
   return slabs.map((slab) => ({
     id: slab.id,
+    slabNo: slab.slabNo,
     disposition: slab.currentDisposition,
     writtenOff: slab.status === 'WASTE',
     trips: slab.recalibrations,
@@ -250,6 +253,11 @@ async function boardStates(where: Record<string, unknown>): Promise<BoardSlab[]>
  * Slab, a page at a time (CHR-10 — the board grows by thousands a year).
  * Each row carries its slab, its trip's attempt / dates / reason, and the
  * slab's whole state for the Current Status.
+ *
+ * Search by Slab Number (30 Nov 2026): with a Current Status card chosen, its
+ * rows narrow further to the slab numbers containing the search — across
+ * every page of that card, and that card's rows only, so a slab of another
+ * card is never shown. The pages are then counted over what was found.
  */
 export async function loadRecalibrationBoard(
   filters: BoardFilters,
@@ -260,12 +268,16 @@ export async function loadRecalibrationBoard(
   states: BoardSlab[];
   rows: BoardRecord[];
   total: number;
+  /** The chosen card's rows (Find a Slab applied) before Search by Slab Number. */
+  inView: number;
   page: number;
   pages: number;
 }> {
   const [everything, matching] = await Promise.all([boardStates({}), boardStates(boardSlabWhere(filters))]);
   const kpis = boardKpis(everything);
-  const all = boardRows(matching, filters.view);
+  const inView = boardRows(matching, filters.view);
+  const slabNoOf = new Map(matching.map((state) => [state.id, state.slabNo]));
+  const all = searchBySlabNo(inView, (row) => slabNoOf.get(row.slabId), filters.slabSearch);
   const cut = pageWindow(all.length, options.page, options.pageSize);
   const shown = all.slice(cut.skip, cut.skip + cut.take);
 
@@ -302,7 +314,7 @@ export async function loadRecalibrationBoard(
     ];
   });
 
-  return { kpis, states: everything, rows, total: all.length, page: cut.page, pages: cut.pages };
+  return { kpis, states: everything, rows, total: all.length, inView: inView.length, page: cut.page, pages: cut.pages };
 }
 
 export interface BoardRecord {

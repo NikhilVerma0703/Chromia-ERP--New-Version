@@ -5,6 +5,7 @@ import { EmptyState, PageHeader } from '@/components/chromia/ui';
 import { EditLink } from '@/components/chromia/ui/edit-link';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { KpiSlabSearch } from '@/components/chromia/ui/kpi-slab-search';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { PLANT_TIME_ZONE } from '@/lib/chromia/plant-time';
@@ -14,6 +15,7 @@ import { formatThickness, formatTrim, type TrimmingStage } from '@/lib/chromia/t
 import {
   buildTrimQuery,
   hasTrimFilters,
+  isTrimCurrentView,
   parseTrimFilters,
   TRIM_CURRENT_VIEWS,
   TRIM_OVERALL_VIEWS,
@@ -91,7 +93,10 @@ const CARD_HINT: Record<TrimBoardView, string> = {
  *                                      Design — narrows Trimming Records;
  *   Trimming Records                   every slab graded C → Trimming on Slab
  *                                      Entry, and every one entered above,
- *                                      the latest first.
+ *                                      the latest first. A Current Status
+ *                                      card's list opens with Search by Slab
+ *                                      Number (30 Nov 2026), which narrows
+ *                                      that card's rows only.
  *
  * The Slab No. opens the slab's Trimming page — A. Trimmed From → To,
  * B. Send & Receive, C. Update Slab Details, D. QC Report — as Edit does.
@@ -107,9 +112,17 @@ export default async function TrimmingPage({ searchParams }: { searchParams: Pro
   const { kpis, rows } = board;
 
   // The card's rows, in Trimming Records below — a second click shows every slab again.
+  // Another card (or none) starts unsearched.
   const cardHref = (view: TrimBoardView) =>
-    `${APP_ROUTES.trimming}?${buildTrimQuery(filters, { view: filters.view === view ? '' : view })}${filters.view === view ? '' : '#records'}`;
+    `${APP_ROUTES.trimming}?${buildTrimQuery(filters, { view: filters.view === view ? '' : view, slabSearch: '' })}${filters.view === view ? '' : '#records'}`;
   const shown = filters.view ? TRIM_VIEW_LABELS[filters.view] : 'All trimming slabs';
+  // Search by Slab Number (30 Nov 2026): in a Current Status card's list only.
+  const searchView = isTrimCurrentView(filters.view) ? filters.view : null;
+  const empty = filters.slabSearch
+    ? `No slab in ${shown} matches “${filters.slabSearch}”.`
+    : filtered || filters.view
+      ? 'No slab matches.'
+      : 'No slab has been sent to Trimming yet.';
 
   return (
     <>
@@ -172,7 +185,7 @@ export default async function TrimmingPage({ searchParams }: { searchParams: Pro
       {/* ---------------------------------------------------- Find a Slab --- */}
       <div className="mb-6">
         <TrimmingFindASlab
-          key={buildTrimQuery(filters)}
+          key={buildTrimQuery(filters, { slabSearch: '' })}
           options={board.options}
           values={{
             productionDate: filters.productionDate,
@@ -190,16 +203,33 @@ export default async function TrimmingPage({ searchParams }: { searchParams: Pro
         <SectionCard
           title="Trimming Records"
           accent="active"
-          padded={rows.length === 0}
+          padded={rows.length === 0 && !searchView}
           actions={
             <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
               {shown}: <span className="text-foreground font-semibold tabular-nums">{rows.length}</span>
-              {filtered ? ' · filtered' : ''}
+              {filtered || filters.slabSearch ? ' · filtered' : ''}
             </span>
           }
         >
+          {searchView ? (
+            <KpiSlabSearch
+              key={searchView}
+              action={APP_ROUTES.trimming}
+              query={buildTrimQuery(filters, { slabSearch: '' })}
+              value={filters.slabSearch}
+              cardLabel={TRIM_VIEW_LABELS[searchView]}
+              shown={rows.length}
+              total={board.inView}
+            />
+          ) : null}
           {rows.length === 0 ? (
-            <EmptyState>{filtered || filters.view ? 'No slab matches.' : 'No slab has been sent to Trimming yet.'}</EmptyState>
+            searchView ? (
+              <div className="py-6 pr-6 pl-7">
+                <EmptyState>{empty}</EmptyState>
+              </div>
+            ) : (
+              <EmptyState>{empty}</EmptyState>
+            )
           ) : (
             <div className="overflow-x-auto">
               <table className={dataTable.root}>

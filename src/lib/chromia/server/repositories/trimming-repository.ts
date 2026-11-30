@@ -1,6 +1,7 @@
 import { ChromiaDisposition as Disposition, ChromiaSlabStatus as SlabStatus, ChromiaTrimmingSource as TrimmingSource, type Prisma } from '@prisma/client';
 
 import { prisma } from '@/lib/chromia/db';
+import { searchBySlabNo } from '@/lib/chromia/kpi-slab-search';
 import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-slabs';
 import { trimmingStage, trimmingStatus, type TrimmingStage } from '@/lib/chromia/trimming';
 import {
@@ -240,10 +241,17 @@ export function rowForAttempt(row: TrimmingRow, attemptNumber: number): Trimming
  * The Trimming page, once (21 Nov 2026): the eight Dashboard KPIs over every
  * record (never narrowed by Find a Slab, as on Recalibration), and the
  * Trimming Records rows — the chosen KPI card's, narrowed by Find a Slab.
+ *
+ * Search by Slab Number (30 Nov 2026): with a Current Status card chosen, its
+ * rows narrow further to the slab numbers containing the search — that card's
+ * rows only, so a slab of another card is never shown. `inView` is the card's
+ * rows before the search, for "3 of 108".
  */
 export async function loadTrimmingBoard(filters: TrimFilters): Promise<{
   kpis: TrimBoardKpis;
   rows: TrimmingRow[];
+  /** The chosen card's rows (Find a Slab applied) before Search by Slab Number. */
+  inView: number;
   /** How many records there are in all — the header's count. */
   records: number;
   options: ReturnType<typeof trimFilterOptions>;
@@ -252,6 +260,7 @@ export async function loadTrimmingBoard(filters: TrimFilters): Promise<{
   const kpis = trimBoardKpis(all);
   const matching = all.filter((row) => matchesTrimFilters(row, filters));
   const byId = new Map(matching.map((row) => [row.id, row]));
-  const rows = trimBoardRows(matching, filters.view).map((r) => rowForAttempt(byId.get(r.recordId)!, r.attemptNumber));
-  return { kpis, rows, records: all.length, options: trimFilterOptions(all) };
+  const inView = trimBoardRows(matching, filters.view).map((r) => rowForAttempt(byId.get(r.recordId)!, r.attemptNumber));
+  const rows = searchBySlabNo(inView, (row) => row.slabNo, filters.slabSearch);
+  return { kpis, rows, inView: inView.length, records: all.length, options: trimFilterOptions(all) };
 }

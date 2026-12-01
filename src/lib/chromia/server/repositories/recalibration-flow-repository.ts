@@ -51,6 +51,10 @@ const SLAB_FIELDS = {
       receivedDate: true,
       restartedAt: true,
       createdAt: true,
+      // SENT TO (1 Dec 2026): where the slab went on this trip, when, and why rejected.
+      sentTo: true,
+      sentToDate: true,
+      rejectionReason: true,
       reason: { select: { name: true } },
     },
   },
@@ -149,7 +153,7 @@ export async function searchRecalibrationStates(filters: RecalibrationSearch): P
       status: true,
       recalibrations: {
         orderBy: { attemptNumber: 'asc' },
-        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true },
+        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
       },
     },
   });
@@ -234,7 +238,7 @@ async function boardStates(where: Record<string, unknown>): Promise<BoardSlab[]>
       status: true,
       recalibrations: {
         orderBy: { attemptNumber: 'asc' },
-        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true },
+        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
       },
     },
   });
@@ -307,6 +311,11 @@ export async function loadRecalibrationBoard(
         attemptNumber: row.attemptNumber,
         sentDate: trip?.sentDate ?? null,
         tripReceivedDate: trip?.receivedDate ?? null,
+        // When the trip was opened — QC sent the slab to recalibration (SENT TO's earliest day from Ready).
+        tripCreatedAt: trip?.createdAt ?? null,
+        // SENT TO (1 Dec 2026): Rejected Slabs show the reason.
+        rejectionReason: trip?.rejectionReason ?? null,
+        sentToDate: trip?.sentToDate ?? null,
         // The trip's own reason, else the newest one QC gave this slab.
         reason: trip?.reason?.name ?? [...slab.recalibrations].reverse().find((t) => t.reason)?.reason?.name ?? null,
         state,
@@ -332,6 +341,10 @@ export interface BoardRecord {
   attemptNumber: number | null;
   sentDate: Date | null;
   tripReceivedDate: Date | null;
+  tripCreatedAt: Date | null;
+  /** Reject's reason, on a rejected slab's row (1 Dec 2026). */
+  rejectionReason: 'CRACK_SLAB' | 'BEND_SLAB' | 'OTHERS' | null;
+  sentToDate: Date | null;
   reason: string | null;
   state: BoardSlab;
 }
@@ -369,6 +382,7 @@ export async function loadSlabTrips(slabId: string) {
       sentDate: true,
       receivedDate: true,
       restartedAt: true,
+      sentTo: true,
       reason: { select: { name: true } },
     },
   });

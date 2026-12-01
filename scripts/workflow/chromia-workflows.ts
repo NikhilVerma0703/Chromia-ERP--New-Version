@@ -24,6 +24,7 @@ import { alterFromDispatchedAction } from '@/lib/chromia/server/actions/dispatch
 import { addTrimmingWithoutPrintingAction, deleteTrimmingAction, updateTrimmingSlabAction } from '@/lib/chromia/server/actions/trimming';
 import { listOrders } from '@/lib/chromia/server/repositories/order-repository';
 import { checkSlabNoAction } from '@/lib/chromia/server/actions/slab-record';
+import { sendOnFromRecalibrationAction } from '@/lib/chromia/server/actions/recalibration-sent-to';
 import { loadTrimmingBoard, loadTrimmingRecord } from '@/lib/chromia/server/repositories/trimming-repository';
 import { parseTrimFilters, type TrimBoardKpis } from '@/lib/chromia/trimming-board';
 import { listSentFromStock } from '@/lib/chromia/server/repositories/stockyard-repository';
@@ -82,6 +83,9 @@ async function snapshot() {
     out: board.kpis.out,
     returned: board.kpis.returned,
     available: board.kpis.available,
+    // Rejected Slabs (1 Dec 2026): the Recalibration card and the Dashboard place.
+    rejected: board.kpis.rejected,
+    rejectedPlace: overall.places.REJECTED,
     todayProduced: todays.produced,
   };
 }
@@ -189,7 +193,7 @@ async function statusOf(slabNo: string) {
       currentGrade: true,
       currentDisposition: true,
       currentLocation: { select: { type: true } },
-      recalibrations: { orderBy: { attemptNumber: 'asc' }, select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true } },
+      recalibrations: { orderBy: { attemptNumber: 'asc' }, select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true } },
     },
   });
   return {
@@ -559,6 +563,99 @@ async function main() {
     expect('… never from another card: Ready for Trimming', (await trim({ view: 'ready', slabSearch: tw })).rows.length, 0);
     expect('… Clear Search: the whole card again', (await trim({ view: 'out', slabSearch: '' })).rows.length, out.kpis.out);
   });
+
+  // ── SENT TO and Rejected Slabs (1 Dec 2026) ─────────────────────────────
+  const sendOn = async (slabNo: string, sentTo: string, extra: Record<string, string> = {}) =>
+    sendOnFromRecalibrationAction({}, form({ slabId: await slabId(slabNo), slabNo, sentTo, date: TODAY, ...extra }));
+  const tripsOf = async (slabNo: string) =>
+    (
+      await prisma.chromiaRecalibrationCycle.findMany({
+        where: { slab: { slabNo } },
+        orderBy: { attemptNumber: 'asc' },
+        select: { attemptNumber: true, status: true, sentTo: true, sentToDate: true, rejectionReason: true, restartedAt: true },
+      })
+    ).map((t) => [t.attemptNumber, t.status, t.sentTo, Boolean(t.sentToDate), t.rejectionReason, Boolean(t.restartedAt)]);
+  const later = toPlantDateInput(new Date(Date.now() + 86_400_000));
+  const condemned = { grade: 'C', disposition: 'RECALIBRATION', reason: 'Pinholes' };
+  const backOnce = async (slabNo: string) => {
+    await enter(slabNo, condemned);
+    return recalibrationForm(slabNo, { sentDate: TODAY, receivedDate: TODAY });
+  };
+  const backMoves = { produced: 1, recalibration: 1, recalibrated: 1, sent: 1, received: 1, returned: 1, available: 1, todayProduced: 1 };
+
+  // Ready for Recalibration → Trimming (Without Printing), and back into Recalibration from Trimming.
+  const readyTrim = n('41');
+  await step('SENT TO: a slab graded C → Recalibration — Ready', () => enter(readyTrim, condemned), { produced: 1, recalibration: 1, recalibrated: 1, ready: 1, todayProduced: 1 });
+  await step('SENT TO from Ready: Reject is not a choice there, nor a date after today — refused, nothing moves', async () => {
+    expect('Reject refused', /not a choice/.test(String((await sendOn(readyTrim, 'REJECTED', { rejectionReason: 'CRACK_SLAB' })).error)), true);
+    expect('tomorrow refused', /later than today/.test(String((await sendOn(readyTrim, 'TRIMMING', { date: later })).error)), true);
+  });
+  await trimStep('SENT TO from Ready: Trimming (Without Printing) — Recalibration −1, Trimming +1', () => sendOn(readyTrim, 'TRIMMING'),
+    { trimmed: 1, ready: 1 }, { recalibration: -1, trimming: 1, ready: -1 });
+  expect('…reads Moved to Trimming; its waiting record kept, closed by SENT TO', [(await statusOf(readyTrim)).label, await tripsOf(readyTrim)],
+    ['Moved to Trimming — Grade C', [[1, 'CANCELLED', 'TRIMMING', true, null, false]]]);
+  await trimStep('…trimmed, back, QC after trimming Grade C → Recalibration: its waiting record is opened again — Ready', async () => {
+    await trimForm(readyTrim, { trimChoice: '30-20', sentDate: TODAY, receivedDate: TODAY });
+    return trimForm(readyTrim, { grade: 'C', recalibrationReason: 'Pinholes' });
+  }, { sent: 1, received: 1, ready: -1, returned: 1 }, { trimming: -1, recalibration: 1, ready: 1 });
+  expect('…the same 1st attempt, waiting again', [(await statusOf(readyTrim)).label, await tripsOf(readyTrim)],
+    ['Ready for Recalibration', [[1, 'PENDING_DISPATCH', null, false, null, false]]]);
+
+  // Ready for Recalibration → Dispatched As Base Material.
+  const base = n('42');
+  await step('SENT TO: another Ready slab', () => enter(base, condemned), { produced: 1, recalibration: 1, recalibrated: 1, ready: 1, todayProduced: 1 });
+  await step('SENT TO from Ready: Dispatched As Base Material — out of every count; Dispatched does not move', () => sendOn(base, 'BASE_MATERIAL'),
+    { produced: -1, recalibration: -1, recalibrated: -1, ready: -1, todayProduced: -1 });
+  const baseRow = await prisma.chromiaSlab.findUniqueOrThrow({ where: { slabNo: base }, select: { id: true, deletedAt: true } });
+  expect('…its record kept, marked deleted, with the move on its trip and in the audit log', [
+    Boolean(baseRow.deletedAt),
+    await tripsOf(base),
+    await prisma.chromiaAuditLog.count({ where: { entity: 'Slab', entityId: baseRow.id, action: 'DELETE', changes: { path: ['sentTo'], equals: 'BASE_MATERIAL' } } }),
+  ], [true, [[1, 'CANCELLED', 'BASE_MATERIAL', true, null, false]], 1]);
+  expect('…its number stays taken on Slab Entry, in no section', [(await checkSlabNoAction(base)).taken, (await checkSlabNoAction(base)).section], [true, null]);
+  // Not a record any page shows, so clean-up removes it here for good.
+  await prisma.chromiaSlab.delete({ where: { id: baseRow.id } });
+  created.splice(created.findIndex((s) => s.slabNo === base), 1);
+
+  // Received from Recalibration → Trimming (Without Printing).
+  const backTrim = n('43');
+  await step('SENT TO: a slab back from its 1st recalibration', () => backOnce(backTrim), backMoves);
+  await trimStep('SENT TO from Received: Trimming (Without Printing) — off Received and Available, into Trimming', () => sendOn(backTrim, 'TRIMMING'),
+    { trimmed: 1, ready: 1 }, { recalibration: -1, trimming: 1, returned: -1, available: -1 });
+  expect('…its trip stays received, closed by SENT TO; it reads Moved to Trimming', [(await statusOf(backTrim)).label, await tripsOf(backTrim)],
+    ['Moved to Trimming — Grade C', [[1, 'RECEIVED', 'TRIMMING', true, null, false]]]);
+
+  // Received from Recalibration → Reject, then reprinted from Slab Entry.
+  const rejected = n('44');
+  await step('SENT TO: another slab back from its 1st recalibration', () => backOnce(rejected), backMoves);
+  await step('SENT TO from Received: Reject needs its reason; base material is not a choice there — refused', async () => {
+    expect('no reason refused', /reason for rejection/i.test(String((await sendOn(rejected, 'REJECTED')).error)), true);
+    expect('base material refused', /not a choice/.test(String((await sendOn(rejected, 'BASE_MATERIAL')).error)), true);
+  });
+  await step('SENT TO from Received: Reject — Crack Slab: Recalibration −1, Rejected Slabs +1', () => sendOn(rejected, 'REJECTED', { rejectionReason: 'CRACK_SLAB' }),
+    { recalibration: -1, returned: -1, available: -1, rejected: 1, rejectedPlace: 1 });
+  expect('…a Rejected Slab: Graded C, outcome Rejected, the reason on its trip', [
+    (await statusOf(rejected)).label,
+    await prisma.chromiaSlab.findUniqueOrThrow({ where: { slabNo: rejected }, select: { status: true, currentGrade: true, currentDisposition: true } }),
+    await tripsOf(rejected),
+  ], ['Rejected Slab', { status: 'GRADED', currentGrade: 'C', currentDisposition: 'REJECTED' }, [[1, 'RECEIVED', 'REJECTED', true, 'CRACK_SLAB', false]]]);
+  expect('…listed under Rejected Slabs, found by its number, with its reason', (await loadRecalibrationBoard(parseBoardFilters({ view: 'rejected', slabSearch: rejected }), { page: 1, pageSize: 10 })).rows.map((r) => [r.slabNo, r.rejectionReason]),
+    [[rejected, 'CRACK_SLAB']]);
+  expect('…Slab Entry names it: REJECTED SLABS (and its -A re-entry)', [(await checkSlabNoAction(rejected)).section, (await checkSlabNoAction(`${rejected}-A`)).section], ['REJECTED', 'REJECTED']);
+  const rejectedEntry = async (patch: Record<string, string>) =>
+    saveSlabEntryAction({}, form({
+      qcMode: 'correct', slabId: await slabId(rejected), entryDate: TODAY, receivedDate: TODAY, inTime: '09:30', batchNo: BATCH, slabNo: rejected,
+      baseMaterial: MATERIAL, fileName: DESIGN, thicknessCm: '1.8', slabRemarks: '', initialGrade: '', initialDisposition: '', initialReason: '', ...patch,
+    }));
+  await step('Rejected: its details corrected on Slab Entry with no QC Report — still a Rejected Slab', () => rejectedEntry({}));
+  expect('…still rejected, its thickness corrected', [(await statusOf(rejected)).label, Number((await prisma.chromiaSlab.findUniqueOrThrow({ where: { slabNo: rejected } })).currentThicknessMm)], ['Rejected Slab', 18]);
+  await step('Rejected: reprinted from Slab Entry — a new QC Report, Grade A → Stock: out of Rejected, into Stock', () => rejectedEntry({ grade: 'A', disposition: 'STOCK' }),
+    { rejected: -1, rejectedPlace: -1, stock: 1 });
+  expect('…a new pass; the rejection kept on its trip, now reprinted', [
+    await prisma.chromiaProcessCycle.count({ where: { slab: { slabNo: rejected } } }),
+    (await statusOf(rejected)).status,
+    await tripsOf(rejected),
+  ], [2, 'IN_STOCK', [[1, 'RESTARTED', 'REJECTED', true, 'CRACK_SLAB', true]]]);
 
   // ── Duplicate Slab Detection on Slab Entry (21 Nov 2026) ──────────────
   await step('Slab Entry: a slab number already in a section is named, from the database', async () => {

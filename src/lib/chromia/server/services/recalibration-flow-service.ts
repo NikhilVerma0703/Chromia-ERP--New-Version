@@ -29,6 +29,8 @@ const TRIP_FIELDS = {
   sentDate: true,
   receivedDate: true,
   restartedAt: true,
+  // SENT TO (1 Dec 2026): a trip closed by it is not waiting, out or back.
+  sentTo: true,
 } as const;
 
 async function loadSlab(slabId: string, db: ChromiaDb = prisma) {
@@ -90,11 +92,17 @@ export async function markAwaitingRecalibration(
 
   if (waiting) {
     // Condemned again before the previous waiting record was ever sent —
-    // update the reason rather than opening a second row for one wait.
-    if (reasonId) {
+    // update the reason rather than opening a second row for one wait. A
+    // waiting record SENT TO closed (the slab went to Trimming from Ready
+    // instead, 1 Dec 2026) is waited on again: the same attempt, opened again
+    // — the move stays in the slab's history.
+    if (reasonId || waiting.sentTo) {
       await db.chromiaRecalibrationCycle.update({
         where: { id: waiting.id },
-        data: { reasonId },
+        data: {
+          ...(reasonId ? { reasonId } : {}),
+          ...(waiting.sentTo ? { sentTo: null, sentToDate: null, rejectionReason: null, status: RecalibrationStatus.PENDING_DISPATCH } : {}),
+        },
       });
     }
     return { writtenOff: false as const, attemptsUsed: used };
@@ -188,9 +196,10 @@ export async function saveTrip(
 ) {
   const slab = await loadSlab(slabId);
 
+  // A trip SENT TO closed (1 Dec 2026) is never sent or received again.
   const found =
-    slab.recalibrations.find((t) => t.sentDate !== null && t.receivedDate === null) ??
-    slab.recalibrations.find((t) => t.sentDate === null);
+    slab.recalibrations.find((t) => !t.sentTo && t.sentDate !== null && t.receivedDate === null) ??
+    slab.recalibrations.find((t) => !t.sentTo && t.sentDate === null);
 
   /*
    * A SLAB CONDEMNED WITH NO WAITING RECORD IS REPAIRED, NOT REFUSED (the code
@@ -369,9 +378,11 @@ export async function saveTrip(
 export async function restartProduction(input: RestartAfterRecalibrationInput, userId: string) {
   const slab = await loadSlab(input.slabId);
 
+  // Back and not reprinted. A trip SENT TO closed (1 Dec 2026) is not, except
+  // Reject: a rejected slab may be reprinted later — the reprint starts here.
   const trip = [...slab.recalibrations]
     .reverse()
-    .find((t) => t.receivedDate !== null && t.restartedAt === null);
+    .find((t) => t.receivedDate !== null && t.restartedAt === null && (!t.sentTo || t.sentTo === 'REJECTED'));
 
   if (!trip) {
     throw new BusinessRuleViolationError(
@@ -459,7 +470,7 @@ export async function restartProduction(input: RestartAfterRecalibrationInput, u
         slabId: slab.id,
         cycleId: cycle.id,
         eventType: SlabEventType.RECALIBRATION_RESTARTED,
-        fromStatus: SlabStatus.RECEIVED_FROM_RECALIBRATION,
+        fromStatus: slab.status,
         toStatus: SlabStatus.IN_PROCESS,
         userId,
         occurredAt: input.inTime,
@@ -495,37 +506,57 @@ export async function restartProduction(input: RestartAfterRecalibrationInput, u
  * first — restartProduction, exactly as the Recalibration page does — on the
  * details the slab holds now (the Edit form has just saved them), dated the
  * day it came back. Nothing to do for any other slab.
+ *
+ * A REJECTED slab (1 Dec 2026) is reprinted the same way when a new QC
+ * Report is saved for it on Slab Entry: its next pass is started on the
+ * details just saved — the production date as typed (it may be a new one) —
+ * and the in-time typed, or now when that is not after its rejection. The
+ * rejection stays on its trip (Reject, the reason and the day), which is
+ * marked reprinted; the slab leaves Rejected Slabs for the pass's own QC.
  */
 export async function restartForQcCorrection(slabId: string, userId: string) {
   const slab = await prisma.chromiaSlab.findFirst({
     where: { id: slabId, deletedAt: null },
     select: {
       status: true,
+      currentDisposition: true,
       slabNo: true,
+      receivedDate: true,
       currentThicknessMm: true,
       batch: { select: { batchNo: true } },
       baseMaterial: { select: { name: true } },
       plannedDesign: { select: { fileName: true } },
-      recalibrations: { where: { receivedDate: { not: null }, restartedAt: null }, orderBy: { attemptNumber: 'desc' }, take: 1, select: { receivedDate: true } },
+      cycles: { orderBy: { cycleNumber: 'desc' }, take: 1, select: { inTime: true } },
+      recalibrations: {
+        where: { receivedDate: { not: null }, restartedAt: null, OR: [{ sentTo: null }, { sentTo: 'REJECTED' }] },
+        orderBy: { attemptNumber: 'desc' },
+        take: 1,
+        select: { receivedDate: true, sentToDate: true },
+      },
     },
   });
   if (!slab) throw new NotFoundError('Slab');
-  if (slab.status !== SlabStatus.RECEIVED_FROM_RECALIBRATION) return false;
+  const rejected = slab.status === SlabStatus.GRADED && slab.currentDisposition === Disposition.REJECTED;
+  if (slab.status !== SlabStatus.RECEIVED_FROM_RECALIBRATION && !rejected) return false;
   const back = slab.recalibrations[0]?.receivedDate;
   if (!back) return false;
   if (!slab.plannedDesign?.fileName) {
     throw new BusinessRuleViolationError(`Slab ${slab.slabNo} needs its File Name / Planned Design before its next pass can be graded`);
   }
+  // The reprint of a rejected slab: the in-time on its record when that is after its rejection, else now.
+  const rejectedOn = slab.recalibrations[0]?.sentToDate ?? back;
+  const typedIn = slab.cycles[0]?.inTime ?? null;
+  const reprintAt = typedIn && typedIn.getTime() > rejectedOn.getTime() ? typedIn : new Date();
   await restartProduction(
     {
       slabId,
-      receivedDate: back,
+      receivedDate: rejected ? slab.receivedDate : back,
       batchNo: slab.batch.batchNo,
       slabNo: slab.slabNo,
       baseMaterial: slab.baseMaterial.name,
       fileName: slab.plannedDesign.fileName,
       thicknessCm: slab.currentThicknessMm === null ? undefined : Number(slab.currentThicknessMm) / 10,
-      inTime: back,
+      inTime: rejected ? reprintAt : back,
     },
     userId,
   );
@@ -541,8 +572,8 @@ export async function restartForQcCorrection(slabId: string, userId: string) {
 export async function setTripReason(slabId: string, reasonId: string | null, userId: string) {
   const slab = await loadSlab(slabId);
   const trip =
-    slab.recalibrations.find((t) => t.sentDate !== null && t.receivedDate === null) ??
-    slab.recalibrations.find((t) => t.sentDate === null);
+    slab.recalibrations.find((t) => !t.sentTo && t.sentDate !== null && t.receivedDate === null) ??
+    slab.recalibrations.find((t) => !t.sentTo && t.sentDate === null);
   if (!trip) {
     throw new BusinessRuleViolationError(`Slab ${slab.slabNo} has no recalibration trip waiting or out to give a reason to`);
   }

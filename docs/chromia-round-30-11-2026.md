@@ -10,6 +10,7 @@ one commit per change.
 |---|--------|-------|
 | 1 | Recalibration and Trimming Dashboards: Search by Slab Number in the 8 Current Status KPI drill-downs | Done |
 | 2 | Orders: the Dashboard for the Chromia Operator, Delivery Status only for operators, ORDERS (every order) with Search by Design Name | Done |
+| 3 | Recalibration: SENT TO on Ready and Received (Trimming, Base Material, Reject), the Rejected Slabs KPI and table, Rejected on Slab Records and the Dashboard | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -118,3 +119,67 @@ None. Existing orders are unchanged.
 #### Main ERP notes
 
 - Port the files above; no schema change, no standalone-only code. After the port, sign in as chromia@ (Dashboard with Search Design Name, no Order Entry, Edit → Delivery Status only, no customer anywhere, the 13-column Excel) and as gibin@ in his Chromia job (everything, Delete included).
+
+---
+
+### Change #3: Recalibration — SENT TO Options & Rejected Slabs Management
+
+#### Requirement (as given)
+
+> **1.** Ready for Recalibration → Click to View Slabs: a SENT TO column after Current Status, before Action — a dropdown (Trimming (Without Printing), Dispatched As Base Material) and a calendar date, like the Stockyard's Stock Outcome. Trimming moves the slab from Recalibration to Trimming (Recalibration −1, Trimming +1, Current Status and Trimming Records updated); Dispatched As Base Material removes the slab from the Chromia records and the Recalibration counts, without raising the Dispatched count. **2.** Received from Recalibration → Click to View Slabs: the same column with Trimming (Without Printing) and Reject; Reject opens one more small dropdown — Crack Slab, Bend Slab, Others — saves the reason and moves the slab into Rejected Slabs. **3.** A fifth Current Status KPI, Rejected Slabs, after Available Slabs after Recalibration; the five cards resized to fit one row; Click to View Slabs opens a rejected-slabs table in the page (no new sidebar item), with Search by Slab Number and the columns Production Date, Batch No., Slab No., Base Material / Slab Name, File Name / Planned Design, Thickness (cm), Grade, Slab Outcome, Reason for Recalibration, Slab Remarks, Current Status (always Rejected Slab), Reason for Rejection, Action (Edit, Delete). The Slab No. opens the full Slab Entry page with the details filled in, so a rejected slab can be reprinted with new details or go straight to a new QC Report, keeping its history. Duplicate Slab Detection on Slab Entry also warns "This slab is already present in the REJECTED SLABS." **4.** Slab Records shows Rejected Slab as Current Status; Recalibration −1 / Rejected +1 on a rejection; Rejected added to the main Dashboard's colour legend right after Trimming, in its own colour; every KPI, report, record and count follows the move. **5.** Real database records for SENT TO, the date, the reason and the status; no duplicates or double counting; full history including earlier attempts; Edit / Delete by the existing role rules; existing Recalibration and Trimming workflows unchanged.
+
+#### How Recalibration works (analysed first)
+
+- A slab's recalibration journey is its trips (`chromia_recalibration_cycle`, one row per attempt, 1st–5th): created waiting when QC gives Grade C → Recalibration (**Ready**), sent (**Sent**), received (**Received**, and its receipt counted in **Available**), then reprinted (restart). The Current Status cards are computed from the slab and its trips (`currentPositionOf`, `availableTrip`); the Overall cards count trip events.
+- The Dashboard's colour bar and the Reports charts count each physical slab once by its *place* (`placeOf`): Recalibration, Trimming, Stock … The Trimming section is a slab GRADED with outcome TRIMMING plus its Trimming record — what a Grade C → Trimming QC produces.
+- So SENT TO has to **close the trip it leaves on** (the slab stops being Ready / Received / Available) while **keeping the trip** (the Overall counts and the history stay right), and put the slab in its new place.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **Stored on the trip it closes:** `sent_to`, `sent_to_date` and `rejection_reason` on the recalibration trip (migration 0013). Every earlier attempt, and this one, stays in the slab's history; the slab's recalibration page reads "Sent to Trimming (Without Printing) after the 1st attempt" / "Rejected after the 1st attempt".
+- **Trimming (Without Printing):** the slab becomes GRADED, Grade C, outcome TRIMMING, and its Trimming record is opened exactly as a Grade C → Trimming QC opens it — it is in Ready for Trimming and the Trimming Records, without reprinting.
+- **Dispatched As Base Material (Ready only):** the slab — and any earlier entry of the same physical slab (14567 / 14567-A) — leaves every Chromia list and count, Total Produced included; the record is kept marked deleted, with the move in its history and an audit entry. It is not a Chromia dispatch, so Dispatched does not move. Its batch's slab count goes down by one.
+- **Reject (Received only):** the slab becomes GRADED, Grade C, outcome **REJECTED** (a new outcome, never offered as a QC Outcome) with its reason. It counts in Rejected Slabs, the Dashboard's new Rejected place and Slab Records' "Rejected Slab" — and no longer in Recalibration or Available.
+- **The date:** a calendar defaulting to today (plant time), never after today, and never before the slab reached the list (the day QC sent it to recalibration for Ready, the day it came back for Received). The server checks it again.
+- **Who:** every Chromia login can use SENT TO, as with the Stockyard's Stock Outcome. The slab's position is re-read on save, so a slab moved on another tablet a moment earlier is refused ("not in Ready … any more. Reload the page") instead of moved twice.
+- **Rejected Slabs card:** fifth in Current Status; with five cards the row uses five columns and slightly smaller padding, label and number. It opens its own 13-column table inside Recalibration Records (no new sidebar item), with the Slab Number search of change #1 and paging.
+- **Reprinting a rejected slab:** the Slab No. and Edit open Slab Entry with the details filled in (back link to Rejected Slabs). Saving the details alone keeps it a Rejected Slab; saving a **new QC Report** (the QC section starts empty) starts its next pass on the details just saved — the production date as typed, so it may be a new one — and grades it. The rejection stays on its trip (marked reprinted), so it leaves Rejected Slabs but not its history. Its old recalibration page redirects to this Slab Entry page.
+- **Delete** on the Rejected table follows the slab tables' existing rule (`chromiaCanDeleteSlab` — hidden for the Chromia Operator).
+- **Duplicate Slab Detection** names a third section: a number in Rejected Slabs warns "This slab is already present in the REJECTED SLABS." (database records, any operator, same physical slab included).
+- **Colour:** rust brown `#7c2d12` for Rejected — distinct from the waste red, the amber and the trimming pink.
+
+#### Implemented
+
+- `prisma/schema.prisma`, `prisma/migrations/0013_recalibration_sent_to/` — `REJECTED` outcome; `chromia_recalibration_sent_to` and `chromia_rejection_reason` enums; three nullable trip columns.
+- `src/lib/chromia/recalibration-sent-to.ts` (new, pure) — choices per list, labels, reasons, the date rule.
+- `src/lib/chromia/validation/recalibration-sent-to.ts`, `server/actions/recalibration-sent-to.ts`, `server/services/recalibration-sent-to-service.ts` (new) — the save, in one transaction.
+- `src/app/chromia/recalibrations/sent-to-form.tsx`, `rejected-table.tsx` (new); `page.tsx` — the SENT TO column on Ready / Received, the fifth card, the Rejected table; `[slabId]/page.tsx` — trip wording, redirect for a rejected slab.
+- `src/lib/chromia/recalibration-flow.ts`, `recalibration-board.ts` — the REJECTED stage and card; a trip closed by SENT TO is not Ready / Received / Available.
+- `src/lib/chromia/server/services/recalibration-flow-service.ts` — closed trips are never sent / received again; a rejected slab's reprint from Slab Entry (`restartForQcCorrection`); a slab sent to Trimming from Ready and condemned again reopens its waiting trip.
+- `src/app/chromia/operator/page.tsx` — a rejected slab's Slab Entry: details prefilled, an empty QC Report.
+- `production-places.ts`, `current-status.ts`, `slab-status-label.ts`, `slab-section.ts`, `process-stages.ts`, `ui/index.tsx`, `ui/status.tsx`, `globals.css`, `tailwind.config.ts` — the Rejected place, label, colour and duplicate-detection section.
+- Every query that reads trips for a status selects `sentTo` (slab, slab-section, export, recalibration, stockyard, dispatched-alter repositories / services).
+- `src/lib/chromia/server/audit/consistency.ts` — Rejected Slabs = the Dashboard's Rejected place; a rejected slab is Grade C with a dated, reasoned rejection on its latest trip; only Reject has a reason; no closed trip is out; no base-material slab left in the records.
+- `tests/chromia/recalibration-sent-to.test.ts` (new); `production-dashboard`, `recalibration-board`, `reports-charts` tests updated for the eighth place.
+- `scripts/workflow/chromia-workflows.ts` — the SENT TO steps on the test database.
+
+#### Database
+
+Migration `0013_recalibration_sent_to` — additive: one enum value, two enums, three nullable columns; no row changed. Applied to the local and test databases (backup `db-backups/chromia_erp-before-0013-2026-12-01.dump`).
+
+#### Verified
+
+- **In the browser (test database, 6 demo slabs entered through the app's own actions — 3 Ready, 3 Received — removed afterwards; the database is back to 8 slabs, 0 trimming records, audit 91/91):**
+  - Ready offered exactly Trimming (Without Printing) / Dispatched As Base Material with today's date; Received, Trimming / Reject. Reject brought up the Reason dropdown (Crack Slab, Bend Slab, Others).
+  - 751003 Ready → Trimming; 751002 Ready → Base Material; 752002 Received → Reject · Bend Slab; 752003 Received → Trimming. Each row left its list on save (Ready 3 → 1, Received 3 → 1).
+  - Dashboard: Total Produced 14 → 13, Dispatched 3 (unchanged), Recalibration 6 → 2, Trimming 0 → 2, **Rejected 0 → 1** — in the legend right after Trimming, rust brown.
+  - Recalibration: five Current cards in one row — Ready 1, Sent 0, Received 1, Available 1, **Rejected Slabs 1**; Total Recalibrated 8 → 7 (the base-material slab left the records), Sent / Received 5 unchanged.
+  - Rejected Slabs table: the 13 columns in order; 752002 · Grade C · Rejected · Pinholes · **Rejected Slab** · **Bend Slab** · Edit / Delete. Search "7520" → 1 of 1; "752001" (a Received slab) → "No slab in Rejected Slabs matches".
+  - Trimming: Ready for Trimming 2 (751003, 752003). Slab Records: 751002 gone, 752002 "Rejected Slab", the Trimming pair "Trimming".
+  - Slab Entry → typing 752002 warned "This slab is already present in the REJECTED SLABS."; its Slab No. link opened Slab Entry with every detail filled in and an empty QC Report.
+- **Workflow (test database):** Reject refused from Ready and a future date refused, nothing moves; Base Material out of every count with Dispatched unchanged; Reject needs its reason, Base Material refused from Received; Reject (Crack Slab) Recalibration −1 / Rejected +1; Trimming from Ready and from Received; a rejected slab's details corrected with no QC Report stays Rejected; reprinted from Slab Entry with a new QC Report (Grade A → Stock) it leaves Rejected for Stock, its rejection kept on its trip. 114 steps, the full audit after each.
+- **Tests:** typecheck clean; Vitest 665 (UTC and IST); node tests 81; workflows 114 steps; attendance 40; audit 91 checks (test and local databases).
+
+#### Main ERP notes
+
+- Apply migration 0013 (additive, guarded — safe to run twice) before deploying the code; then port the files above. No standalone-only code. After the port, check SENT TO from Ready and Received on a real slab, the Rejected Slabs card, and the Dashboard legend.

@@ -8,7 +8,8 @@ import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { parsePage, RECALIBRATION_PAGE_SIZE } from '@/lib/chromia/list-limits';
-import { PLANT_TIME_ZONE } from '@/lib/chromia/plant-time';
+import { PLANT_TIME_ZONE, toPlantDateInput } from '@/lib/chromia/plant-time';
+import { isSentToView, SENT_TO_BY_VIEW } from '@/lib/chromia/recalibration-sent-to';
 import {
   BOARD_VIEW_LABELS,
   buildBoardQuery,
@@ -26,6 +27,8 @@ import { boardFilterOptions, loadRecalibrationBoard } from '@/lib/chromia/server
 import { requirePageUser } from '@/lib/pageUser';
 
 import { RecalibrationFindASlab } from './find-a-slab';
+import { RejectedSlabsTable } from './rejected-table';
+import { SentToForm } from './sent-to-form';
 import { chromiaCanDeleteSlab } from '@/lib/chromia/access';
 
 export const metadata: Metadata = { title: 'Recalibration' };
@@ -45,6 +48,7 @@ const STAGE_CLASS: Record<string, string> = {
   IN_PRODUCTION: 'text-status-active font-medium',
   CLEARED: 'text-status-done font-medium',
   WRITTEN_OFF: 'text-status-waste font-semibold',
+  REJECTED: 'text-status-rejected font-semibold',
 };
 
 const CARD_TONE: Record<BoardView, string> = {
@@ -56,6 +60,7 @@ const CARD_TONE: Record<BoardView, string> = {
   out: 'bg-status-hold',
   returned: 'bg-status-active',
   available: 'bg-status-done',
+  rejected: 'bg-status-rejected',
 };
 
 /** What each card counts, under its number. */
@@ -68,6 +73,7 @@ const CARD_HINT: Record<BoardView, string> = {
   out: 'slabs out now, awaiting receipt',
   returned: 'slabs back, awaiting reprinting',
   available: 'receipts of every attempt, not yet reprinted',
+  rejected: 'slabs rejected after recalibration, not yet reprinted',
 };
 
 /**
@@ -121,6 +127,12 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
     : filtered || filters.view
       ? 'No slab matches.'
       : 'No slab has been sent to recalibration yet.';
+  // SENT TO (1 Dec 2026): Ready for Recalibration and Received from Recalibration only.
+  const sentToView = isSentToView(filters.view) ? filters.view : null;
+  const today = toPlantDateInput(new Date());
+  // A rejected slab opens on Slab Entry, filled in — to be reprinted or given a new QC Report (1 Dec 2026).
+  const slabEntryHref = (slabId: string) =>
+    `${APP_ROUTES.operator}?slab=${encodeURIComponent(slabId)}&edit=1&back=${encodeURIComponent(`${APP_ROUTES.recalibrations}?view=rejected`)}`;
 
   return (
     <>
@@ -143,7 +155,8 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                 {heading}
               </h3>
               <p className="text-muted mt-1 mb-3 text-xs">{about}</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {/* Five Current Status cards in one row (Rejected Slabs, 1 Dec 2026): a little narrower and tighter. */}
+              <div className={views.length > 4 ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-5' : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4'}>
                 {views.map((view) => {
                   const active = filters.view === view;
                   const slabs = (CURRENT_VIEWS as readonly string[]).includes(view);
@@ -154,15 +167,19 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                       aria-current={active ? 'true' : undefined}
                       data-kpi={view}
                       title={active ? 'Showing these — click again to show every slab' : `Show ${BOARD_VIEW_LABELS[view].toLowerCase()} in the table`}
-                      className={`surface block h-full rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${
+                      className={`surface block h-full rounded-xl border ${views.length > 4 ? 'p-4' : 'p-5'} shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${
                         active ? 'border-brand-600 ring-brand-600 ring-2' : 'border-line'
                       }`}
                     >
                       <div className="flex items-start gap-2">
                         <span className={`mt-[6px] inline-block size-1.5 shrink-0 rounded-full ${CARD_TONE[view]}`} />
-                        <span className="text-muted text-[11px] leading-[1.35] font-semibold tracking-[0.1em] uppercase">{BOARD_VIEW_LABELS[view]}</span>
+                        <span
+                          className={`text-muted leading-[1.35] font-semibold uppercase ${views.length > 4 ? 'text-[10px] tracking-[0.05em]' : 'text-[11px] tracking-[0.1em]'}`}
+                        >
+                          {BOARD_VIEW_LABELS[view]}
+                        </span>
                       </div>
-                      <p className="mt-3 text-[30px] leading-none font-semibold tracking-tight tabular-nums">{kpis[view]}</p>
+                      <p className={`mt-3 leading-none font-semibold tracking-tight tabular-nums ${views.length > 4 ? 'text-[26px]' : 'text-[30px]'}`}>{kpis[view]}</p>
                       <p className="text-muted mt-2 text-xs">{CARD_HINT[view]}</p>
                       <p className="text-brand-700 mt-2 text-xs font-semibold">
                         {active ? 'Shown below · click to show all' : slabs ? 'Click to View Slabs' : 'Click to view'}
@@ -224,6 +241,12 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
           ) : (
             <EmptyState>{empty}</EmptyState>
           )
+        ) : filters.view === 'rejected' ? (
+          // Rejected Slabs (1 Dec 2026): their own thirteen columns, in this card.
+          <>
+            <RejectedSlabsTable rows={rows} canDelete={canDelete} slabEntryHref={slabEntryHref} />
+            {board.pages > 1 ? <PageNav page={board.page} pages={board.pages} href={pageHref} /> : null}
+          </>
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -244,6 +267,8 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                     <th className={th}>Sent Date</th>
                     <th className={th}>Received Date</th>
                     <th className={th}>Current Status</th>
+                    {/* SENT TO (1 Dec 2026): Ready for Recalibration and Received from Recalibration. */}
+                    {sentToView ? <th className={th}>Sent To</th> : null}
                     <th className={`${th} text-right`}>Action</th>
                   </tr>
                 </thead>
@@ -276,6 +301,22 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                       <td className={`${td} whitespace-nowrap`}>
                         <span className={STAGE_CLASS[stageOf(row.state)] ?? ''}>{statusLabel(row.state, row.grade)}</span>
                       </td>
+                      {sentToView ? (
+                        <td className={`${td} min-w-[31rem]`}>
+                          <SentToForm
+                            slabId={row.slabId}
+                            slabNo={row.slabNo}
+                            options={SENT_TO_BY_VIEW[sentToView]}
+                            today={today}
+                            // From the day QC sent it to recalibration (Ready), or the day it came back (Received).
+                            earliest={
+                              sentToView === 'ready'
+                                ? row.tripCreatedAt ? toPlantDateInput(row.tripCreatedAt) : null
+                                : row.tripReceivedDate ? toPlantDateInput(row.tripReceivedDate) : null
+                            }
+                          />
+                        </td>
+                      ) : null}
                       <td className={`${td} text-right`}>
                         <SlabActions editHref={`${APP_ROUTES.recalibrations}/${row.slabId}`} slabId={row.slabId} slabNo={row.slabNo} canDelete={canDelete} />
                       </td>

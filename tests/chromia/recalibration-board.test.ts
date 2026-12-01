@@ -40,7 +40,7 @@ const board: BoardSlab[] = [
 ];
 
 describe('Recalibration Dashboard — the eight KPIs (19 Nov 2026)', () => {
-  it('has OVERALL STATUS and CURRENT STATUS, four cards each, named as asked', () => {
+  it('has OVERALL STATUS (four cards) and CURRENT STATUS (five, Rejected Slabs last — 1 Dec 2026), named as asked', () => {
     expect(OVERALL_VIEWS.map((v) => BOARD_VIEW_LABELS[v])).toEqual([
       'Total Recalibrated Slabs',
       'Total Slabs Sent for Recalibration',
@@ -52,6 +52,7 @@ describe('Recalibration Dashboard — the eight KPIs (19 Nov 2026)', () => {
       'Sent for Recalibration',
       'Received from Recalibration',
       'Available Slabs after Recalibration',
+      'Rejected Slabs',
     ]);
   });
 
@@ -209,13 +210,14 @@ describe('Recalibration page and the unified form', () => {
     expect(page).toMatch(/<div id="records" className="scroll-mt-6">/);
   });
 
-  it('lists the fourteen columns in exactly the order asked for, the Slab No. bold, then Action (28 Oct 2026)', () => {
+  it('lists the fourteen columns in exactly the order asked for, the Slab No. bold, then Action (28 Oct 2026); Sent To before Action on Ready and Received (1 Dec 2026)', () => {
     const head = page.slice(page.indexOf('<thead'), page.indexOf('</thead>'));
     expect([...head.matchAll(/>([^<>]+)<\/th>/g)].map((m) => m[1])).toEqual([
       'Production Date', 'Batch No.', 'Slab No.', 'Base Material / Slab Name', 'File Name / Planned Design',
       'Thickness (cm)', 'Grade', 'Slab Outcome', 'Reason for Recalibration', 'Slab Remarks',
-      'Attempt Number', 'Sent Date', 'Received Date', 'Current Status', 'Action',
+      'Attempt Number', 'Sent Date', 'Received Date', 'Current Status', 'Sent To', 'Action',
     ]);
+    expect(page).toMatch(/\{sentToView \? <th className=\{th\}>Sent To<\/th> : null\}/);
     expect(page).toMatch(/href=\{`\$\{APP_ROUTES\.recalibrations\}\/\$\{row\.slabId\}`\}[\s\S]{0,400}font-bold/);
   });
 

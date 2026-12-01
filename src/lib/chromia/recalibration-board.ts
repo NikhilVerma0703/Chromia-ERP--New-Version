@@ -32,9 +32,13 @@
  *                                leaves the card when its slab goes back on
  *                                the line. A written-off slab is never
  *                                reprinted, so its receipts are not counted.
- *   Ready, Sent and Received are slabs, each in at most one of them
+ *     Rejected Slabs             (1 Dec 2026) slabs rejected from Received
+ *                                from Recalibration (SENT TO → Reject) and
+ *                                not reprinted since.
+ *   Ready, Sent, Received and Rejected are slabs, each in at most one of them
  *   (currentPositionOf); Available is receipts, so a slab back and waiting is
- *   in Received and in Available.
+ *   in Received and in Available. A receipt the slab left on through SENT TO
+ *   (Trimming, Reject) is no longer available.
  *
  * Every card is a view of the table: the Overall cards list one row per event
  * (with its attempt number and dates), the Current cards one row per slab.
@@ -48,8 +52,8 @@ import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 
 /** OVERALL STATUS — events, from the beginning. */
 export const OVERALL_VIEWS = ['recalibrated', 'sent', 'received', 'pending'] as const;
-/** CURRENT STATUS — slabs, where they are now. */
-export const CURRENT_VIEWS = ['ready', 'out', 'returned', 'available'] as const;
+/** CURRENT STATUS — slabs, where they are now; Rejected Slabs fifth (1 Dec 2026). */
+export const CURRENT_VIEWS = ['ready', 'out', 'returned', 'available', 'rejected'] as const;
 export const BOARD_VIEWS = [...OVERALL_VIEWS, ...CURRENT_VIEWS] as const;
 export type OverallView = (typeof OVERALL_VIEWS)[number];
 export type CurrentView = (typeof CURRENT_VIEWS)[number];
@@ -64,6 +68,7 @@ export const BOARD_VIEW_LABELS: Record<BoardView, string> = {
   out: 'Sent for Recalibration',
   returned: 'Received from Recalibration',
   available: 'Available Slabs after Recalibration',
+  rejected: 'Rejected Slabs',
 };
 
 export interface BoardSlab {
@@ -101,6 +106,8 @@ export function currentPositionOf(slab: BoardSlab): CurrentView | null {
       return 'out';
     case 'RETURNED':
       return 'returned';
+    case 'REJECTED':
+      return 'rejected';
     default:
       // Available is counted by receipt, not by where the slab is (availableTrip).
       return null;
@@ -110,10 +117,11 @@ export function currentPositionOf(slab: BoardSlab): CurrentView | null {
 /**
  * Available Slabs after Recalibration (21 Nov 2026): a trip that came back —
  * Received Date saved — and was not reprinted after it (no restart), on a
- * slab that is not written off. Any attempt, 1st to 5th.
+ * slab that is not written off. Any attempt, 1st to 5th. A receipt the slab
+ * left on through SENT TO — to Trimming, or rejected (1 Dec 2026) — is not.
  */
 export function availableTrip(slab: BoardSlab, trip: Trip): boolean {
-  return Boolean(trip.sentDate && trip.receivedDate && !trip.restartedAt && !slab.writtenOff);
+  return Boolean(trip.sentDate && trip.receivedDate && !trip.restartedAt && !trip.sentTo && !slab.writtenOff);
 }
 
 /** Does this trip belong in an OVERALL view? Each is one event, counted by its own record. */

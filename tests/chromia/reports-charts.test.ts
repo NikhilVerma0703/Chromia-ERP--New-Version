@@ -160,10 +160,10 @@ describe('Reports — Top 10 designs and Others (change 6, 7 Nov 2026)', () => {
     expect(topDesignsWithOthers(designBreakdown(yard)).map((b) => b.label)).not.toContain(OTHERS);
   });
 
-  it('Design-Wise: only the Top 10, each in the seven places — Trimming counted on its own', () => {
+  it('Design-Wise: only the Top 10, each in the eight places — Trimming and Rejected counted on their own', () => {
     const top = topDesigns(rows);
     expect(top.map((r) => r.design)).toEqual(['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10']);
-    expect(PRODUCTION_PLACES).toEqual(['STOCK', 'DISPATCHED', 'APPROVED', 'SAMPLE_CUTTING', 'RECALIBRATION', 'TRIMMING', 'IN_PROCESSING']);
+    expect(PRODUCTION_PLACES).toEqual(['STOCK', 'DISPATCHED', 'APPROVED', 'SAMPLE_CUTTING', 'RECALIBRATION', 'TRIMMING', 'REJECTED', 'IN_PROCESSING']);
     const d1 = top[0]!;
     expect(d1.places).toMatchObject({ STOCK: 14, TRIMMING: 1, IN_PROCESSING: 0 });
     for (const row of top) expect(PRODUCTION_PLACES.reduce((n, p) => n + row.places[p], 0)).toBe(row.total);

@@ -135,7 +135,7 @@ async function stageNow(slabId: string) {
       currentDisposition: true,
       recalibrations: {
         orderBy: { attemptNumber: 'asc' },
-        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true },
+        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
       },
     },
   });

@@ -50,7 +50,7 @@ const SLAB_FIELDS = {
   cycles: { orderBy: { cycleNumber: 'desc' }, take: 1, select: { inTime: true } },
   recalibrations: {
     orderBy: { attemptNumber: 'asc' },
-    select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, reason: { select: { name: true } } },
+    select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true, reason: { select: { name: true } } },
   },
   dispatches: { orderBy: [{ dispatchDate: 'desc' }, { createdAt: 'desc' }], take: 1, select: { dispatchDate: true } },
   sampleCuttings: { orderBy: [{ cutDate: 'desc' }, { createdAt: 'desc' }], take: 1, select: { cutDate: true } },

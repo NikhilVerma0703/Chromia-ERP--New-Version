@@ -95,7 +95,7 @@ export async function sendStockToRecalibration(input: { slabId: string }, userId
       // The whole trip shape the recalibration rules read — isWriteOff counts
       // the sent ones, but its Trip type wants all four fields.
       recalibrations: {
-        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true },
+        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
       },
     },
   });

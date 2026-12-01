@@ -12,18 +12,22 @@
  *                  under Trimming Without Design Printing and not yet graded
  *                  (it is a Trimming record only, not yet a Chromia slab);
  *   RECALIBRATION  a slab on its recalibration journey: waiting to be sent,
- *                  out, back, or back on the line awaiting its QC after a trip.
+ *                  out, back, or back on the line awaiting its QC after a trip;
+ *   REJECTED       (1 Dec 2026) a slab rejected from Received from
+ *                  Recalibration, and not reprinted since.
  *
  * A slab that has left both (cleared to Stock, dispatched …) is in neither.
  */
 import { sameSlabNo } from '@/lib/chromia/production-overview';
 import { stageOf, type Trip } from '@/lib/chromia/recalibration-flow';
 
-export type SlabSection = 'RECALIBRATION' | 'TRIMMING';
+export type SlabSection = 'RECALIBRATION' | 'TRIMMING' | 'REJECTED';
 
 export const SLAB_SECTION_MESSAGES: Record<SlabSection, string> = {
   RECALIBRATION: 'This slab is already present in the RECALIBRATION SECTION.',
   TRIMMING: 'This slab is already present in the TRIMMING SECTION.',
+  // Rejected from Received from Recalibration (1 Dec 2026).
+  REJECTED: 'This slab is already present in the REJECTED SLABS.',
 };
 
 /** One live Chromia slab record of the number typed (or of the same physical slab). */
@@ -50,6 +54,7 @@ export function sameSlab<T extends { slabNo: string }>(typed: string, records: r
 /** Where a slab record is now, as a section — or null for neither. */
 export function sectionOfSlab(slab: SectionSlab): SlabSection | null {
   if (slab.status === 'GRADED' && slab.currentDisposition === 'TRIMMING') return 'TRIMMING';
+  if (slab.status === 'GRADED' && slab.currentDisposition === 'REJECTED') return 'REJECTED';
   const stage = stageOf({ disposition: slab.currentDisposition, writtenOff: slab.status === 'WASTE', trips: slab.trips });
   if (stage === 'AWAITING_SEND' || stage === 'OUT' || stage === 'RETURNED') return 'RECALIBRATION';
   // Back on the line after a trip, its QC not yet given: still the Recalibration page's.

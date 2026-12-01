@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { PageHeader } from '@/components/chromia/ui';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
@@ -27,8 +27,11 @@ export const dynamic = 'force-dynamic';
 const day = (date: Date | null) => (date ? toDateInput(date) : '');
 
 /** Where one attempt stands — the board's words, for that attempt alone. */
-function tripStatus(trip: { attemptNumber: number; sentDate: Date | null; receivedDate: Date | null; restartedAt: Date | null }): string {
+function tripStatus(trip: { attemptNumber: number; sentDate: Date | null; receivedDate: Date | null; restartedAt: Date | null; sentTo?: string | null }): string {
   const n = ordinal(trip.attemptNumber);
+  // SENT TO (1 Dec 2026): the slab left Recalibration on this trip.
+  if (trip.sentTo === 'TRIMMING') return trip.receivedDate ? `Sent to Trimming (Without Printing) after the ${n} attempt` : 'Sent to Trimming (Without Printing)';
+  if (trip.sentTo === 'REJECTED') return trip.restartedAt ? `Rejected after the ${n} attempt, then reprinted` : `Rejected after the ${n} attempt`;
   if (!trip.sentDate) return `Need ${n} Time Recalibration`;
   if (!trip.receivedDate) return `Sent for ${n} Time Recalibration`;
   if (!trip.restartedAt) return `Received from the ${n} Time Recalibration`;
@@ -62,6 +65,10 @@ export default async function RecalibrationSlabPage({ params }: { params: Promis
     trips: trips.map(({ reason: _reason, ...trip }) => trip),
   };
   const stage = stageOf(state);
+  // A rejected slab (1 Dec 2026) is reprinted or re-graded on its Slab Entry page, filled in.
+  if (stage === 'REJECTED') {
+    redirect(`${APP_ROUTES.operator}?slab=${encodeURIComponent(slabId)}&edit=1&back=${encodeURIComponent(`${APP_ROUTES.recalibrations}?view=rejected`)}`);
+  }
   // Part A records the trip waiting to be sent, or the one out.
   const current = stage === 'AWAITING_SEND' || stage === 'OUT'
     ? openTrip(state.trips) ?? trips.find((t) => t.sentDate === null) ?? null

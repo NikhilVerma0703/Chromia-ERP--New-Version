@@ -164,8 +164,35 @@ enum ChromiaDisposition {
   /// Grade C's second QC Outcome, chosen on Slab Entry (7 Nov 2026, migration
   /// 0006). The slab stays GRADED and is listed on the Trimming page.
   TRIMMING
+  /// Rejected from Received from Recalibration (1 Dec 2026, migration 0013):
+  /// not a QC Outcome — set by the Recalibration Dashboard's SENT TO → Reject.
+  /// The slab stays GRADED (Grade C) and is listed under Rejected Slabs.
+  REJECTED
 
   @@map("chromia_disposition")
+}
+
+/// SENT TO on the Recalibration Dashboard (1 Dec 2026, migration 0013): where
+/// a slab went from Ready for Recalibration or Received from Recalibration
+/// instead of (another) trip. Stored on the trip it closes.
+enum ChromiaRecalibrationSentTo {
+  /// Trimming (Without Printing) — into the Trimming section, not reprinted.
+  TRIMMING
+  /// Dispatched As Base Material — out of the Chromia records altogether.
+  BASE_MATERIAL
+  /// Reject — into Rejected Slabs, with its reason.
+  REJECTED
+
+  @@map("chromia_recalibration_sent_to")
+}
+
+/// Why a slab was rejected (SENT TO → Reject, 1 Dec 2026).
+enum ChromiaRejectionReason {
+  CRACK_SLAB
+  BEND_SLAB
+  OTHERS
+
+  @@map("chromia_rejection_reason")
 }
 
 enum ChromiaPrintResult {
@@ -1090,6 +1117,15 @@ model ChromiaRecalibrationCycle {
   notes     String?
 
   restartedAt DateTime? @map("restarted_at")
+
+  /// SENT TO (1 Dec 2026, migration 0013): set when the slab was sent from
+  /// the Recalibration Dashboard to Trimming, as base material or to Rejected
+  /// on this trip — the trip is then closed by it (it is no longer waiting,
+  /// back or available). Null on every other trip.
+  sentTo          ChromiaRecalibrationSentTo? @map("sent_to")
+  sentToDate      DateTime?                   @map("sent_to_date")
+  /// Reject's reason (SENT TO → Reject only).
+  rejectionReason ChromiaRejectionReason?     @map("rejection_reason")
 
   createdById String?  @map("created_by_id") // -> users.id (no hard FK)
   createdAt   DateTime @default(now()) @map("created_at")

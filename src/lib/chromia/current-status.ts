@@ -26,6 +26,7 @@ const PLACE_STATUS: Record<ProductionPlace, string> = {
   SAMPLE_CUTTING: 'Sample Cutting',
   RECALIBRATION: 'Recalibration',
   TRIMMING: 'Trimming',
+  REJECTED: 'Rejected Slab',
   IN_PROCESSING: 'In-Processing',
 };
 
@@ -36,6 +37,7 @@ export const PLACE_TONE: Record<ProductionPlace, Tone> = {
   SAMPLE_CUTTING: 'hold',
   RECALIBRATION: 'recalibration',
   TRIMMING: 'trimming',
+  REJECTED: 'rejected',
   IN_PROCESSING: 'processing',
 };
 

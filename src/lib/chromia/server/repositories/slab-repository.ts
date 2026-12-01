@@ -72,7 +72,7 @@ export async function searchSlabs(filters: SlabFilters, options: { wholeRange?: 
         // Its trips, for the Current Status the Recalibration page would give it.
         recalibrations: {
           orderBy: { attemptNumber: 'asc' },
-          select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true },
+          select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
         },
       },
     }),

@@ -54,7 +54,7 @@ export async function alterFromDispatched(
       currentDisposition: true,
       currentLocationId: true,
       dispatches: { orderBy: [{ dispatchDate: 'desc' }, { createdAt: 'desc' }], select: { id: true, dispatchDate: true } },
-      recalibrations: { select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true } },
+      recalibrations: { select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true } },
     },
   });
   if (!slab) throw new NotFoundError('Slab');

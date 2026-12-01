@@ -166,7 +166,8 @@ export async function setTrimmingRemarks(id: string, remarks: string, userId: st
 
 export interface TrimmingQcInput {
   grade: SlabGrade;
-  disposition: Disposition;
+  /** Never REJECTED — that is SENT TO's on the Recalibration Dashboard (1 Dec 2026), not a QC Outcome. */
+  disposition: Exclude<Disposition, 'REJECTED'>;
   slabRemarks?: string;
   /** Already resolved to a reason record, for C → Recalibration. */
   reasonId?: string;

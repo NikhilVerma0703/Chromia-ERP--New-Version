@@ -21,6 +21,7 @@ const DISPOSITION_TONE: Record<Disposition, Tone> = {
   RECALIBRATION: 'recalibration', // violet
   WASTE: 'waste', // red
   TRIMMING: 'trimming', // pink
+  REJECTED: 'rejected', // rust brown (1 Dec 2026)
 };
 
 /**

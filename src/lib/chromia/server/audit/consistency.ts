@@ -152,12 +152,15 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   // once — Available counts receipts (21 Nov 2026), checked on its own below.
   const currentRows = CURRENT_VIEWS.filter((view) => view !== 'available').flatMap((view) => boardRows(board.states, view).map((r) => r.slabId));
   none('Recalibration Current Status counts each slab once', currentRows.filter((id, i) => currentRows.indexOf(id) !== i));
-  // Available = Total Received − the receipts already reprinted (or written off).
+  // Available = Total Received − the receipts already reprinted (or written
+  // off, or SENT TO Trimming / Reject from Received — 1 Dec 2026).
   const reprintedOrGone = board.states.reduce(
-    (n, slab) => n + slab.trips.filter((t) => t.sentDate && t.receivedDate && (t.restartedAt || slab.writtenOff)).length,
+    (n, slab) => n + slab.trips.filter((t) => t.sentDate && t.receivedDate && (t.restartedAt || t.sentTo || slab.writtenOff)).length,
     0,
   );
   same('Recalibration Available = Total Received − receipts reprinted', board.kpis.available, board.kpis.received - reprintedOrGone);
+  // Rejected Slabs (1 Dec 2026): the Dashboard's Rejected place, slab for slab.
+  same('Recalibration Rejected Slabs = Dashboard Rejected place', overall.places.REJECTED, board.kpis.rejected);
   // Every slab in Received from Recalibration has its receipt waiting in Available.
   const availableIds = new Set(boardRows(board.states, 'available').map((r) => r.slabId));
   none('Recalibration Received slabs are all in Available', boardRows(board.states, 'returned').map((r) => r.slabId).filter((id) => !availableIds.has(id)));
@@ -202,7 +205,10 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
       dispatches: { select: { id: true } },
       sampleCuttings: { select: { id: true } },
       stockEntries: { select: { releasedAt: true, releaseOutcome: true } },
-      recalibrations: { select: { sentDate: true, receivedDate: true } },
+      recalibrations: {
+        orderBy: { attemptNumber: 'asc' },
+        select: { sentDate: true, receivedDate: true, restartedAt: true, sentTo: true, sentToDate: true, rejectionReason: true },
+      },
     },
   });
   const open = (s: (typeof slabs)[number]) => s.stockEntries.filter((e) => e.releasedAt === null).length;
@@ -239,6 +245,30 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
           (s.currentGrade !== 'C' || s.recalibrations.some((t) => t.sentDate && !t.receivedDate) || open(s) > 0),
       )
       .map((s) => s.slabNo),
+  );
+
+  // SENT TO and Rejected Slabs (1 Dec 2026).
+  const lastTrip = (s: (typeof slabs)[number]) => s.recalibrations[s.recalibrations.length - 1];
+  none(
+    'A rejected slab is Graded C, its latest trip back, rejected with a reason and a date, not reprinted',
+    slabs
+      .filter((s) => s.currentDisposition === 'REJECTED')
+      .filter((s) => {
+        const t = lastTrip(s);
+        return s.status !== SlabStatus.GRADED || s.currentGrade !== 'C' || open(s) > 0 || !t || t.sentTo !== 'REJECTED' || !t.receivedDate || !t.rejectionReason || !t.sentToDate || t.restartedAt !== null;
+      })
+      .map((s) => s.slabNo),
+  );
+  none(
+    'A trip SENT TO closed has its date, and only Reject has a reason',
+    slabs
+      .filter((s) => s.recalibrations.some((t) => (t.sentTo !== null && !t.sentToDate) || (t.rejectionReason !== null) !== (t.sentTo === 'REJECTED')))
+      .map((s) => s.slabNo),
+  );
+  none('No trip SENT TO closed is out at recalibration', slabs.filter((s) => s.recalibrations.some((t) => t.sentTo && t.sentDate && !t.receivedDate)).map((s) => s.slabNo));
+  none(
+    'No slab dispatched as base material is still in the records',
+    slabs.filter((s) => s.recalibrations.some((t) => t.sentTo === 'BASE_MATERIAL')).map((s) => s.slabNo),
   );
 
   // Sent From Stock (change 11): each slab once, every row editable from the

@@ -17,7 +17,7 @@
 import type { ChromiaDisposition as DispositionType, ChromiaProcessStage as ProcessStageType, ChromiaSlabGrade as SlabGradeType, ChromiaSlabStatus as SlabStatusType } from '@prisma/client';
 
 export const Disposition = {
-  DISPATCH: 'DISPATCH', STOCK: 'STOCK', SAMPLE_CUTTING: 'SAMPLE_CUTTING', RECALIBRATION: 'RECALIBRATION', WASTE: 'WASTE', TRIMMING: 'TRIMMING',
+  DISPATCH: 'DISPATCH', STOCK: 'STOCK', SAMPLE_CUTTING: 'SAMPLE_CUTTING', RECALIBRATION: 'RECALIBRATION', WASTE: 'WASTE', TRIMMING: 'TRIMMING', REJECTED: 'REJECTED',
 } as const satisfies Record<DispositionType, DispositionType>;
 export const ProcessStage = {
   INCOMING: 'INCOMING', INCOMING_DETAILS: 'INCOMING_DETAILS', BASE_PRIMER: 'BASE_PRIMER', PRINTING: 'PRINTING',
@@ -118,6 +118,7 @@ export const DISPOSITION_LABELS: Record<DispositionType, string> = {
   RECALIBRATION: 'Recalibration',
   WASTE: 'Waste',
   TRIMMING: 'Trimming',
+  REJECTED: 'Rejected',
 };
 
 export const SLAB_STATUS_LABELS: Record<SlabStatusType, string> = {

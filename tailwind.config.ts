@@ -47,6 +47,8 @@ const config: Config = {
           processing: "#64748b",
           // Graded C → Trimming (7 Nov 2026).
           trimming: "#db2777",
+          // Rejected from Received from Recalibration (1 Dec 2026).
+          rejected: "#7c2d12",
         },
       },
       borderRadius: {

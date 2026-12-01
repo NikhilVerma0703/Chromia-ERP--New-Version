@@ -61,5 +61,10 @@ export function slabStatusView(
     return { label: 'Trimming', tone: 'trimming' };
   }
 
+  // Rejected from Received from Recalibration (1 Dec 2026).
+  if (disposition === Disposition.REJECTED && status === SlabStatus.GRADED) {
+    return { label: 'Rejected Slab', tone: 'rejected' };
+  }
+
   return { label: SLAB_STATUS_LABELS[status], tone: STATUS_TONE[status] };
 }

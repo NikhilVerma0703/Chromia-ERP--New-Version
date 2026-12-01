@@ -142,6 +142,13 @@ export default async function OperatorPage({
   /* What the QC Report under the entry can do for this slab. The same three
      answers the separate QC section gave: grade it, correct it on the Edit
      path, or say why its QC is settled. */
+  /* A Rejected Slab (1 Dec 2026), opened from Recalibration → Rejected Slabs:
+     its details can be corrected and saved as they are (it stays Rejected),
+     and a NEW QC Report — the QC section starts empty, not on its rejection —
+     reprints it: its next pass is started on the details above, and graded
+     (editSlabQcAction → restartForQcCorrection). The rejection stays in its
+     history. */
+  const rejected = selected?.status === 'GRADED' && selected.currentDisposition === 'REJECTED';
   const qc: QcReport = !selected
     ? { mode: 'grade', recalibrationReasons }
     : editMode
@@ -150,7 +157,7 @@ export default async function OperatorPage({
         : {
             mode: 'correct',
             recalibrationReasons,
-            initial: saved,
+            initial: rejected ? undefined : saved,
           }
       : qcOpen
         ? { mode: 'grade', recalibrationReasons }
@@ -176,7 +183,9 @@ export default async function OperatorPage({
         description={
           selected
             ? editMode
-              ? `Slab ${selected.slabNo} — correct any field, including QC, below`
+              ? rejected
+                ? `Slab ${selected.slabNo} is a Rejected Slab — correct its details and save, or reprint it: a new QC Report below starts its next pass`
+                : `Slab ${selected.slabNo} — correct any field, including QC, below`
               : qcOpen
                 ? `Slab ${selected.slabNo} — correct the entry, or finish its QC Report below`
                 : `Slab ${selected.slabNo} — correct the entry below`

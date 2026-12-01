@@ -172,14 +172,14 @@ describe('the clickable In-Processing KPIs', () => {
 });
 
 describe('one palette across the ERP', () => {
-  it('seven distinct colours — the six places and Trimming (7 Nov 2026)', () => {
-    expect(new Set(Object.values(PLACE_COLORS)).size).toBe(7);
+  it('eight distinct colours — the six places, Trimming (7 Nov 2026) and Rejected (1 Dec 2026)', () => {
+    expect(new Set(Object.values(PLACE_COLORS)).size).toBe(8);
   });
 
   it('the CSS tokens and Tailwind colours are the palette’s', () => {
     const css = read('src/app/globals.css');
     const tw = read('tailwind.config.ts');
-    const token = { STOCK: 'stock', DISPATCHED: 'done', APPROVED: 'approved', SAMPLE_CUTTING: 'hold', RECALIBRATION: 'recalibration', TRIMMING: 'trimming', IN_PROCESSING: 'processing' } as const;
+    const token = { STOCK: 'stock', DISPATCHED: 'done', APPROVED: 'approved', SAMPLE_CUTTING: 'hold', RECALIBRATION: 'recalibration', TRIMMING: 'trimming', REJECTED: 'rejected', IN_PROCESSING: 'processing' } as const;
     for (const place of PRODUCTION_PLACES) {
       expect(css).toContain(`--color-status-${token[place]}: ${PLACE_COLORS[place]};`);
       expect(tw).toMatch(new RegExp(`${token[place]}: "${PLACE_COLORS[place]}"`));

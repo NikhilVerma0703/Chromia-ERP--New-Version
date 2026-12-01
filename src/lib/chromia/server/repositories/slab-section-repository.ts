@@ -24,7 +24,7 @@ export async function findSlabSection(slabNo: string, exceptId?: string): Promis
         status: true,
         currentDisposition: true,
         createdAt: true,
-        recalibrations: { select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true } },
+        recalibrations: { select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true } },
       },
     }),
     // Trimming Without Design Printing, not yet graded: a number with no slab yet.

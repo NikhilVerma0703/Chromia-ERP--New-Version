@@ -23,6 +23,13 @@ export interface Trip {
   sentDate: Date | null;
   receivedDate: Date | null;
   restartedAt: Date | null;
+  /**
+   * SENT TO (1 Dec 2026): set when the slab left Recalibration on this trip
+   * for Trimming, as base material or to Rejected — the trip is closed by it,
+   * so it is no longer waiting, back or available. Every query that reads
+   * trips for a status selects it.
+   */
+  sentTo?: string | null;
 }
 
 export type RecalStage =
@@ -37,7 +44,9 @@ export type RecalStage =
   /** QC passed it — the recalibration journey is over. */
   | 'CLEARED'
   /** Five attempts used and condemned again. */
-  | 'WRITTEN_OFF';
+  | 'WRITTEN_OFF'
+  /** Rejected from Received from Recalibration (SENT TO → Reject, 1 Dec 2026). */
+  | 'REJECTED';
 
 export interface SlabRecalState {
   /** `currentDisposition` on the slab. */
@@ -72,9 +81,12 @@ export function openTrip(trips: readonly Trip[]): Trip | undefined {
 export function stageOf({ disposition, writtenOff, trips }: SlabRecalState): RecalStage {
   if (writtenOff) return 'WRITTEN_OFF';
   if (openTrip(trips)) return 'OUT';
+  // Rejected from Received from Recalibration (1 Dec 2026) — until it is reprinted.
+  if (disposition === 'REJECTED') return 'REJECTED';
 
   const last = latestTrip(trips);
-  if (last?.receivedDate && !last.restartedAt) return 'RETURNED';
+  // Back and not reprinted — unless SENT TO took it on from there (1 Dec 2026).
+  if (last?.receivedDate && !last.restartedAt && !last.sentTo) return 'RETURNED';
 
   if (disposition === 'RECALIBRATION') return 'AWAITING_SEND';
   if (disposition && PASSED_OUTCOMES.includes(disposition)) return 'CLEARED';
@@ -121,6 +133,8 @@ export function statusLabel(state: SlabRecalState, grade?: string | null): strin
   switch (stage) {
     case 'WRITTEN_OFF':
       return 'Written Off / Waste';
+    case 'REJECTED':
+      return 'Rejected Slab';
     case 'OUT':
       return `Sent for ${ordinal(openTrip(state.trips)?.attemptNumber ?? used)} Time Recalibration`;
     case 'RETURNED':

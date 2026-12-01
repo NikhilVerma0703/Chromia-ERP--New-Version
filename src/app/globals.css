@@ -114,6 +114,7 @@ body {
   --color-status-approved: #0891b2;
   --color-status-processing: #64748b;
   --color-status-trimming: #db2777;
+  --color-status-rejected: #7c2d12;
 
   /* Surfaces and rules. */
   --background: var(--bg);

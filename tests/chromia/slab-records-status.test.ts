@@ -24,7 +24,7 @@ describe('Slab Records → Current Status (28 Oct 2026)', () => {
       currentStatusOf(slab('GRADED', 'RECALIBRATION', 'C'), [trip(1, '2026-09-01', '2026-09-05', '2026-09-06'), trip(2)]).label,
     ).toBe('Need 2nd Time Recalibration');
     expect(currentStatusOf(slab('IN_PROCESS', null, null), [trip(1, '2026-09-01', '2026-09-05', '2026-09-06')]).label).toBe(
-      'In Processing — After Attempt 1',
+      '1st Recalibration Completed — QC Awaiting',
     );
     // A condemned slab with no waiting record yet still reads as the board's.
     expect(currentStatusOf(slab('GRADED', 'RECALIBRATION', 'C'), []).label).toBe('Ready for Recalibration');
@@ -37,7 +37,7 @@ describe('Slab Records → Current Status (28 Oct 2026)', () => {
   it('Grade A or B → Stock: where the Stockyard has it now', () => {
     expect(currentStatusOf(slab('IN_STOCK', 'STOCK', 'A'), []).label).toBe('In Stock');
     expect(currentStatusOf(slab('IN_STOCK', 'STOCK', 'B'), []).label).toBe('In Stock');
-    expect(currentStatusOf(slab('DISPATCHED', 'DISPATCH', 'A'), []).label).toBe('Dispatch');
+    expect(currentStatusOf(slab('DISPATCHED', 'DISPATCH', 'A'), []).label).toBe('Dispatched');
     expect(currentStatusOf(slab('APPROVED', 'STOCK', 'A'), []).label).toBe('Approved');
     expect(currentStatusOf(slab('SAMPLE_CUT', 'SAMPLE_CUTTING', 'B'), []).label).toBe('Sample Cutting');
   });
@@ -49,7 +49,7 @@ describe('Slab Records → Current Status (28 Oct 2026)', () => {
   });
 
   it('QC not done yet is In-Processing', () => {
-    expect(currentStatusOf(slab('IN_PROCESS', null, null), [])).toEqual({ label: 'In-Processing', tone: 'processing' });
+    expect(currentStatusOf(slab('IN_PROCESS', null, null), [])).toEqual({ label: 'In-Processing — QC Awaiting', tone: 'processing' });
   });
 });
 
@@ -88,7 +88,7 @@ describe('Slab Records → the table', () => {
   });
 
   it('reads Current Status from the shared rule', () => {
-    expect(page).toMatch(/const current = currentStatusOf\(slab, slab\.recalibrations\);/);
+    expect(page).toMatch(/const current = currentStatusOf\(slab, slab\.recalibrations, trimmingStateOf\(slab\.trimming\)\);/);
     expect(page).toMatch(/<Badge tone=\{current\.tone\}>\{current\.label\}<\/Badge>/);
   });
 });

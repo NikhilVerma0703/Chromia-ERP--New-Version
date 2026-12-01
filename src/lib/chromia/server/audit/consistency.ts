@@ -5,6 +5,8 @@ import { PRODUCTION_PLACES } from '@/lib/chromia/constants/production-places';
 import { parseApprovedFilters } from '@/lib/chromia/approved-filters';
 import { parseDispatchedFilters } from '@/lib/chromia/dispatched-filters';
 import { BOARD_VIEWS, boardRows, CURRENT_VIEWS, parseBoardFilters } from '@/lib/chromia/recalibration-board';
+import { currentStatusOf, trimmingStateOf } from '@/lib/chromia/current-status';
+import { TRIM_BOARD_VIEWS, trimBoardKpis, trimBoardRows } from '@/lib/chromia/trimming-board';
 import { stageOf } from '@/lib/chromia/recalibration-flow';
 import { buildTrackingKpis } from '@/lib/chromia/recalibration-kpis';
 import { parseSlabFilters } from '@/lib/chromia/slab-filters';
@@ -148,22 +150,28 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   }
   same('Recalibration Pending = Sent − Received', board.kpis.sent - board.kpis.received, board.kpis.pending);
   none('Recalibration Sent ≤ Recalibrated, Received ≤ Sent', board.kpis.sent > board.kpis.recalibrated || board.kpis.received > board.kpis.sent ? ['out of order'] : []);
-  // Current Status: each slab in one of Ready, Sent and Received at most, and
-  // once — Available counts receipts (21 Nov 2026), checked on its own below.
-  const currentRows = CURRENT_VIEWS.filter((view) => view !== 'available').flatMap((view) => boardRows(board.states, view).map((r) => r.slabId));
+  // Current Status: each slab in one of Ready, Sent and Rejected at most, and
+  // once — Received is cumulative and Available a part of it (change 7), checked below.
+  const currentRows = CURRENT_VIEWS.filter((view) => view !== 'available' && view !== 'returned').flatMap((view) => boardRows(board.states, view).map((r) => r.slabId));
   none('Recalibration Current Status counts each slab once', currentRows.filter((id, i) => currentRows.indexOf(id) !== i));
-  // Available = Total Received − the receipts already reprinted (or written
-  // off, or SENT TO Trimming / Reject from Received — 1 Dec 2026).
-  const reprintedOrGone = board.states.reduce(
-    (n, slab) => n + slab.trips.filter((t) => t.sentDate && t.receivedDate && (t.restartedAt || t.sentTo || slab.writtenOff)).length,
-    0,
-  );
-  same('Recalibration Available = Total Received − receipts reprinted', board.kpis.available, board.kpis.received - reprintedOrGone);
+  // Received from Recalibration (change 7, 1 Dec 2026) = every slab ever received, once —
+  // however many times it came back, and whatever happened to it since.
+  const everReceived = board.states.filter((slab) => slab.trips.some((t) => t.sentDate && t.receivedDate));
+  same('Recalibration Received = slabs ever received, each once', board.kpis.returned, everReceived.length);
+  same('Recalibration Received rows are unique slabs', board.kpis.returned, unique(boardRows(board.states, 'returned').map((r) => r.slabId)));
+  none('Recalibration Received (slabs) ≤ Total Received (receipts)', board.kpis.returned > board.kpis.received ? ['more slabs than receipts'] : []);
+  // Available = Received − the received slabs already reprinted (or sent on from
+  // Received through SENT TO, or written off): judged on each slab's latest receipt.
+  const latestReceiptGone = everReceived.filter((slab) => {
+    const t = [...slab.trips].sort((a, b) => b.attemptNumber - a.attemptNumber).find((trip) => trip.sentDate && trip.receivedDate)!;
+    return Boolean(t.restartedAt || t.sentTo || slab.writtenOff);
+  }).length;
+  same('Recalibration Available = Received − received slabs reprinted', board.kpis.available, board.kpis.returned - latestReceiptGone);
   // Rejected Slabs (1 Dec 2026): the Dashboard's Rejected place, slab for slab.
   same('Recalibration Rejected Slabs = Dashboard Rejected place', overall.places.REJECTED, board.kpis.rejected);
-  // Every slab in Received from Recalibration has its receipt waiting in Available.
-  const availableIds = new Set(boardRows(board.states, 'available').map((r) => r.slabId));
-  none('Recalibration Received slabs are all in Available', boardRows(board.states, 'returned').map((r) => r.slabId).filter((id) => !availableIds.has(id)));
+  // Every Available slab is in Received; a reprinted one stays in Received (change 7).
+  const receivedIds = new Set(boardRows(board.states, 'returned').map((r) => r.slabId));
+  none('Recalibration Available slabs are all in Received', boardRows(board.states, 'available').map((r) => r.slabId).filter((id) => !receivedIds.has(id)));
   // A slab out now has exactly one attempt out: Sent for Recalibration (slabs) = Pending (sends).
   same('Recalibration Sent now (slabs) = Pending (sends)', board.kpis.out, board.kpis.pending);
   const trackingKpis = buildTrackingKpis(tracking);
@@ -189,9 +197,40 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   // Recalibration history (21 Nov 2026), but is in none of its Current cards.
   none(
     'No Trimming slab is in a Recalibration Current Status card',
-    CURRENT_VIEWS.flatMap((view) => boardRows(board.states, view).map((r) => r.slabId)).filter((id) => trimmingIds.has(id)),
+    // Received is cumulative (change 7): a slab received earlier stays there when it moves to Trimming.
+    CURRENT_VIEWS.filter((view) => view !== 'returned').flatMap((view) => boardRows(board.states, view).map((r) => r.slabId)).filter((id) => trimmingIds.has(id)),
   );
   none('No Trimming slab is in the Stockyard', inStock.filter((s) => trimmingIds.has(s.id)).map((s) => s.id));
+
+  // ── Trimming Dashboard (change 7): each card is its rows; Received cumulative, Available a part of it ──
+  const trimKpis = trimBoardKpis(trimmingRows);
+  for (const view of TRIM_BOARD_VIEWS) same(`Trimming ${view} KPI = its rows`, trimKpis[view], trimBoardRows(trimmingRows, view).length);
+  same('Trimming Pending = Sent − Received', trimKpis.sent - trimKpis.received, trimKpis.pending);
+  same('Trimming Received rows are unique slabs', trimKpis.returned, unique(trimBoardRows(trimmingRows, 'returned').map((r) => r.recordId)));
+  const trimReceived = new Set(trimBoardRows(trimmingRows, 'returned').map((r) => r.recordId));
+  none('Trimming Available slabs are all in Received', trimBoardRows(trimmingRows, 'available').map((r) => r.recordId).filter((id) => !trimReceived.has(id)));
+  none('Trimming Received (slabs) ≤ Total Received (receipts)', trimKpis.returned > trimKpis.received ? ['more slabs than receipts'] : []);
+
+  // ── One Current Status on every page (change 5): the same words for the same slab ──
+  const statusOf = new Map(records.rows.map((s) => [s.id, currentStatusOf(s, s.recalibrations, trimmingStateOf(s.trimming)).label]));
+  const bySlabNo = new Map(records.rows.map((s) => [s.slabNo, statusOf.get(s.id)]));
+  none(
+    'Recalibration rows say the Slab Records Current Status',
+    board.rows.filter((r) => statusOf.has(r.slabId) && statusOf.get(r.slabId) !== r.current.label).map((r) => `${r.slabNo}: ${r.current.label} ≠ ${statusOf.get(r.slabId)}`),
+  );
+  none(
+    'Trimming rows say the Slab Records Current Status',
+    trimmingRows.filter((r) => r.slabId && statusOf.has(r.slabId) && statusOf.get(r.slabId) !== r.status).map((r) => `${r.slabNo}: ${r.status} ≠ ${statusOf.get(r.slabId!)}`),
+  );
+  for (const report of [dlProduction!, dlStock!, dlDispatch!, dlApproved!, dlCut!, dlRecal!, dlTrim!]) {
+    const slabCol = report.columns.findIndex((c) => c.label === 'Slab No.');
+    const statusCol = report.columns.findIndex((c) => c.label === 'Current Status');
+    if (slabCol < 0 || statusCol < 0) continue;
+    none(
+      `Downloads ${report.kind}: Current Status = Slab Records`,
+      report.rows.filter((row) => bySlabNo.has(String(row[slabCol])) && bySlabNo.get(String(row[slabCol])) !== row[statusCol]).map((row) => `${row[slabCol]}: ${row[statusCol]}`),
+    );
+  }
 
   // ── Every slab's status agrees with its records ───────────────────────
   const slabs = await prisma.chromiaSlab.findMany({

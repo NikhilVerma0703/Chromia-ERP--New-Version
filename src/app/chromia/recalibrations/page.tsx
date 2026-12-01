@@ -16,11 +16,12 @@ import {
   CURRENT_VIEWS,
   OVERALL_VIEWS,
   hasBoardFilters,
+  currentPositionOf,
   isCurrentView,
   parseBoardFilters,
   type BoardView,
 } from '@/lib/chromia/recalibration-board';
-import { ordinal, stageOf, statusLabel } from '@/lib/chromia/recalibration-flow';
+import { ordinal, stageOf } from '@/lib/chromia/recalibration-flow';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 import { manualRemark } from '@/lib/chromia/slab-remarks';
 import { boardFilterOptions, loadRecalibrationBoard } from '@/lib/chromia/server/repositories/recalibration-flow-repository';
@@ -71,8 +72,8 @@ const CARD_HINT: Record<BoardView, string> = {
   pending: 'sends not yet received (Sent − Received)',
   ready: 'slabs awaiting their first send',
   out: 'slabs out now, awaiting receipt',
-  returned: 'slabs back, awaiting reprinting',
-  available: 'receipts of every attempt, not yet reprinted',
+  returned: 'every slab received back, any attempt — it stays after reprinting',
+  available: 'received slabs not yet reprinted',
   rejected: 'slabs rejected after recalibration, not yet reprinted',
 };
 
@@ -97,7 +98,8 @@ const CARD_HINT: Record<BoardView, string> = {
  * and over, to open the slab's one form — Send and Receive, Update Slab
  * Details, QC Report — at /chromia/recalibrations/<slab>.
  *
- * Current Status is statusLabel, derived from the saved trips and QC result.
+ * Current Status is the slab's one Current Status (currentStatusOf, change 5) —
+ * where it is now, derived from its status, trips and trimming record.
  */
 export default async function RecalibrationsPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const user = await requirePageUser();
@@ -299,9 +301,12 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                       <td className={`${tdMuted} whitespace-nowrap`}>{row.sentDate ? dateFmt.format(row.sentDate) : '—'}</td>
                       <td className={`${tdMuted} whitespace-nowrap`}>{row.tripReceivedDate ? dateFmt.format(row.tripReceivedDate) : '—'}</td>
                       <td className={`${td} whitespace-nowrap`}>
-                        <span className={STAGE_CLASS[stageOf(row.state)] ?? ''}>{statusLabel(row.state, row.grade)}</span>
+                        <span className={STAGE_CLASS[stageOf(row.state)] ?? ''}>{row.current.label}</span>
                       </td>
-                      {sentToView ? (
+                      {sentToView && currentPositionOf(row.state) !== sentToView ? (
+                        // Received keeps slabs that have moved on (change 7): SENT TO only for one still waiting.
+                        <td className={`${tdMuted} min-w-[31rem]`}>—</td>
+                      ) : sentToView ? (
                         <td className={`${td} min-w-[31rem]`}>
                           <SentToForm
                             slabId={row.slabId}

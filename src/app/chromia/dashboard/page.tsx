@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { QC_AWAITING } from '@/lib/chromia/current-status';
 
 import { PlacePalette } from '@/components/chromia/charts/place-palette';
 import { EmptyState, PageHeader, Stat } from '@/components/chromia/ui';
@@ -138,7 +139,8 @@ function KpiLink({
 /** Where QC has got with a slab still on the line. */
 function qcStatus(row: ProcessingRow): string {
   if (row.status === 'GRADED' || row.status === 'ON_HOLD') return 'QC recorded — not yet placed';
-  return row.afterAttempt ? `Awaiting QC — after ${ordinal(row.afterAttempt)} recalibration` : 'Awaiting QC Report';
+  // Current Status's words (change 5).
+  return row.afterAttempt ? `${ordinal(row.afterAttempt)} Recalibration Completed — QC Awaiting` : QC_AWAITING;
 }
 
 function ProcessingTable({ view, rows }: { view: ProcessingView; rows: ProcessingRow[] }) {

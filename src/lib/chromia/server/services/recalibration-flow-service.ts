@@ -635,3 +635,115 @@ export async function correctTripDates(
   });
   log.info({ slabNo: slab.slabNo, attempt: attemptNumber, userId }, 'Recalibration trip dates corrected');
 }
+
+/**
+ * CLEARING A TRIP DATE ENTERED BY MISTAKE (change 4, 1 Dec 2026).
+ *
+ * A Received Date typed while recording the Send Date — or a Sent Date typed
+ * for a slab that never left — is cleared on the Edit form, and the slab goes
+ * back to exactly where it was before that date was saved:
+ *
+ *   clear Received        the trip is out again (SENT, no receipt); the slab
+ *                         is Sent for its Nth Recalibration, at the facility.
+ *   clear Sent (+ Recd.)  the trip is waiting again (never sent); the slab is
+ *                         Ready for Recalibration, back where it was sent from,
+ *                         and the attempt it counted is given back.
+ *
+ * Only the slab's LATEST trip, and only while nothing has happened since: not
+ * after the slab was reprinted (restart), SENT TO Trimming / Rejected, or
+ * written off — those later events were built on the date and stay. Earlier
+ * trips are corrected (correctTripDates), never emptied. Nothing is deleted:
+ * the trip row stays, its movements and events stay, and a CORRECTION event
+ * says what was cleared. The slab is claimed as it was read, so a receive
+ * saved on another tablet a moment earlier refuses this instead.
+ */
+export async function clearTripDates(
+  slabId: string,
+  attemptNumber: number,
+  clear: { sent: boolean; received: boolean },
+  userId: string,
+) {
+  const slab = await loadSlab(slabId);
+  const trip = slab.recalibrations[slab.recalibrations.length - 1];
+  const label = `${ordinal(attemptNumber)} attempt`;
+  if (!trip || trip.attemptNumber !== attemptNumber) {
+    throw new BusinessRuleViolationError(`${label}: only the latest trip's dates can be cleared — an earlier trip's dates can be corrected, not emptied.`);
+  }
+  if (trip.restartedAt || trip.sentTo || slab.status === SlabStatus.WASTE) {
+    throw new BusinessRuleViolationError(
+      `${label}: the slab has moved on since this trip (reprinted, sent on or written off), so its dates can be corrected but not cleared.`,
+    );
+  }
+  const clearReceived = clear.received || clear.sent;
+  if (clear.sent && !trip.sentDate) throw new BusinessRuleViolationError(`${label}: there is no Sent Date to clear.`);
+  if (!clear.sent && clearReceived && !trip.receivedDate) throw new BusinessRuleViolationError(`${label}: there is no Received Date to clear.`);
+
+  const facility = async () =>
+    (await prisma.chromiaLocation.findFirst({ where: { type: LocationType.EXTERNAL_FACILITY, isActive: true }, select: { id: true } }))?.id ?? null;
+  // Where the slab was sent from — the send's own movement says.
+  const sentFrom = clear.sent
+    ? (
+        await prisma.chromiaSlabMovement.findFirst({
+          where: { slabId: slab.id, reason: MovementReason.RECALIBRATION_OUT },
+          orderBy: { movedAt: 'desc' },
+          select: { fromLocationId: true },
+        })
+      )?.fromLocationId ?? null
+    : null;
+  const toLocationId = clear.sent ? sentFrom : trip.receivedDate ? await facility() : null;
+
+  const toStatus = clear.sent ? SlabStatus.GRADED : SlabStatus.OUT_FOR_RECALIBRATION;
+  const cleared = clear.sent ? (trip.receivedDate ? 'Sent and Received Dates' : 'Sent Date') : 'Received Date';
+
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.chromiaSlab.updateMany({
+      where: { id: slab.id, status: slab.status, currentDisposition: slab.currentDisposition, deletedAt: null },
+      data: {
+        status: toStatus,
+        isRecalibrationOut: !clear.sent,
+        ...(clear.sent ? { recalibrationCount: attemptNumber - 1, currentDisposition: Disposition.RECALIBRATION } : {}),
+        // Undoing the send puts it back where it was sent from — none, if it had none.
+        ...(clear.sent ? { currentLocationId: sentFrom } : toLocationId ? { currentLocationId: toLocationId } : {}),
+        updatedById: userId,
+      },
+    });
+    if (claimed.count === 0) {
+      throw new BusinessRuleViolationError(`Slab ${slab.slabNo} was recorded by someone else a moment ago. Reload the page to see where it is now.`);
+    }
+
+    await tx.chromiaRecalibrationCycle.update({
+      where: { id: trip.id },
+      data: clear.sent
+        ? { sentDate: null, receivedDate: null, status: RecalibrationStatus.PENDING_DISPATCH, turnaroundDays: null, issuedById: null, receivedById: null }
+        : { receivedDate: null, status: RecalibrationStatus.SENT, turnaroundDays: null, receivedById: null },
+    });
+
+    if (toLocationId && toLocationId !== slab.currentLocationId) {
+      await tx.chromiaSlabMovement.create({
+        data: {
+          slabId: slab.id,
+          fromLocationId: slab.currentLocationId,
+          toLocationId,
+          reason: MovementReason.CORRECTION,
+          movedById: userId,
+          movedAt: new Date(),
+        },
+      });
+    }
+
+    await tx.chromiaSlabEvent.create({
+      data: {
+        slabId: slab.id,
+        eventType: SlabEventType.CORRECTION,
+        fromStatus: slab.status,
+        toStatus,
+        userId,
+        occurredAt: new Date(),
+        note: `${cleared} of the ${label} cleared — entered by mistake`,
+      },
+    });
+  });
+
+  log.info({ slabNo: slab.slabNo, attempt: attemptNumber, cleared, userId }, 'Recalibration trip dates cleared');
+  return { cleared };
+}

@@ -7,7 +7,7 @@ import { SlabNo } from '@/components/chromia/ui/slab-no';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
-import { currentStatusOf } from '@/lib/chromia/current-status';
+import { currentStatusOf, trimmingStateOf } from '@/lib/chromia/current-status';
 import { formatSlabInTime } from '@/lib/chromia/download-reports';
 import {
   buildQuery,
@@ -147,7 +147,7 @@ export default async function SlabsPage({
                 </thead>
                 <tbody>
                   {rows.map((slab) => {
-                    const current = currentStatusOf(slab, slab.recalibrations);
+                    const current = currentStatusOf(slab, slab.recalibrations, trimmingStateOf(slab.trimming));
                     return (
                     <tr key={slab.id} className={dataTable.row}>
                       <td className={`${td} font-medium whitespace-nowrap`}>

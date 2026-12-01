@@ -70,13 +70,23 @@ export async function addTrimmingWithoutPrinting(input: WithoutPrintingInput, us
 
 /* ── A. Trimmed From → To ──────────────────────────────────────────────── */
 
-export async function setTrim(id: string, fromMm: number, toMm: number, userId: string) {
-  const refused = trimError(fromMm, toMm);
-  if (refused) throw new ValidationError(refused);
+export async function setTrim(id: string, fromMm: number | null, toMm: number | null, userId: string) {
+  // Cleared (change 4, 1 Dec 2026): From → To emptied — only before the slab is
+  // back, since receiving it set its thickness from the To value.
+  const clearing = fromMm === null && toMm === null;
+  if (clearing) {
+    const current = await prisma.chromiaTrimming.findUniqueOrThrow({ where: { id }, select: { receivedDate: true } });
+    if (current.receivedDate) {
+      throw new ValidationError('The slab is back from trimming and its thickness was set from this To value — clear its Received Date first, then From → To.');
+    }
+  } else {
+    const refused = trimError(fromMm, toMm);
+    if (refused) throw new ValidationError(refused);
+  }
   const record = await prisma.chromiaTrimming.update({ where: { id }, data: { trimFromMm: fromMm, trimToMm: toMm, updatedById: userId } });
   if (record.slabId) {
     await prisma.chromiaSlabEvent.create({
-      data: { slabId: record.slabId, eventType: SlabEventType.CORRECTION, userId, note: `Trimming: ${formatTrim(fromMm, toMm)}` },
+      data: { slabId: record.slabId, eventType: SlabEventType.CORRECTION, userId, note: clearing ? 'Trimming: From → To cleared' : `Trimming: ${formatTrim(fromMm, toMm)}` },
     });
   }
 }
@@ -93,7 +103,17 @@ export async function setTrim(id: string, fromMm: number, toMm: number, userId: 
 export async function setTrimmingDates(id: string, sent: Date | null, received: Date | null, userId: string) {
   const record = await prisma.chromiaTrimming.findUniqueOrThrow({ where: { id } });
   const receivedNow = received !== null && record.receivedDate === null;
+  /* Cleared (change 4, 1 Dec 2026): a Received Date saved by mistake is
+     emptied — the slab is out at trimming again, and the thickness receiving
+     set from the To value goes back to the From value. Not once its QC
+     Report after trimming is saved: that grade was given on this receipt. */
+  const receiptCleared = received === null && record.receivedDate !== null;
+  if (receiptCleared && record.qcAt) {
+    throw new ValidationError('Its QC Report after trimming is already saved on this receipt — the Received Date can be corrected, not cleared.');
+  }
   const toMm = numOrNull(record.trimToMm);
+  const fromMm = numOrNull(record.trimFromMm);
+  const restore = (thickness: number | null) => receiptCleared && toMm !== null && fromMm !== null && thickness === toMm;
   await prisma.$transaction(async (tx) => {
     await tx.chromiaTrimming.update({
       where: { id },
@@ -101,6 +121,7 @@ export async function setTrimmingDates(id: string, sent: Date | null, received: 
         sentDate: sent,
         receivedDate: received,
         ...(receivedNow && toMm !== null && !record.slabId ? { thicknessMm: toMm } : {}),
+        ...(!record.slabId && restore(numOrNull(record.thicknessMm)) ? { thicknessMm: fromMm } : {}),
         updatedById: userId,
       },
     });
@@ -109,10 +130,17 @@ export async function setTrimmingDates(id: string, sent: Date | null, received: 
     if (receivedNow && toMm !== null) {
       await tx.chromiaSlab.update({ where: { id: record.slabId }, data: { currentThicknessMm: toMm, updatedById: userId } });
     }
+    const restored = restore(numOrNull(slab.currentThicknessMm));
+    if (restored) {
+      await tx.chromiaSlab.update({ where: { id: record.slabId }, data: { currentThicknessMm: fromMm, updatedById: userId } });
+    }
     const said = [
       sent && !record.sentDate ? 'sent for trimming' : '',
+      !sent && record.sentDate ? 'Sent Date cleared' : '',
       receivedNow ? 'received from trimming' : '',
+      receiptCleared ? 'Received Date cleared' : '',
       receivedNow && toMm !== null ? `thickness ${numOrNull(slab.currentThicknessMm) ?? '—'} mm → ${toMm} mm` : '',
+      restored ? `thickness back to ${fromMm} mm` : '',
     ].filter(Boolean);
     await tx.chromiaSlabEvent.create({
       data: {

@@ -96,6 +96,8 @@ export function OrderForm({
   const [thickness, setThickness] = useState(initial.thickness);
   const [finishing, setFinishing] = useState(initial.finishing);
   const [delivered, setDelivered] = useState(Boolean(initial.actualDeliveryDate));
+  // Remove the saved Reference Photo (change 4, 1 Dec 2026) — saved empty on Update.
+  const [removePhoto, setRemovePhoto] = useState(false);
   const editor = useRef<PhotoEditorHandle>(null);
   const handled = useRef<number | null>(null);
 
@@ -134,7 +136,7 @@ export function OrderForm({
       <div key={round} className="flex flex-col gap-6">
         {limited ? null : (
           <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-            <Field label="Customer Name *" htmlFor="customerName" error={errors?.customerName?.[0]}>
+            <Field clearable label="Customer Name *" htmlFor="customerName" error={errors?.customerName?.[0]}>
               <input id="customerName" name="customerName" required list="order-customers" defaultValue={initial.customerName} maxLength={120} className={field} />
               <datalist id="order-customers">
                 {customerNames.map((name) => (
@@ -142,13 +144,13 @@ export function OrderForm({
                 ))}
               </datalist>
             </Field>
-            <Field label={ORDER_INITIATED_BY_LABEL} htmlFor="requestedBy" error={errors?.requestedBy?.[0]}>
+            <Field clearable label={ORDER_INITIATED_BY_LABEL} htmlFor="requestedBy" error={errors?.requestedBy?.[0]}>
               <input id="requestedBy" name="requestedBy" defaultValue={initial.requestedBy} maxLength={120} className={field} />
             </Field>
-            <Field label="Design Name" htmlFor="designName" error={errors?.designName?.[0]}>
+            <Field clearable label="Design Name" htmlFor="designName" error={errors?.designName?.[0]}>
               <input id="designName" name="designName" defaultValue={initial.designName} maxLength={120} className={field} />
             </Field>
-            <Field label="Base Material Name" htmlFor="baseMaterialName" error={errors?.baseMaterialName?.[0]}>
+            <Field clearable label="Base Material Name" htmlFor="baseMaterialName" error={errors?.baseMaterialName?.[0]}>
               <input id="baseMaterialName" name="baseMaterialName" list="order-materials" defaultValue={initial.baseMaterialName} maxLength={120} className={field} />
               <datalist id="order-materials">
                 {baseMaterials.map((name) => (
@@ -156,7 +158,7 @@ export function OrderForm({
                 ))}
               </datalist>
             </Field>
-            <Field label="Printing File Name" htmlFor="printingFileName" error={errors?.printingFileName?.[0]}>
+            <Field clearable label="Printing File Name" htmlFor="printingFileName" error={errors?.printingFileName?.[0]}>
               <input id="printingFileName" name="printingFileName" list="order-files" defaultValue={initial.printingFileName} maxLength={160} className={field} />
               <datalist id="order-files">
                 {fileNames.map((name) => (
@@ -164,10 +166,10 @@ export function OrderForm({
                 ))}
               </datalist>
             </Field>
-            <Field label="Quantity of Slabs" htmlFor="quantity" error={errors?.quantity?.[0]}>
+            <Field clearable label="Quantity of Slabs" htmlFor="quantity" error={errors?.quantity?.[0]}>
               <input id="quantity" name="quantity" inputMode="numeric" defaultValue={initial.quantity} className={field} />
             </Field>
-            <Field label="Thickness of Slabs" htmlFor="thickness" error={errors?.thickness?.[0] ?? errors?.thicknessOther?.[0]}>
+            <Field clearable label="Thickness of Slabs" htmlFor="thickness" error={errors?.thickness?.[0] ?? errors?.thicknessOther?.[0]}>
               <select id="thickness" name="thickness" value={thickness} onChange={(e) => setThickness(e.target.value)} className={selectField}>
                 <option value="">Select</option>
                 {ORDER_THICKNESS_OPTIONS.map((o) => (
@@ -187,7 +189,7 @@ export function OrderForm({
                 </div>
               ) : null}
             </Field>
-            <Field label="Finishing Type" htmlFor="finishing" error={errors?.finishing?.[0] ?? errors?.finishingOther?.[0]}>
+            <Field clearable label="Finishing Type" htmlFor="finishing" error={errors?.finishing?.[0] ?? errors?.finishingOther?.[0]}>
               <select id="finishing" name="finishing" value={finishing} onChange={(e) => setFinishing(e.target.value)} className={selectField}>
                 <option value="">Select</option>
                 {ORDER_FINISHING_OPTIONS.map((o) => (
@@ -201,7 +203,7 @@ export function OrderForm({
                 <input name="finishingOther" defaultValue={initial.finishingOther} maxLength={60} placeholder="Type the finishing type" aria-label="Other finishing type" className={field} />
               ) : null}
             </Field>
-            <Field label="Requested Delivery Date" htmlFor="requestedDeliveryDate" error={errors?.requestedDeliveryDate?.[0]}>
+            <Field clearable label="Requested Delivery Date" htmlFor="requestedDeliveryDate" error={errors?.requestedDeliveryDate?.[0]}>
               <input id="requestedDeliveryDate" name="requestedDeliveryDate" type="date" defaultValue={initial.requestedDeliveryDate} className={field} />
             </Field>
           </div>
@@ -213,7 +215,7 @@ export function OrderForm({
 
         <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
           {/* First in DELIVERY STATUS (30 Nov 2026); every role's, the Chromia Operator's included. */}
-          <Field label="Printing Completed?" htmlFor="printingCompleted" error={errors?.printingCompleted?.[0]}>
+          <Field clearable label="Printing Completed?" htmlFor="printingCompleted" error={errors?.printingCompleted?.[0]}>
             <select id="printingCompleted" name="printingCompleted" defaultValue={initial.printingCompleted} className={selectField}>
               <option value="">Select</option>
               {PRINTING_COMPLETED_OPTIONS.map((o) => (
@@ -223,7 +225,7 @@ export function OrderForm({
               ))}
             </select>
           </Field>
-          <Field
+          <Field clearable
             label="Actual Delivery Date"
             htmlFor="actualDeliveryDate"
             error={errors?.actualDeliveryDate?.[0]}
@@ -242,16 +244,25 @@ export function OrderForm({
               className={field}
             />
           </Field>
-          <Field label="Person In-Charge Name" htmlFor="personInCharge" error={errors?.personInCharge?.[0]}>
+          <Field clearable label="Person In-Charge Name" htmlFor="personInCharge" error={errors?.personInCharge?.[0]}>
             <input id="personInCharge" name="personInCharge" defaultValue={initial.personInCharge} maxLength={120} className={field} />
           </Field>
-          <Field label="Remarks" htmlFor="remarks" error={errors?.remarks?.[0]}>
+          <Field clearable label="Remarks" htmlFor="remarks" error={errors?.remarks?.[0]}>
             <textarea id="remarks" name="remarks" defaultValue={initial.remarks} maxLength={1000} rows={2} className={`${field} h-auto min-h-11 py-2.5`} />
           </Field>
         </div>
 
         <Field label="Reference Photo">
-          {initial.photoEditedSrc ? (
+          <input type="hidden" name="removePhoto" value={removePhoto ? '1' : ''} />
+          {initial.photoEditedSrc && removePhoto ? (
+            <div className="mb-2 flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-status-waste font-medium">The saved photo will be removed when you save.</span>
+              <button type="button" onClick={() => setRemovePhoto(false)} className="border-line surface h-11 rounded-lg border px-4 font-medium">
+                Keep Saved Photo
+              </button>
+            </div>
+          ) : null}
+          {initial.photoEditedSrc && !removePhoto ? (
             <div className="mb-2 flex flex-wrap items-end gap-4">
               {/* eslint-disable-next-line @next/next/no-img-element -- a stored photo, served by its own route */}
               <img src={initial.photoEditedSrc} alt="Saved reference photo" className="border-line max-h-48 rounded-lg border" />
@@ -265,6 +276,13 @@ export function OrderForm({
                   </a>
                 ) : null}
                 <span className="text-muted text-xs">A new photo below replaces this one when you save.</span>
+                <button
+                  type="button"
+                  onClick={() => setRemovePhoto(true)}
+                  className="border-line surface text-muted hover:text-status-waste hover:border-status-waste mt-1 h-11 self-start rounded-lg border px-4 text-sm font-medium"
+                >
+                  Remove Saved Photo
+                </button>
               </div>
             </div>
           ) : null}

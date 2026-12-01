@@ -108,11 +108,17 @@ export function QcSection({
   return (
     <div className="flex flex-col gap-6">
       <FieldGrid>
-        <Field
+        <Field clearable
           label={optional ? 'Decide Grade' : 'Decide Grade *'}
           htmlFor="grade"
           error={errors?.grade?.[0]}
-          hint={optional && !grade ? 'Leave empty to save the slab as In-Processing' : undefined}
+          hint={
+            optional && !grade
+              ? initial?.grade
+                ? 'Cleared — saving removes this QC Report: the slab goes back to In-Processing, QC awaiting'
+                : 'Leave empty to save the slab as In-Processing'
+              : undefined
+          }
           badge={grade ? <GradeBadge grade={grade as SlabGrade} /> : undefined}
         >
           <select
@@ -134,7 +140,7 @@ export function QcSection({
           </select>
         </Field>
 
-        <Field
+        <Field clearable
           label={grade ? 'QC Outcome *' : 'QC Outcome'}
           htmlFor="disposition"
           error={errors?.disposition?.[0]}
@@ -186,7 +192,7 @@ export function QcSection({
           stored on the recalibration record, never in the remark. */}
       {disposition === Disposition.RECALIBRATION ? (
         <FieldGrid>
-          <Field
+          <Field clearable
             label="Reason for Recalibration"
             htmlFor="recalibrationReason"
             error={errors?.recalibrationReason?.[0]}
@@ -206,7 +212,7 @@ export function QcSection({
 
       {remarksField ? (
         <FieldGrid>
-          <Field label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
+          <Field clearable label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
             <input
               id="slabRemarks"
               name="slabRemarks"

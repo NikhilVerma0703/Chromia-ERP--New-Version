@@ -102,10 +102,10 @@ export function StockyardSlabEditForm(props: Props) {
       {/* ───────────────────────────────────────────────────── New Entry */}
       <SectionCard title="New Entry" accent="active">
         <FieldGrid columns={3}>
-          <Field label="Production Date *" htmlFor="productionDate" error={errors?.productionDate?.[0]}>
+          <Field clearable label="Production Date *" htmlFor="productionDate" error={errors?.productionDate?.[0]}>
             <input id="productionDate" name="productionDate" type="date" required max={props.today} defaultValue={d.productionDate} className={field} />
           </Field>
-          <Field label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
+          <Field clearable label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
             <input id="batchNo" name="batchNo" required list="edit-batches" defaultValue={d.batchNo} className={`${field} font-mono`} />
             <datalist id="edit-batches">
               {props.batchNos.map((value) => (
@@ -113,19 +113,19 @@ export function StockyardSlabEditForm(props: Props) {
               ))}
             </datalist>
           </Field>
-          <Field label="Slab No. *" htmlFor="slabNo" error={errors?.slabNo?.[0]}>
+          <Field clearable label="Slab No. *" htmlFor="slabNo" error={errors?.slabNo?.[0]}>
             <input id="slabNo" name="slabNo" required defaultValue={d.slabNo} className={`${field} font-mono`} />
           </Field>
-          <Field label="Base Material / Slab Name *" htmlFor="baseMaterial" error={errors?.baseMaterial?.[0]}>
+          <Field clearable label="Base Material / Slab Name *" htmlFor="baseMaterial" error={errors?.baseMaterial?.[0]}>
             <ComboInput id="baseMaterial" name="baseMaterial" options={props.baseMaterials} value={baseMaterial} onChange={setBaseMaterial} required className={selectField} />
           </Field>
-          <Field label="File Name / Planned Design *" htmlFor="fileName" error={errors?.fileName?.[0]}>
+          <Field clearable label="File Name / Planned Design *" htmlFor="fileName" error={errors?.fileName?.[0]}>
             <ComboInput id="fileName" name="fileName" options={props.fileNames} value={fileName} onChange={setFileName} required className={selectField} />
           </Field>
-          <Field label="Thickness of Slab (cm)" htmlFor="thicknessCm" error={errors?.thicknessCm?.[0]}>
+          <Field clearable label="Thickness of Slab (cm)" htmlFor="thicknessCm" error={errors?.thicknessCm?.[0]}>
             <input id="thicknessCm" name="thicknessCm" inputMode="decimal" defaultValue={d.thicknessCm} className={field} />
           </Field>
-          <Field label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
+          <Field clearable label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
             <TimeInput id="inTime" name="inTime" value={inTime} onChange={setInTime} placeholder="10:30" className={field} />
           </Field>
         </FieldGrid>
@@ -157,7 +157,7 @@ export function StockyardSlabEditForm(props: Props) {
             </Field>
           </FieldGrid>
           <FieldGrid>
-            <Field label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
+            <Field clearable label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
               <input id="slabRemarks" name="slabRemarks" defaultValue={props.qc.remarks} placeholder="Optional" maxLength={500} className={field} />
             </Field>
           </FieldGrid>
@@ -182,7 +182,7 @@ export function StockyardSlabEditForm(props: Props) {
                   ))}
                 </select>
               </Field>
-              <Field
+              <Field clearable
                 label={destination ? 'Date *' : 'Date'}
                 htmlFor="alterDate"
                 error={errors?.alterDate?.[0]}
@@ -221,7 +221,7 @@ export function StockyardSlabEditForm(props: Props) {
                   ))}
                 </select>
               </Field>
-              <Field
+              <Field clearable
                 label={outcome === 'IN_STOCK' ? 'Date' : 'Date *'}
                 htmlFor="outcomeDate"
                 error={errors?.outcomeDate?.[0]}

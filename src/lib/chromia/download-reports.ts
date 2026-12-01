@@ -110,7 +110,7 @@ const C = {
   grade: col('Grade', 'state', 10, (r) => (r.grade ? `Grade ${r.grade}` : DASH)),
   qcOutcome: col('QC Outcome', 'state', 18, (r) => (r.disposition ? (DISPOSITION_LABELS as Record<string, string>)[r.disposition] ?? r.disposition : DASH)),
   slabOutcome: col('Slab Outcome', 'state', 18, (r) =>
-    r.disposition ? (DISPOSITION_LABELS as Record<string, string>)[r.disposition] ?? r.disposition : 'In Processing',
+    r.disposition ? (DISPOSITION_LABELS as Record<string, string>)[r.disposition] ?? r.disposition : 'In-Processing',
   ),
   currentStatus: col('Current Status', 'state', 30, (r) => r.currentStatus),
   remarks: col('Slab Remarks', 'state', 30, (r) => r.remarks ?? DASH),

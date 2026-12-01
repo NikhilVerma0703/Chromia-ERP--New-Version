@@ -105,7 +105,7 @@ export function TrimmingSlabForm(props: Props) {
               {props.currentThickness}
             </div>
           </Field>
-          <Field label="Trimmed From → To" htmlFor="trimChoice" error={errors?.trimFrom?.[0]}>
+          <Field clearable label="Trimmed From → To" htmlFor="trimChoice" error={errors?.trimFrom?.[0]}>
             <select id="trimChoice" name="trimChoice" value={choice} onChange={(e) => setChoice(e.target.value)} className={selectField}>
               <option value="">Select</option>
               {TRIM_PRESETS.map((preset) => (
@@ -120,10 +120,10 @@ export function TrimmingSlabForm(props: Props) {
         {choice === TRIM_OTHER ? (
           <div className="mt-4">
             <FieldGrid columns={3}>
-              <Field label="From *" htmlFor="trimFrom">
+              <Field clearable label="From *" htmlFor="trimFrom">
                 <input id="trimFrom" name="trimFrom" inputMode="decimal" required defaultValue={props.trim.otherFromCm} placeholder="e.g. 3" className={field} />
               </Field>
-              <Field label="To *" htmlFor="trimTo">
+              <Field clearable label="To *" htmlFor="trimTo">
                 <input id="trimTo" name="trimTo" inputMode="decimal" required defaultValue={props.trim.otherToCm} placeholder="e.g. 2" className={field} />
               </Field>
               <Field label="Unit" htmlFor="trimUnit">
@@ -140,10 +140,10 @@ export function TrimmingSlabForm(props: Props) {
       {/* ──────────────────────────────────────────────── B. Send & Receive */}
       <SectionCard title="B. Send & Receive" accent="grade">
         <FieldGrid>
-          <Field label="Sent Date" htmlFor="sentDate" error={errors?.sentDate?.[0]}>
+          <Field clearable label="Sent Date" htmlFor="sentDate" error={errors?.sentDate?.[0]}>
             <input id="sentDate" name="sentDate" type="date" max={props.today} defaultValue={props.dates.sent} className={field} />
           </Field>
-          <Field
+          <Field clearable
             label="Received Date"
             htmlFor="receivedDate"
             error={errors?.receivedDate?.[0]}
@@ -165,10 +165,10 @@ export function TrimmingSlabForm(props: Props) {
       {/* ──────────────────────────────────────────── C. Update Slab Details */}
       <SectionCard title="C. Update Slab Details" accent="active">
         <FieldGrid columns={3}>
-          <Field label={`Production Date${req}`} htmlFor="productionDate" error={errors?.productionDate?.[0]}>
+          <Field clearable label={`Production Date${req}`} htmlFor="productionDate" error={errors?.productionDate?.[0]}>
             <input id="productionDate" name="productionDate" type="date" required={props.linked} defaultValue={d.productionDate} className={field} />
           </Field>
-          <Field label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
+          <Field clearable label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
             <input id="batchNo" name="batchNo" required list="trim-batches" defaultValue={d.batchNo} className={`${field} font-mono`} />
             <datalist id="trim-batches">
               {props.batchNos.map((value) => (
@@ -176,19 +176,19 @@ export function TrimmingSlabForm(props: Props) {
               ))}
             </datalist>
           </Field>
-          <Field label="Slab No. *" htmlFor="slabNo" error={errors?.slabNo?.[0]}>
+          <Field clearable label="Slab No. *" htmlFor="slabNo" error={errors?.slabNo?.[0]}>
             <input id="slabNo" name="slabNo" required defaultValue={d.slabNo} className={`${field} font-mono`} />
           </Field>
-          <Field label="Base Material / Slab Name *" htmlFor="baseMaterial" error={errors?.baseMaterial?.[0]}>
+          <Field clearable label="Base Material / Slab Name *" htmlFor="baseMaterial" error={errors?.baseMaterial?.[0]}>
             <ComboInput id="baseMaterial" name="baseMaterial" options={props.baseMaterials} value={baseMaterial} onChange={setBaseMaterial} required className={selectField} />
           </Field>
-          <Field label={`File Name / Planned Design${req}`} htmlFor="fileName" error={errors?.fileName?.[0]}>
+          <Field clearable label={`File Name / Planned Design${req}`} htmlFor="fileName" error={errors?.fileName?.[0]}>
             <ComboInput id="fileName" name="fileName" options={props.fileNames} value={fileName} onChange={setFileName} required={props.linked} className={selectField} />
           </Field>
-          <Field label="Thickness of Slab (cm)" htmlFor="thicknessCm" error={errors?.thicknessCm?.[0]}>
+          <Field clearable label="Thickness of Slab (cm)" htmlFor="thicknessCm" error={errors?.thicknessCm?.[0]}>
             <input id="thicknessCm" name="thicknessCm" inputMode="decimal" defaultValue={d.thicknessCm} className={field} />
           </Field>
-          <Field label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
+          <Field clearable label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
             <TimeInput id="inTime" name="inTime" value={inTime} onChange={setInTime} placeholder="10:30" className={field} />
           </Field>
         </FieldGrid>
@@ -221,7 +221,7 @@ export function TrimmingSlabForm(props: Props) {
               </Field>
             </FieldGrid>
             <FieldGrid>
-              <Field label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
+              <Field clearable label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
                 <input id="slabRemarks" name="slabRemarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Optional" maxLength={500} className={field} />
               </Field>
             </FieldGrid>

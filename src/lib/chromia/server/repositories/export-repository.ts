@@ -1,13 +1,13 @@
 import { ChromiaDisposition as Disposition, ChromiaSlabStatus as SlabStatus, ChromiaStockOutcome as StockOutcome, type Prisma } from '@prisma/client';
 
 import { prisma } from '@/lib/chromia/db';
-import { currentStatusOf } from '@/lib/chromia/current-status';
+import { currentStatusOf, trimmingStateOf } from '@/lib/chromia/current-status';
 import { buildReport, type BuiltReport, type ReportKind, type ReportRecord } from '@/lib/chromia/download-reports';
 import { isWithinRangeDays, padRange, type DateRange } from '@/lib/chromia/exports';
 import { boardRows } from '@/lib/chromia/recalibration-board';
-import { statusLabel } from '@/lib/chromia/recalibration-flow';
+
 import { manualRemark } from '@/lib/chromia/slab-remarks';
-import { formatTrim, trimmingStatus } from '@/lib/chromia/trimming';
+import { formatTrim } from '@/lib/chromia/trimming';
 import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-slabs';
 
 /**
@@ -112,7 +112,8 @@ function recordOf(kind: ReportKind, slab: Slab, eventDate: Date): ReportRecord {
     // Slab Records shows the remark as saved; the status pages, without an
     // echo of the outcome (manualRemark).
     remarks: kind === 'PRODUCTION' ? slab.remarks : manualRemark(slab.remarks, slab.currentDisposition),
-    currentStatus: currentStatusOf(slab, trips).label,
+    // One Current Status for every report (change 5): the slab's latest state, its trimming included.
+    currentStatus: currentStatusOf(slab, trips, trimmingStateOf(slab.trimming)).label,
   };
   if (kind === 'TRIMMING') {
     // The Trimming page's row: From → To, Sent, Received, and its status.
@@ -130,7 +131,6 @@ function recordOf(kind: ReportKind, slab: Slab, eventDate: Date): ReportRecord {
       trim: formatTrim(state.trimFromMm, state.trimToMm),
       sentDate: state.sentDate,
       receivedDate: state.receivedDate,
-      currentStatus: trimmingStatus(state),
     };
   }
   if (kind !== 'RECALIBRATION') return base;
@@ -141,7 +141,6 @@ function recordOf(kind: ReportKind, slab: Slab, eventDate: Date): ReportRecord {
   const trip = slab.recalibrations.find((t) => t.attemptNumber === attemptNumber) ?? null;
   return {
     ...base,
-    currentStatus: statusLabel(state, slab.currentGrade),
     attemptNumber,
     sentDate: trip?.sentDate ?? null,
     receivedDate: trip?.receivedDate ?? null,

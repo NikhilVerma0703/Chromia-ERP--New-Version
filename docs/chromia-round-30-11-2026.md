@@ -11,6 +11,7 @@ one commit per change.
 | 1 | Recalibration and Trimming Dashboards: Search by Slab Number in the 8 Current Status KPI drill-downs | Done |
 | 2 | Orders: the Dashboard for the Chromia Operator, Delivery Status only for operators, ORDERS (every order) with Search by Design Name | Done |
 | 3 | Recalibration: SENT TO on Ready and Received (Trimming, Base Material, Reject), the Rejected Slabs KPI and table, Rejected on Slab Records and the Dashboard | Done |
+| 4 | Clear on every editable field (tablet-friendly), saved empty / null; trip dates, a QC Grade, Trimming From → To and an order's photo undone properly | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -183,3 +184,67 @@ Migration `0013_recalibration_sent_to` — additive: one enum value, two enums, 
 #### Main ERP notes
 
 - Apply migration 0013 (additive, guarded — safe to run twice) before deploying the code; then port the files above. No standalone-only code. After the port, check SENT TO from Ready and Received on a real slab, the Rejected Slabs card, and the Dashboard legend.
+
+---
+
+### Change #4: Editing and Field-Clearing for Chromia Operators and Higher Roles
+
+#### Requirement (as given)
+
+> Operators have no proper way to correct or clear data entered by mistake — e.g. a slab sent for recalibration but not received, where a Received Date was typed while recording the Send Date: Edit must let them clear it completely. **Clear on every date field** (Production, Stock, Dispatch, Send, Received and all others). **Clear any field**, not only dates — Printing File Name, Design Name, Remarks, dropdowns, text fields. **Empty / null values:** a cleared field saved must be empty / null in the database and show so in every section, table, dashboard and record. **Tablet-friendly** Clear and editing controls. **Operator access** within the existing Chromia Operator permissions, no new access to restricted fields. Through the existing Edit; not just overwriting — removing a value and saving it; preserve workflows, validations, permissions and database integrity.
+
+#### What was there (analysed first)
+
+Every Edit button leads to one of five save paths: Slab Entry (Slab Records / Recent Slabs / Rejected Slabs Edit), Recalibration, Stockyard / Dispatched / Approved, Trimming and Orders. Each compares the form with the saved values and saves only what changed.
+
+- **Already saved empty:** Thickness, In-time and Slab Remarks on the slab paths (`updateSlabRecord` writes null); every Orders field but Customer Name; Trimming's own details and its Sent / Received dates. But there was **no control to clear** with: a tablet's date picker cannot be emptied, a select cannot go back to "nothing", a pick-or-type list reopens on every Backspace.
+- **Not clearable at all:**
+  - **Recalibration dates** — the example. A Received Date saved with the Send Date makes the trip "back" (Received from Recalibration); emptying it was refused ("a trip that is back needs both its dates"), and emptying the Sent Date of a trip out was silently ignored ("Nothing was changed").
+  - **A QC Grade** on the Edit path — "Not graded yet" was disabled once a slab had a grade.
+  - **Trimming's From → To** — an empty choice was ignored; and clearing a Received Date left the thickness the receipt had set from the To value.
+  - **An order's saved Reference Photo** — it could be replaced, never removed.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **A Clear button on every editable field of every Edit form** (and the same fields on a new Slab Entry / Order), in the field's label row at the right, so the control keeps its full width on a tablet's three-column grid: a 44 px touch target — a boxed × on a tablet, "× Clear" from 1024 px — named for screen readers ("Clear Received Date"). A trip date in the Recalibration trip table has a 36 px × beside it, the size of that row's inputs. Clear empties the field the way deleting the text would, so the form reacts at once (e.g. clearing Grade empties QC Outcome and shows what saving will do).
+- **Optional fields are saved empty (null)**; the change shows on every page that reads them, since every page reads the slab / order record.
+- **Required fields** — Production Date, Batch No., Slab No., Base Material / Slab Name, File Name / Planned Design, an order's Customer Name, a Stock Outcome's date, Stockyard's Grade — **can be cleared on the form but not saved empty**: the save is refused under the field ("Slab number is required", "Enter the customer name" …) and nothing is written. A slab with no number or production date cannot exist in the database or on any page. To change one, clear it and type the right value.
+- **Recalibration — a trip date saved by mistake is undone, not just blanked** (`clearTripDates`):
+  - the latest trip's **Received Date cleared** → the trip is out again, and the slab is *Sent for its Nth Recalibration*, at the facility (Received −1, Sent for Recalibration +1);
+  - a **Sent Date cleared** (with no Received Date, or both cleared) → the trip waits again, and the slab is *Ready for Recalibration*, back where it was sent from, with the attempt it counted given back;
+  - only the **latest** trip, and only while the slab has **not moved on** since (not reprinted, not SENT TO Trimming / Rejected, not written off) — otherwise its dates can be corrected but not emptied, and the form says so. Clearing a Sent Date but keeping a Received Date is refused ("clear its Received Date too to undo the send").
+  - The trip row stays; the movement and a CORRECTION event ("Received Date of the 1st attempt cleared — entered by mistake") are added to the slab's history.
+- **QC Grade cleared on the Edit path** (Slab Entry / Slab Records Edit) → the slab's QC on its current pass is undone exactly as a regrade first undoes it (`resetSlabQcForCorrection`): it is **In-Processing, QC awaiting**, and what the QC opened — stock entry, sample cut, a recalibration trip not yet back — goes with it. Refused, with the reason under Grade, where the grade shown is not this pass's own to undo: a dispatched / written-off slab (the existing rule), a slab back from recalibration (its next pass is graded instead), a slab in Trimming or a Rejected Slab (moved on from their own pages).
+- **Trimming:** From → To can be cleared until the slab is back from trimming (its thickness was set from the To value — clear the Received Date first); a Received Date cleared gives the thickness back to the From value, and is refused once the QC Report after trimming is saved on that receipt.
+- **Orders:** every field but Customer Name can be cleared, and **Remove Saved Photo** (Keep Saved Photo to undo before saving) saves the order with no Reference Photo — part of Delivery Status, so the Chromia Operator's Update can do it too.
+- **Access is unchanged:** Clear only empties fields a login can already edit. The Chromia Operator still sees only Delivery Status on an order, and the server still writes only those fields for them.
+
+#### Implemented
+
+- `src/components/chromia/ui/clear-button.tsx` (new) — `ClearButton`, `clearControl`.
+- `src/components/chromia/ui/index.tsx` — `Field`'s `clearable` option.
+- `src/app/chromia/operator/entry-form.tsx`, `slabs/new/qc-section.tsx`, `recalibrations/[slabId]/slab-form.tsx`, `stockyard/slab-edit-form.tsx`, `trimming/[id]/trimming-form.tsx`, `orders/order-form.tsx` — `clearable` on every editable field; Clear on each date of a trip back; the Edit path's Grade may be "Not graded yet"; Remove Saved Photo.
+- `src/lib/chromia/server/services/recalibration-flow-service.ts` — `clearTripDates`.
+- `src/lib/chromia/server/actions/recalibration-flow.ts` — a cleared Sent Date of the trip out, and a cleared date of the latest trip back.
+- `src/lib/chromia/server/services/intake-outcome-service.ts` — `qcClearRefusal`, `clearSlabQc`; `server/actions/operator.ts` — the cleared Grade, checked before anything is written.
+- `src/lib/chromia/server/services/trimming-service.ts`, `server/actions/trimming.ts` — From → To cleared; a cleared receipt's thickness given back.
+- `src/lib/chromia/server/actions/orders.ts` — Remove Saved Photo.
+- `tests/chromia/field-clearing.test.ts` (new); `orders`, `recalibration-board`, `slab-section` tests' source patterns updated for `clearable`.
+- `scripts/workflow/chromia-workflows.ts` — 22 Clear steps; the Trimming helper now sends the saved From → To as the page pre-fills it (an empty one now clears).
+
+#### Database
+
+None — every cleared value goes into a column that was already nullable. Existing records are unchanged.
+
+#### Verified
+
+- **In the browser at tablet size (768 × 1024; test database, 6 demo slabs, removed afterwards — back to 8 slabs, 2 orders, audit 91/91):**
+  - Recalibration → 752001 (sent and received the same day): × beside the 1st trip's Received Date emptied it; Update Slab → back on Recalibration with Received from Recalibration 3 → 2 and Sent for Recalibration 0 → 1; the Sent list and Slab Records both read "Sent for 1st Time Recalibration".
+  - Slab Entry Edit (751003, Grade C → Recalibration): every field had its ×, the inputs kept their width; × on Thickness emptied it; × on Decide Grade set "Not graded yet", emptied QC Outcome, hid the reason and said what saving does; Save Entry → Slab Records "In-Processing", Ready 3 → 2, Dashboard In Processing 0 → 1.
+  - Orders: every Order Details and Delivery Status field has its ×. No console errors (two dev-server hot-reload 404s only).
+- **Workflow (test database), as the Chromia Operator:** Received Date cleared → out again, at the facility, trip SENT with no receipt; Sent Date cleared → Ready, no attempt counted, not at the facility, both clears in its history; both dates of a trip back cleared → Ready; the Sent Date alone of a trip back refused; a reprinted slab's trip dates refused; Thickness, In-time and Slab Remarks cleared → null; Slab No. and Production Date cleared → refused, nothing saved; QC Grade cleared on an A → Stock slab → In-Processing, stock entry gone, then graded again B → Sample Cutting; clearing the grade of a slab back from recalibration refused; Trimming From → To cleared while back refused, Received Date cleared → thickness 20 → 30 mm, then Sent Date and From → To cleared → nothing left. As an admin: every optional order field cleared → null with the customer kept; Customer Name cleared → refused. 136 steps, the full audit after each.
+- **Tests:** typecheck clean; Vitest 677 (UTC and IST); node tests 81; workflows 136 steps; attendance 40; audit 91 checks (test and local databases).
+
+#### Main ERP notes
+
+- Port the files above; no schema change, no standalone-only code. After the port, as chromia@: Edit a slab sent and received by mistake → × on the Received Date → Update Slab → it is back in Sent for Recalibration.

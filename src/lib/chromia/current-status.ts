@@ -1,31 +1,44 @@
 import type { Tone } from '@/components/chromia/ui';
 import { placeOf, type ProductionPlace } from '@/lib/chromia/constants/production-places';
-import { stageOf, statusLabel, type Trip } from '@/lib/chromia/recalibration-flow';
+import { attemptsUsed, stageOf, statusLabel, type Trip } from '@/lib/chromia/recalibration-flow';
+import { trimmingStatus, type TrimmingState } from '@/lib/chromia/trimming';
 
 /**
- * A slab's Current Status on Slab Records (28 Oct 2026) — derived, never
- * stored, from the two rules the rest of the ERP already reads, so no page
- * can say something else:
+ * A slab's CURRENT STATUS — the one rule every Current Status column reads
+ * (change 5, 1 Dec 2026): Slab Records, Recalibration (every card),
+ * Recal. Tracking, Trimming, the slab's Recalibration page and every Download.
+ * Derived, never stored, from the slab's latest valid workflow state — its
+ * status and outcome, its recalibration trips and its trimming record — so a
+ * slab reads the same on every page and changes the moment anything is saved,
+ * edited, cleared or moved.
  *
- *   on its recalibration journey (Grade C → Recalibration, or back on the line
- *   after a trip): the Recalibration page's own words — statusLabel: Ready for
- *   Recalibration, Sent for 1st Time Recalibration, Need 2nd Time
- *   Recalibration, In Processing — After Attempt 1, Written Off / Waste …
+ * "What was last done — what is pending", latest first:
  *
- *   anywhere else, including a slab cleared from recalibration: where it is —
- *   placeOf, the dashboard's six places:
- *     In Stock · Dispatch · Approved · Sample Cutting · In-Processing
+ *   Written Off / Waste                                  every attempt used, condemned again
+ *   Ready for Recalibration                              graded C → Recalibration, never sent
+ *   Need 2nd Time Recalibration                          condemned again after attempt 1
+ *   Sent for 1st Time Recalibration                      out at the facility
+ *   Received from the 1st Time Recalibration — Reprinting Awaiting
+ *   1st Recalibration Completed — QC Awaiting            reprinted, its new pass not yet graded
+ *   Rejected Slab                                        SENT TO → Reject
+ *   Ready for Trimming (— 3 cm → 2 cm) · Sent for Trimming · Received from Trimming — QC Awaiting
+ *   In Stock · Dispatched · Approved · Sample Cutting    where QC (or later) put it
+ *   In-Processing — QC Awaiting                          entered, not yet graded
  *
- * The tone is the place's colour (constants/production-places.ts).
+ * A slab's history never overrides where it is now: one cleared from
+ * recalibration and later dispatched reads Dispatched, not its old
+ * recalibration result; one graded A after trimming reads In Stock, not
+ * "Trimmed". The Recalibration and Trimming pages' own history (attempts,
+ * dates, reasons) stays in their other columns.
  */
 
 const PLACE_STATUS: Record<ProductionPlace, string> = {
   STOCK: 'In Stock',
-  DISPATCHED: 'Dispatch',
+  DISPATCHED: 'Dispatched',
   APPROVED: 'Approved',
   SAMPLE_CUTTING: 'Sample Cutting',
   RECALIBRATION: 'Recalibration',
-  TRIMMING: 'Trimming',
+  TRIMMING: 'Ready for Trimming',
   REJECTED: 'Rejected Slab',
   IN_PROCESSING: 'In-Processing',
 };
@@ -41,26 +54,73 @@ export const PLACE_TONE: Record<ProductionPlace, Tone> = {
   IN_PROCESSING: 'processing',
 };
 
+/** A slab entered (or reprinted) whose QC Report is not saved yet. */
+export const QC_AWAITING = 'In-Processing — QC Awaiting';
+
 export interface CurrentStatus {
   label: string;
   tone: Tone;
 }
 
-export function currentStatusOf(
-  slab: { status: string; currentDisposition: string | null; currentGrade: string | null },
-  trips: readonly Trip[],
-): CurrentStatus {
-  const place = placeOf(slab);
+export interface StatusSlab {
+  status: string;
+  currentDisposition: string | null;
+  currentGrade: string | null;
+}
 
-  if (trips.length > 0 || slab.currentDisposition === 'RECALIBRATION') {
-    const state = { disposition: slab.currentDisposition, writtenOff: slab.status === 'WASTE', trips: [...trips] };
-    if (stageOf(state) !== 'CLEARED') {
-      return {
-        label: statusLabel(state, slab.currentGrade),
-        tone: slab.status === 'WASTE' ? 'waste' : PLACE_TONE[place],
-      };
-    }
+export function currentStatusOf(slab: StatusSlab, trips: readonly Trip[], trimming?: TrimmingState | null): CurrentStatus {
+  const place = placeOf(slab);
+  const state = { disposition: slab.currentDisposition, writtenOff: slab.status === 'WASTE', trips: [...trips] };
+  const stage = stageOf(state);
+
+  switch (stage) {
+    case 'WRITTEN_OFF':
+      return { label: statusLabel(state, slab.currentGrade), tone: 'waste' };
+    case 'AWAITING_SEND':
+    case 'OUT':
+    case 'RETURNED':
+      return { label: statusLabel(state, slab.currentGrade), tone: 'recalibration' };
+    case 'REJECTED':
+      return { label: statusLabel(state, slab.currentGrade), tone: 'rejected' };
+    case 'IN_PRODUCTION':
+      // Reprinted after a trip, its new pass not yet graded.
+      if (attemptsUsed(trips) > 0 && slab.currentGrade === null) {
+        return { label: statusLabel(state, slab.currentGrade), tone: 'processing' };
+      }
+      break;
+    default:
+      break;
   }
 
+  if (place === 'TRIMMING') {
+    return { label: trimming ? trimmingStatus(trimming) : PLACE_STATUS.TRIMMING, tone: 'trimming' };
+  }
+  if (place === 'IN_PROCESSING' && slab.currentGrade === null) return { label: QC_AWAITING, tone: 'processing' };
   return { label: PLACE_STATUS[place], tone: PLACE_TONE[place] };
+}
+
+/** The trimming record fields Current Status reads — select these wherever a slab's status is shown. */
+export const STATUS_TRIMMING_FIELDS = {
+  trimFromMm: true,
+  trimToMm: true,
+  sentDate: true,
+  receivedDate: true,
+  qcGrade: true,
+  qcDisposition: true,
+} as const;
+
+/** A slab's trimming record as Prisma returns it (Decimal thicknesses) → the state Current Status reads. */
+export function trimmingStateOf(
+  trimming: { trimFromMm: unknown; trimToMm: unknown; sentDate: Date | null; receivedDate: Date | null; qcGrade: string | null; qcDisposition: string | null } | null | undefined,
+): TrimmingState | null {
+  if (!trimming) return null;
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return {
+    trimFromMm: num(trimming.trimFromMm),
+    trimToMm: num(trimming.trimToMm),
+    sentDate: trimming.sentDate,
+    receivedDate: trimming.receivedDate,
+    qcGrade: trimming.qcGrade,
+    qcDisposition: trimming.qcDisposition,
+  };
 }

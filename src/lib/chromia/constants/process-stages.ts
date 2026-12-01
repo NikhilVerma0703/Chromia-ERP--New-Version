@@ -123,7 +123,7 @@ export const DISPOSITION_LABELS: Record<DispositionType, string> = {
 
 export const SLAB_STATUS_LABELS: Record<SlabStatusType, string> = {
   RECEIVED: 'Received',
-  IN_PROCESS: 'In Processing',
+  IN_PROCESS: 'In-Processing', // the Dashboard's word (change 5)
   UNDER_INSPECTION: 'Awaiting QC',
   GRADED: 'Graded',
   OUT_FOR_RECALIBRATION: 'Out for Recalibration',

@@ -26,7 +26,9 @@
  *     Ready for Trimming       not sent yet (From → To chosen or not) —
  *                              Grade C → Trimming and Without Design Printing;
  *     Sent for Trimming        out at trimming, awaiting receipt;
- *     Received from Trimming   back from trimming (Received Date saved);
+ *     Received from Trimming   (change 7, 1 Dec 2026) every slab received back
+ *                              from trimming, on any attempt, counted once —
+ *                              it stays after its QC, as Recalibration's does;
  *     Available after Trimming (21 Nov 2026, the owner's correction) every
  *                              RECEIPT, on any attempt, with a Received Date
  *                              and not yet processed — no QC Report after
@@ -94,7 +96,9 @@ export function inCurrentView(record: TrimBoardRecord, view: TrimCurrentView): b
     case 'out':
       return sent && !back;
     case 'returned':
-      return back;
+      // Every slab received back from trimming, on any attempt, counted once —
+      // it stays after its QC (change 7, 1 Dec 2026, as Recalibration's Received).
+      return record.attempts.some((a) => Boolean(a.sentDate && a.receivedDate));
     case 'available':
       return record.attempts.some((a) => availableAttempt(a));
   }
@@ -144,6 +148,10 @@ export function trimBoardRows(records: readonly TrimBoardRecord[], view: TrimBoa
       for (const attempt of [...record.attempts].reverse()) {
         if (availableAttempt(attempt)) rows.push({ recordId: record.id, attemptNumber: attempt.attemptNumber });
       }
+    } else if (view === 'returned') {
+      // On its latest receipt (change 7).
+      const receipt = [...record.attempts].reverse().find((a) => a.sentDate && a.receivedDate);
+      if (receipt) rows.push({ recordId: record.id, attemptNumber: receipt.attemptNumber });
     } else if (inCurrentView(record, view)) {
       rows.push({ recordId: record.id, attemptNumber: now.attemptNumber });
     }

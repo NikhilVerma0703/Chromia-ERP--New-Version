@@ -313,3 +313,59 @@ export async function resetSlabQcForCorrection(
 
   log.info({ slabNo: slab.slabNo }, 'QC reset for correction');
 }
+
+/**
+ * CLEARING A QC REPORT ENTERED BY MISTAKE (change 4, 1 Dec 2026). On the Edit
+ * path, Grade set back to "Not graded yet" and saved undoes the slab's QC on
+ * its current pass (resetSlabQcForCorrection — the same undo a regrade starts
+ * with, under the same refusals): the slab is In-Processing, its QC awaiting,
+ * and whatever that QC opened — stock entry, sample cut, a recalibration trip
+ * not yet back — goes with it. The CORRECTION event keeps what it was.
+ *
+ * Refused where the grade on screen is not this pass's own to undo:
+ *   - back from recalibration — the grade shown is the last pass's; its next
+ *     pass is graded instead;
+ *   - in Trimming, or a Rejected Slab — those are moved on from their own
+ *     pages (a Trimming record, a rejection), not by clearing a grade.
+ * Null when it may be cleared.
+ */
+export async function qcClearRefusal(slabId: string): Promise<string | null> {
+  const slab = await prisma.chromiaSlab.findFirst({
+    where: { id: slabId, deletedAt: null },
+    select: {
+      slabNo: true,
+      status: true,
+      currentGrade: true,
+      currentDisposition: true,
+      cycles: { orderBy: { cycleNumber: 'desc' }, take: 1, select: { disposition: true } },
+      dispatches: { select: { id: true }, take: 1 },
+    },
+  });
+  if (!slab) return 'This slab could not be found. Reopen it from Slab Records.';
+  if (slab.currentGrade === null && slab.currentDisposition === null) return null;
+  if (slab.status === SlabStatus.RECEIVED_FROM_RECALIBRATION) {
+    return `Slab ${slab.slabNo} is back from recalibration — the grade shown is its last pass's. Grade its new pass instead of clearing it.`;
+  }
+  if (slab.currentDisposition === Disposition.TRIMMING) {
+    return `Slab ${slab.slabNo} is in Trimming — choose another grade or outcome to correct it, or grade it from the Trimming page.`;
+  }
+  if (slab.currentDisposition === Disposition.REJECTED) {
+    return `Slab ${slab.slabNo} is a Rejected Slab — give it a new QC Report to reprint it.`;
+  }
+  return (
+    qcCorrectionRefusal({
+      slabNo: slab.slabNo,
+      status: slab.status,
+      currentDisposition: slab.currentDisposition,
+      decidedDisposition: slab.cycles[0]?.disposition ?? null,
+      hasDispatch: slab.dispatches.length > 0,
+    })?.message ?? null
+  );
+}
+
+/** Undo the slab's QC on its current pass — see qcClearRefusal. One transaction. */
+export async function clearSlabQc(slabId: string, userId: string) {
+  const refusal = await qcClearRefusal(slabId);
+  if (refusal) throw new BusinessRuleViolationError(refusal);
+  await withTransaction(undefined, (tx) => resetSlabQcForCorrection(slabId, userId, tx));
+}

@@ -87,7 +87,7 @@ export function trimmingStage(state: TrimmingState): TrimmingStage {
  *   Ready for Trimming                         nothing saved yet
  *   Ready for Trimming — 3 cm → 2 cm           From → To chosen, not sent
  *   Sent for Trimming                          Sent Date saved
- *   Received from Trimming — Awaiting QC       Received Date saved
+ *   Received from Trimming — QC Awaiting       Received Date saved
  *   Trimmed — Grade A: Stock                   QC Report saved after trimming
  */
 export function trimmingStatus(state: TrimmingState): string {
@@ -100,7 +100,7 @@ export function trimmingStatus(state: TrimmingState): string {
       return `Trimmed — Grade ${state.qcGrade}${outcome ? `: ${outcome}` : ''}`;
     }
     case 'RECEIVED':
-      return trim ? `Received from Trimming (${trim}) — Awaiting QC` : 'Received from Trimming — Awaiting QC';
+      return trim ? `Received from Trimming (${trim}) — QC Awaiting` : 'Received from Trimming — QC Awaiting';
     case 'SENT':
       return trim ? `Sent for Trimming (${trim})` : 'Sent for Trimming';
     case 'PLANNED':

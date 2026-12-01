@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/chromia/db';
+import { STATUS_TRIMMING_FIELDS, trimmingStateOf } from '@/lib/chromia/current-status';
 
 /**
  * Reads for correcting and removing a slab record.
@@ -38,6 +39,8 @@ export async function loadSlabRecord(slabId: string) {
       },
       // One row is enough to know the slab has left the plant (CHR-1).
       dispatches: { select: { id: true }, take: 1 },
+      // Its trimming record, for its one Current Status (change 5).
+      trimming: { select: STATUS_TRIMMING_FIELDS },
     },
   });
 
@@ -67,6 +70,7 @@ export async function loadSlabRecord(slabId: string) {
     inTime: cycle?.inTime ?? null,
     decidedDisposition: cycle?.disposition ?? null,
     hasDispatch: slab.dispatches.length > 0,
+    trimming: trimmingStateOf(slab.trimming),
   };
 }
 

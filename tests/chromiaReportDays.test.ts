@@ -253,7 +253,10 @@ test("change 12: the Recalibration report holds the Recalibration page's slabs, 
   const repo = read("src/lib/chromia/server/repositories/export-repository.ts");
   assert.match(repo, /RECALIBRATION: \{ OR: \[\{ currentDisposition: Disposition\.RECALIBRATION \}, \{ recalibrations: \{ some: \{\} \} \}\] \},/);
   assert.match(repo, /const attemptNumber = boardRows\(\[state\], null\)\[0\]\?\.attemptNumber \?\? null;/);
-  assert.match(repo, /currentStatus: statusLabel\(state, slab\.currentGrade\),/);
+  // Change 5 (1 Dec 2026): every report, Recalibration included, says the
+  // slab's one Current Status — the same as Slab Records.
+  assert.match(repo, /currentStatus: currentStatusOf\(slab, trips, trimmingStateOf\(slab\.trimming\)\)\.label,/);
+  assert.doesNotMatch(repo, /currentStatus: statusLabel\(/);
 });
 
 test("CHR-8: no server-clock day survives in the Chromia report code", () => {

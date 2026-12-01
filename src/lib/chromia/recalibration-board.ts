@@ -23,22 +23,28 @@
  *                                Recalibration"); a slab waiting for a 2nd or
  *                                later send is in no card (the owner's choice);
  *     Sent for Recalibration     out at recalibration now, on any attempt;
- *     Received from Recalibration back, not yet reprinted (back on the line);
- *     Available after Recal.     (21 Nov 2026, the owner's correction) every
- *                                RECEIPT, on any attempt — 1st to 5th — with a
- *                                Received Date and not yet reprinted (no
- *                                restart on that trip): Total Received minus
- *                                the receipts already reprinted. A receipt
- *                                leaves the card when its slab goes back on
- *                                the line. A written-off slab is never
- *                                reprinted, so its receipts are not counted.
+ *     Received from Recalibration (1 Dec 2026, change 7 — the owner's
+ *                                definition) every SLAB received back from
+ *                                recalibration, on any attempt (1st to 5th),
+ *                                counted once however many times it came back.
+ *                                Once received it stays here — reprinted, QC
+ *                                awaiting, graded, sent on — its Current
+ *                                Status saying where it has got to, so a
+ *                                reprinted slab's QC is still reached from
+ *                                this list (receivedSlab);
+ *     Available after Recal.     the received slabs whose latest receipt is
+ *                                still waiting to be reprinted: Received minus
+ *                                the received slabs already reprinted (or sent
+ *                                on from Received through SENT TO, or written
+ *                                off). Falls as slabs are reprinted while
+ *                                Received stays (availableTrip).
  *     Rejected Slabs             (1 Dec 2026) slabs rejected from Received
  *                                from Recalibration (SENT TO → Reject) and
  *                                not reprinted since.
- *   Ready, Sent, Received and Rejected are slabs, each in at most one of them
- *   (currentPositionOf); Available is receipts, so a slab back and waiting is
- *   in Received and in Available. A receipt the slab left on through SENT TO
- *   (Trimming, Reject) is no longer available.
+ *   Ready, Sent and Rejected are where a slab is now, each slab in at most one
+ *   (currentPositionOf). Received is cumulative — a slab received once is also
+ *   in Ready / Sent / Rejected when it gets there again — and Available is a
+ *   part of Received: Available ≤ Received, always.
  *
  * Every card is a view of the table: the Overall cards list one row per event
  * (with its attempt number and dates), the Current cards one row per slab.
@@ -115,6 +121,20 @@ export function currentPositionOf(slab: BoardSlab): CurrentView | null {
 }
 
 /**
+ * Received from Recalibration (change 7): has this slab ever come back from
+ * recalibration? Any attempt, counted once — it stays counted after it is
+ * reprinted, graded or sent on.
+ */
+export function receivedSlab(slab: BoardSlab): boolean {
+  return slab.trips.some((trip) => Boolean(trip.sentDate && trip.receivedDate));
+}
+
+/** The slab's latest receipt — the trip its Received row shows. */
+function latestReceipt(slab: BoardSlab): Trip | undefined {
+  return [...slab.trips].sort(byAttemptDesc).find((trip) => trip.sentDate && trip.receivedDate);
+}
+
+/**
  * Available Slabs after Recalibration (21 Nov 2026): a trip that came back —
  * Received Date saved — and was not reprinted after it (no restart), on a
  * slab that is not written off. Any attempt, 1st to 5th. A receipt the slab
@@ -151,9 +171,13 @@ export function boardKpis(slabs: readonly BoardSlab[]): BoardKpis {
   const kpis = Object.fromEntries(BOARD_VIEWS.map((v) => [v, 0])) as BoardKpis;
   for (const slab of slabs) {
     for (const trip of slab.trips) for (const view of OVERALL_VIEWS) if (inOverallView(trip, view)) kpis[view] += 1;
+    // Received is cumulative (change 7); the other cards are where the slab is now.
     const position = currentPositionOf(slab);
-    if (position) kpis[position] += 1;
-    for (const trip of slab.trips) if (availableTrip(slab, trip)) kpis.available += 1;
+    if (position && position !== 'returned') kpis[position] += 1;
+    if (receivedSlab(slab)) kpis.returned += 1;
+    // Each slab once: only its latest receipt can still be waiting (no double count across attempts).
+    const receipt = latestReceipt(slab);
+    if (receipt && availableTrip(slab, receipt)) kpis.available += 1;
   }
   return kpis;
 }
@@ -178,10 +202,13 @@ export function boardRows(slabs: readonly BoardSlab[], view: BoardView | null): 
         if (inOverallView(trip, view)) rows.push({ slabId: slab.id, attemptNumber: trip.attemptNumber });
       }
     } else if (view === 'available') {
-      // A row per receipt still waiting for reprinting, newest attempt first.
-      for (const trip of [...slab.trips].sort(byAttemptDesc)) {
-        if (availableTrip(slab, trip)) rows.push({ slabId: slab.id, attemptNumber: trip.attemptNumber });
-      }
+      // The slab's latest receipt, still waiting for reprinting.
+      const receipt = latestReceipt(slab);
+      if (receipt && availableTrip(slab, receipt)) rows.push({ slabId: slab.id, attemptNumber: receipt.attemptNumber });
+    } else if (view === 'returned') {
+      // Every slab ever received, on its latest receipt (change 7).
+      const receipt = latestReceipt(slab);
+      if (receipt) rows.push({ slabId: slab.id, attemptNumber: receipt.attemptNumber });
     } else if (currentPositionOf(slab) === view) {
       rows.push({ slabId: slab.id, attemptNumber: rowTrip(slab)?.attemptNumber ?? attemptsUsed(slab.trips) + 1 });
     }

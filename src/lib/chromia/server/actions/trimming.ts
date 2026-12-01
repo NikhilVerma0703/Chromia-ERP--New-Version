@@ -119,7 +119,9 @@ export async function updateTrimmingSlabAction(_previous: TrimmingFormState, for
 
   // ── A: Trimmed From → To ─────────────────────────────────────────────
   const choice = get('trimChoice');
-  let trim: { fromMm: number; toMm: number } | null = null;
+  let trim: { fromMm: number | null; toMm: number | null } | null = null;
+  // Cleared (change 4): emptied after one was saved — saved empty (setTrim says when it may be).
+  if (!choice && (get('initialTrimFromMm') !== '' || get('initialTrimToMm') !== '')) trim = { fromMm: null, toMm: null };
   if (choice) {
     const preset = TRIM_PRESETS.find((p) => p.value === choice);
     const unit = (get('trimUnit') === 'mm' ? 'mm' : 'cm') as ThicknessUnit;

@@ -119,9 +119,19 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
         const old = [before?.photoOriginalId, before?.photoEditedId].filter((v): v is string => Boolean(v));
         if (old.length) await tx.entryPhoto.deleteMany({ where: { id: { in: old }, model: ORDER_PHOTO_MODEL } });
       }
+      /* Removed (change 4, 1 Dec 2026): Remove Saved Photo, with no new one —
+         the order is saved with no Reference Photo. Part of Delivery Status,
+         so the operator's Update may do it too. */
+      const removing = !pair && text('removePhoto') === '1' && Boolean(before?.photoOriginalId || before?.photoEditedId);
+      let photoRemoved: { photoOriginalId: null; photoEditedId: null } | null = null;
+      if (removing) {
+        const old = [before?.photoOriginalId, before?.photoEditedId].filter((v): v is string => Boolean(v));
+        await tx.entryPhoto.deleteMany({ where: { id: { in: old }, model: ORDER_PHOTO_MODEL } });
+        photoRemoved = { photoOriginalId: null, photoEditedId: null };
+      }
 
       if (before) {
-        await tx.chromiaOrder.update({ where: { id: orderId }, data: { ...written, ...photoIds, updatedById: user.id } });
+        await tx.chromiaOrder.update({ where: { id: orderId }, data: { ...written, ...photoIds, ...photoRemoved, updatedById: user.id } });
       } else {
         await tx.chromiaOrder.create({ data: { id: orderId, ...values, ...photoIds, createdById: user.id, updatedById: user.id } });
       }
@@ -135,6 +145,7 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
             customerName: customer,
             delivered: written.actualDeliveryDate !== null,
             newPhoto: pair !== null,
+            ...(removing ? { photoRemoved: true } : {}),
             ...(full ? {} : { deliveryStatusOnly: true }),
           },
         },

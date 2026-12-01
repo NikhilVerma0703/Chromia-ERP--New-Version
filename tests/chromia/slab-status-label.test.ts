@@ -42,7 +42,7 @@ describe('a slab QC has condemned', () => {
 
 describe('every other slab', () => {
   it('keeps the status name it always had', () => {
-    expect(slabStatusView(SlabStatus.IN_PROCESS, null).label).toBe('In Processing');
+    expect(slabStatusView(SlabStatus.IN_PROCESS, null).label).toBe('In-Processing');
     expect(slabStatusView(SlabStatus.UNDER_INSPECTION, null).label).toBe('Awaiting QC');
     expect(slabStatusView(SlabStatus.DISPATCHED, Disposition.DISPATCH).label).toBe('Dispatched');
     expect(slabStatusView(SlabStatus.IN_STOCK, Disposition.STOCK).label).toBe('In Stock');

@@ -7,7 +7,7 @@ import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { allowedDispositions, DISPOSITION_LABELS } from '@/lib/chromia/constants/process-stages';
 import { prisma } from '@/lib/chromia/db';
 import { combineDateAndTime } from '@/lib/chromia/operator-register';
-import { stageOf } from '@/lib/chromia/recalibration-flow';
+import { openTrip, stageOf } from '@/lib/chromia/recalibration-flow';
 import { slabRecordEditSchema } from '@/lib/chromia/validation/slab-record';
 import { intakeQcSchema } from '@/lib/chromia/validation/slab';
 import { completeSlabAction } from '@/lib/chromia/server/actions/slab';
@@ -20,7 +20,7 @@ import {
   recalibrationTripSchema,
   restartAfterRecalibrationSchema,
 } from '@/lib/chromia/validation/recalibration-flow';
-import { correctTripDates, restartProduction, saveTrip, setTripReason } from '@/lib/chromia/server/services/recalibration-flow-service';
+import { clearTripDates, correctTripDates, restartProduction, saveTrip, setTripReason } from '@/lib/chromia/server/services/recalibration-flow-service';
 import { toPlantDateInput } from '@/lib/chromia/plant-time';
 import { ordinal } from '@/lib/chromia/recalibration-flow';
 
@@ -189,8 +189,15 @@ export async function updateRecalibrationSlabAction(
   const sent = get('sentDate');
   const received = get('receivedDate');
   const tripChanged = (sent !== get('initialSentDate') || received !== get('initialReceivedDate')) && (sent !== '' || received !== '');
+  /* Clearing (change 4, 1 Dec 2026): the Sent Date of the trip out, emptied
+     with no Received Date — the send is undone (clearTripDates). */
+  const clearCurrentSend = sent === '' && received === '' && get('initialSentDate') !== '' && now.stage === 'OUT';
+  let clears: { attemptNumber: number; sent: boolean; received: boolean; correctSent?: Date }[] = [];
   let trip: { sentDate: Date; receivedDate?: Date } | null = null;
-  if (tripChanged) {
+  if (clearCurrentSend) {
+    const out = openTrip(now.state.trips);
+    if (out) clears.push({ attemptNumber: out.attemptNumber, sent: true, received: false });
+  } else if (tripChanged) {
     if (now.stage !== 'AWAITING_SEND' && now.stage !== 'OUT') {
       fail('sentDate', 'This slab has no trip waiting or out — its dates are already saved.');
     } else if (!sent) {
@@ -215,8 +222,25 @@ export async function updateRecalibrationSlabAction(
     const tripReceived = get(`trip_${n}_received`);
     if (tripSent === get(`initial_trip_${n}_sent`) && tripReceived === get(`initial_trip_${n}_received`)) continue;
     const field = `trip_${n}_sent`;
-    if (!tripSent || !tripReceived) {
-      fail(field, `${ordinal(n)} attempt: a trip that is back needs both its Sent and Received dates.`);
+    /* Clearing (change 4): the latest trip's Received Date emptied undoes the
+       receipt (the Sent Date may be corrected with it); both emptied undo the
+       send too. clearTripDates refuses it for an earlier trip, or once the
+       slab has moved on (reprinted, SENT TO, written off). */
+    if (!tripReceived) {
+      if (tripSent && tripSent !== get(`initial_trip_${n}_sent`)) {
+        const parsed = recalibrationTripSchema.safeParse({ slabId, sentDate: tripSent });
+        if (!parsed.success || tripSent > today) {
+          fail(field, `${ordinal(n)} attempt: enter a valid Sent Date, not in the future.`);
+          continue;
+        }
+        clears.push({ attemptNumber: n, sent: false, received: true, correctSent: parsed.data.sentDate });
+      } else {
+        clears.push({ attemptNumber: n, sent: !tripSent, received: true });
+      }
+      continue;
+    }
+    if (!tripSent) {
+      fail(field, `${ordinal(n)} attempt: a trip that is back needs its Sent Date — clear its Received Date too to undo the send.`);
       continue;
     }
     const parsed = recalibrationTripSchema.safeParse({ slabId, sentDate: tripSent, receivedDate: tripReceived });
@@ -231,8 +255,13 @@ export async function updateRecalibrationSlabAction(
     }
   }
 
-  /** Back in the plant once A has run: already Received, or received now. */
-  const back = now.stage === 'RETURNED' || trip?.receivedDate !== undefined;
+  /** Back in the plant once A has run: already Received, or received now — unless its receipt is being cleared. */
+  const clearsReceipt = clears.some((c) => c.received || c.sent);
+  const back = !clearsReceipt && (now.stage === 'RETURNED' || trip?.receivedDate !== undefined);
+  if (clears.length > 1) {
+    fail(`trip_${clears[0]!.attemptNumber}_sent`, 'Only the latest trip’s dates can be cleared — an earlier trip’s dates can be corrected, not emptied.');
+    clears = [];
+  }
 
   // ── C: QC Report ───────────────────────────────────────────────────────
   const grade = get('grade');
@@ -317,7 +346,7 @@ export async function updateRecalibrationSlabAction(
   const reasonOnly = !qc && reasonChanged && !back && (now.stage === 'AWAITING_SEND' || now.stage === 'OUT');
 
   if (Object.keys(errors).length) return { fieldErrors: errors };
-  if (!trip && pastTrips.length === 0 && !restartInput && !correction && !qc && !reasonOnly) {
+  if (!trip && pastTrips.length === 0 && clears.length === 0 && !restartInput && !correction && !qc && !reasonOnly) {
     return { error: 'Nothing was changed — enter a date, a slab detail or a QC result, then Update Slab.' };
   }
 
@@ -330,6 +359,14 @@ export async function updateRecalibrationSlabAction(
 
   try {
     const user = await requireActingUser();
+    for (const clear of clears) {
+      const { cleared } = await clearTripDates(slabId, clear.attemptNumber, clear, user.id);
+      saved.push(`${ordinal(clear.attemptNumber)} trip's ${cleared} cleared`);
+      if (clear.correctSent) {
+        await saveTrip(slabId, { sentDate: clear.correctSent }, user.id);
+        saved.push('Sent Date');
+      }
+    }
     for (const past of pastTrips) {
       await correctTripDates(slabId, past.attemptNumber, past, user.id);
       saved.push(`${ordinal(past.attemptNumber)} trip's dates`);

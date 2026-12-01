@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/chromia/db';
+import { STATUS_TRIMMING_FIELDS } from '@/lib/chromia/current-status';
 import { WHOLE_RANGE_ROW_CAP } from '@/lib/chromia/list-limits';
 import { earlierEntries } from '@/lib/chromia/production-overview';
 import { buildSlabWhere, type SlabFilters } from '@/lib/chromia/slab-filters';
@@ -74,6 +75,8 @@ export async function searchSlabs(filters: SlabFilters, options: { wholeRange?: 
           orderBy: { attemptNumber: 'asc' },
           select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
         },
+        // Its trimming record, for a slab in Trimming (change 5: one Current Status everywhere).
+        trimming: { select: STATUS_TRIMMING_FIELDS },
       },
     }),
     prisma.chromiaSlab.count({ where }),

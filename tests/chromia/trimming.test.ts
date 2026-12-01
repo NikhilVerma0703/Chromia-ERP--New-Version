@@ -62,7 +62,7 @@ describe('Trimming — Current Status follows what is saved', () => {
     expect(trimmingStatus({ ...empty, trimFromMm: 30, trimToMm: 20 })).toBe('Ready for Trimming — 3 cm → 2 cm');
     expect(trimmingStatus({ ...empty, sentDate: '2026-11-07' })).toBe('Sent for Trimming');
     expect(trimmingStatus({ ...empty, trimFromMm: 20, trimToMm: 12, sentDate: '2026-11-07' })).toBe('Sent for Trimming (2 cm → 1.2 cm)');
-    expect(trimmingStatus({ ...empty, sentDate: '2026-11-07', receivedDate: '2026-11-08' })).toBe('Received from Trimming — Awaiting QC');
+    expect(trimmingStatus({ ...empty, sentDate: '2026-11-07', receivedDate: '2026-11-08' })).toBe('Received from Trimming — QC Awaiting');
     expect(trimmingStatus({ ...empty, sentDate: 'x', receivedDate: 'y', qcGrade: 'A', qcDisposition: 'STOCK' })).toBe('Trimmed — Grade A: Stock');
     expect(trimmingStatus({ ...empty, qcGrade: 'C', qcDisposition: 'RECALIBRATION' })).toBe('Trimmed — Grade C: Recalibration');
     expect(trimmingStage({ ...empty, receivedDate: 'y' })).toBe('RECEIVED');

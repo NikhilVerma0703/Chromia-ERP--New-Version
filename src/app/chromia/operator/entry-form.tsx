@@ -244,7 +244,7 @@ export function EntryForm({
         <div className="flex flex-col gap-6">
 
           <FieldGrid columns={3}>
-            <Field label="Production Date *" htmlFor={dateFieldName} error={dateError}>
+            <Field clearable label="Production Date *" htmlFor={dateFieldName} error={dateError}>
               <input
                 id={dateFieldName}
                 name={dateFieldName}
@@ -256,7 +256,7 @@ export function EntryForm({
               />
             </Field>
 
-            <Field label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
+            <Field clearable label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
               <input
                 id="batchNo"
                 name="batchNo"
@@ -274,7 +274,7 @@ export function EntryForm({
               </datalist>
             </Field>
 
-            <Field label="Slab No. *" htmlFor="slabNo" error={slabNoError}>
+            <Field clearable label="Slab No. *" htmlFor="slabNo" error={slabNoError}>
               <input
                 id="slabNo"
                 name="slabNo"
@@ -304,7 +304,7 @@ export function EntryForm({
              * records — ignoring case and stray spaces — and creates one only
              * when the name is genuinely new.
              */}
-            <Field
+            <Field clearable
               label="Base Material / Slab Name *"
               htmlFor="baseMaterial"
               error={errors?.baseMaterial?.[0]}
@@ -321,7 +321,7 @@ export function EntryForm({
               />
             </Field>
 
-            <Field
+            <Field clearable
               label="File Name / Planned Design *"
               htmlFor="fileName"
               error={errors?.fileName?.[0]}
@@ -338,7 +338,7 @@ export function EntryForm({
               />
             </Field>
 
-            <Field
+            <Field clearable
               label="Thickness of Slab (cm)"
               htmlFor="thicknessCm"
               error={errors?.thicknessCm?.[0]}
@@ -357,7 +357,7 @@ export function EntryForm({
             {/* No asterisk: the in-time is genuinely sometimes not known when
                 the row is written, and refusing the entry over it only bought a
                 guessed time that nothing downstream can tell from a real one. */}
-            <Field label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
+            <Field clearable label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
               <TimeInput
                 id="inTime"
                 name="inTime"
@@ -404,7 +404,7 @@ export function EntryForm({
               </FieldGrid>
             ) : null}
             <FieldGrid>
-              <Field label="Slab Remarks" htmlFor="slabRemarks" error={qcErrors?.slabRemarks?.[0]}>
+              <Field clearable label="Slab Remarks" htmlFor="slabRemarks" error={qcErrors?.slabRemarks?.[0]}>
                 <input
                   id="slabRemarks"
                   name="slabRemarks"
@@ -419,7 +419,8 @@ export function EntryForm({
         ) : (
           <QcSection
             key={qcKey}
-            optional={qc.mode === 'grade'}
+            // The Edit path may clear a grade entered by mistake (change 4): "Not graded yet" is offered there too.
+            optional={qc.mode === 'grade' || qc.mode === 'correct'}
             remarksField
             allowTrimming={qc.allowTrimming ?? true}
             recalibrationReasons={qc.recalibrationReasons}

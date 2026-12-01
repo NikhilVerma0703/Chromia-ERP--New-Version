@@ -13,6 +13,7 @@ import { intakeQcSchema } from '@/lib/chromia/validation/slab';
 import { recordOperatorEntry } from '@/lib/chromia/server/services/operator-service';
 import { completeSlabAction, editSlabQcAction } from '@/lib/chromia/server/actions/slab';
 import { updateSlabRecordAction } from '@/lib/chromia/server/actions/slab-record';
+import { clearSlabQc, qcClearRefusal } from '@/lib/chromia/server/services/intake-outcome-service';
 
 export interface OperatorFormState {
   error?: string;
@@ -123,6 +124,15 @@ export async function saveSlabEntryAction(
   const remarks = text(formData, 'slabRemarks');
 
   // ── 1. The QC Report, judged first ──────────────────────────────────────
+  /* Cleared on the Edit path (change 4, 1 Dec 2026): Grade set back to "Not
+     graded yet" on a slab that had one undoes its QC — In-Processing, QC
+     awaiting (clearSlabQc). Refused before anything is written where the
+     grade shown is not this pass's own to undo (qcClearRefusal). */
+  const clearQc = qcMode === 'correct' && slabId !== '' && grade === '' && text(formData, 'initialGrade') !== '';
+  if (clearQc) {
+    const refusal = await qcClearRefusal(slabId);
+    if (refusal) return { fieldErrors: { grade: [refusal] } };
+  }
   let qc: FormData | null = null;
   if (qcMode !== 'none' && grade !== '') {
     const allowed = GRADE_ALLOWED_DISPOSITIONS[grade as keyof typeof GRADE_ALLOWED_DISPOSITIONS] ?? [];
@@ -182,6 +192,19 @@ export async function saveSlabEntryAction(
 
   const savedSlabId = slabId || (saved as OperatorFormState).savedSlabId;
   const savedSlabNo = saved.savedSlabNo ?? text(formData, 'slabNo');
+  if (clearQc) {
+    try {
+      const user = await requireActingUser();
+      await clearSlabQc(slabId, user.id);
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      return { error: `Slab ${savedSlabNo} was saved, but its QC Report was not cleared: ${error.message}`, savedSlabNo, savedSlabId };
+    }
+    for (const route of [APP_ROUTES.slabs, APP_ROUTES.dashboard, APP_ROUTES.trimming, APP_ROUTES.recalibrations, APP_ROUTES.stockyard, APP_ROUTES.dispatch, APP_ROUTES.approved, APP_ROUTES.operator]) {
+      revalidatePath(route);
+    }
+    return { savedSlabNo, savedSlabId, savedAt: Date.now() };
+  }
   if (!qc || !savedSlabId) {
     return { savedSlabNo, savedSlabId, savedAt: Date.now() };
   }

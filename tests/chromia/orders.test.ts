@@ -181,7 +181,7 @@ describe('Orders — the page', () => {
   });
 
   it('the form: nine Order Details, the DELIVERY STATUS heading, then its fields — Printing Completed? first (30 Nov 2026)', () => {
-    const labels = [...form.matchAll(/<Field\s+label=(?:"([^"]+)"|\{([A-Z_]+)\})/g)].map((m) => m[1] ?? m[2]);
+    const labels = [...form.matchAll(/<Field\s+(?:clearable\s+)?label=(?:"([^"]+)"|\{([A-Z_]+)\})/g)].map((m) => m[1] ?? m[2]);
     expect(labels).toEqual([
       'Customer Name *',
       'ORDER_INITIATED_BY_LABEL',
@@ -263,7 +263,7 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     // Only the Delivery Status is read from the operator's request, and only it is written.
     expect(actions).toMatch(/const readable = full \? ORDER_FORM_FIELDS : ORDER_DELIVERY_FIELDS;/);
     expect(actions).toMatch(/const written = full \? values : deliveryStatusOf\(values\);/);
-    expect(actions).toMatch(/tx\.chromiaOrder\.update\(\{ where: \{ id: orderId \}, data: \{ \.\.\.written, \.\.\.photoIds, updatedById: user\.id \} \}\)/);
+    expect(actions).toMatch(/tx\.chromiaOrder\.update\(\{ where: \{ id: orderId \}, data: \{ \.\.\.written, \.\.\.photoIds, \.\.\.photoRemoved, updatedById: user\.id \} \}\)/);
   });
 
   it('Delete is refused to the operator on the server; the operator\'s Excel has no customer columns (30 Nov 2026)', () => {
@@ -295,7 +295,7 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
       expect(table).toMatch(/operator=\{!full\}/);
       expect(table).toMatch(/canDelete=\{full\}/);
     }
-    expect(form).toMatch(/\{limited \? null : \(\n\s+<div className="grid[^"]*">\n\s+<Field label="Customer Name \*"/);
+    expect(form).toMatch(/\{limited \? null : \(\n\s+<div className="grid[^"]*">\n\s+<Field clearable label="Customer Name \*"/);
     expect(one).toMatch(/full \? loadCustomerNames\(\) : Promise\.resolve\(\[\]\)/);
     expect(one).toMatch(/limited=\{!full\}/);
   });

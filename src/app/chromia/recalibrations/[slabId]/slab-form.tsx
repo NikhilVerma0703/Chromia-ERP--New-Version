@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Field, FormError } from '@/components/chromia/ui';
 import { ComboInput } from '@/components/chromia/ui/combo';
 import { field, FieldGrid, SectionCard, selectField } from '@/components/chromia/ui/form';
+import { ClearButton } from '@/components/chromia/ui/clear-button';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { TimeInput } from '@/components/chromia/ui/time-input';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
@@ -137,14 +138,18 @@ export function RecalibrationSlabForm(props: Props) {
                           {closed ? (
                             <>
                               <input type="hidden" name={`initial_trip_${trip.attemptNumber}_sent`} value={trip.sentDate} />
-                              <input
-                                name={`trip_${trip.attemptNumber}_sent`}
-                                type="date"
-                                max={props.today}
-                                defaultValue={trip.sentDate}
-                                aria-label={`Sent Date — ${ord(trip.attemptNumber)} attempt`}
-                                className={`${field} h-9 w-40`}
-                              />
+                              <span className="flex items-center gap-1.5">
+                                <input
+                                  id={`trip_${trip.attemptNumber}_sent`}
+                                  name={`trip_${trip.attemptNumber}_sent`}
+                                  type="date"
+                                  max={props.today}
+                                  defaultValue={trip.sentDate}
+                                  aria-label={`Sent Date — ${ord(trip.attemptNumber)} attempt`}
+                                  className={`${field} h-9 w-40`}
+                                />
+                                <ClearButton compact target={`trip_${trip.attemptNumber}_sent`} label={`Sent Date — ${ord(trip.attemptNumber)} attempt`} />
+                              </span>
                             </>
                           ) : (
                             trip.sentDate || '—'
@@ -154,14 +159,18 @@ export function RecalibrationSlabForm(props: Props) {
                           {closed ? (
                             <>
                               <input type="hidden" name={`initial_trip_${trip.attemptNumber}_received`} value={trip.receivedDate} />
-                              <input
-                                name={`trip_${trip.attemptNumber}_received`}
-                                type="date"
-                                max={props.today}
-                                defaultValue={trip.receivedDate}
-                                aria-label={`Received Date — ${ord(trip.attemptNumber)} attempt`}
-                                className={`${field} h-9 w-40`}
-                              />
+                              <span className="flex items-center gap-1.5">
+                                <input
+                                  id={`trip_${trip.attemptNumber}_received`}
+                                  name={`trip_${trip.attemptNumber}_received`}
+                                  type="date"
+                                  max={props.today}
+                                  defaultValue={trip.receivedDate}
+                                  aria-label={`Received Date — ${ord(trip.attemptNumber)} attempt`}
+                                  className={`${field} h-9 w-40`}
+                                />
+                                <ClearButton compact target={`trip_${trip.attemptNumber}_received`} label={`Received Date — ${ord(trip.attemptNumber)} attempt`} />
+                              </span>
                             </>
                           ) : (
                             trip.receivedDate || '—'
@@ -179,17 +188,24 @@ export function RecalibrationSlabForm(props: Props) {
               </table>
             </div>
           ) : null}
+          {props.trips.some((trip) => trip.sentDate !== '' && trip.receivedDate !== '') ? (
+            <p className="text-muted text-xs">
+              A date saved by mistake: Clear it and Update Slab. Clearing the latest trip’s Received Date puts the slab back out at recalibration;
+              clearing both of its dates puts it back in Ready for Recalibration. An earlier trip’s dates, or a trip the slab has moved on from, can be corrected but not emptied.
+            </p>
+          ) : null}
 
           {canTrip ? (
             <FieldGrid>
-              <Field
+              <Field clearable
                 label={`Sent Date — ${ord(props.currentTrip!.attemptNumber)} attempt`}
                 htmlFor="sentDate"
                 error={errors?.sentDate?.[0]}
+                hint={props.currentTrip!.sentDate ? 'Saved by mistake? Clear it and Update Slab — the slab goes back to Ready for Recalibration' : undefined}
               >
                 <input id="sentDate" name="sentDate" type="date" max={props.today} defaultValue={props.currentTrip!.sentDate} className={field} />
               </Field>
-              <Field
+              <Field clearable
                 label="Received Date"
                 htmlFor="receivedDate"
                 error={errors?.receivedDate?.[0]}
@@ -221,10 +237,10 @@ export function RecalibrationSlabForm(props: Props) {
             </p>
           ) : null}
           <FieldGrid columns={3}>
-            <Field label="Production Date *" htmlFor="productionDate" error={errors?.productionDate?.[0]}>
+            <Field clearable label="Production Date *" htmlFor="productionDate" error={errors?.productionDate?.[0]}>
               <input id="productionDate" name="productionDate" type="date" required defaultValue={d.productionDate} className={field} />
             </Field>
-            <Field label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
+            <Field clearable label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
               <input id="batchNo" name="batchNo" required list="recal-batches" defaultValue={d.batchNo} className={`${field} font-mono`} />
               <datalist id="recal-batches">
                 {props.batchNos.map((value) => (
@@ -232,19 +248,19 @@ export function RecalibrationSlabForm(props: Props) {
                 ))}
               </datalist>
             </Field>
-            <Field label="Slab No. *" htmlFor="slabNo" error={errors?.slabNo?.[0]}>
+            <Field clearable label="Slab No. *" htmlFor="slabNo" error={errors?.slabNo?.[0]}>
               <input id="slabNo" name="slabNo" required defaultValue={d.slabNo} className={`${field} font-mono`} />
             </Field>
-            <Field label="Base Material / Slab Name *" htmlFor="baseMaterial" error={errors?.baseMaterial?.[0]}>
+            <Field clearable label="Base Material / Slab Name *" htmlFor="baseMaterial" error={errors?.baseMaterial?.[0]}>
               <ComboInput id="baseMaterial" name="baseMaterial" options={props.baseMaterials} value={baseMaterial} onChange={setBaseMaterial} required className={selectField} />
             </Field>
-            <Field label="File Name / Planned Design *" htmlFor="fileName" error={errors?.fileName?.[0]}>
+            <Field clearable label="File Name / Planned Design *" htmlFor="fileName" error={errors?.fileName?.[0]}>
               <ComboInput id="fileName" name="fileName" options={props.fileNames} value={fileName} onChange={setFileName} required className={selectField} />
             </Field>
-            <Field label="Thickness of Slab (cm)" htmlFor="thicknessCm" error={errors?.thicknessCm?.[0]}>
+            <Field clearable label="Thickness of Slab (cm)" htmlFor="thicknessCm" error={errors?.thicknessCm?.[0]}>
               <input id="thicknessCm" name="thicknessCm" inputMode="decimal" defaultValue={d.thicknessCm} className={field} />
             </Field>
-            <Field label={props.stage === 'RETURNED' ? 'In-time *' : 'In-time'} htmlFor="inTime" error={errors?.inTime?.[0]}>
+            <Field clearable label={props.stage === 'RETURNED' ? 'In-time *' : 'In-time'} htmlFor="inTime" error={errors?.inTime?.[0]}>
               <TimeInput id="inTime" name="inTime" value={inTime} onChange={setInTime} placeholder="10:30" className={field} />
             </Field>
           </FieldGrid>
@@ -277,7 +293,7 @@ export function RecalibrationSlabForm(props: Props) {
             </FieldGrid>
             {canReason ? (
               <FieldGrid>
-                <Field label="Reason for Recalibration" htmlFor="recalibrationReason" error={errors?.recalibrationReason?.[0]}>
+                <Field clearable label="Reason for Recalibration" htmlFor="recalibrationReason" error={errors?.recalibrationReason?.[0]}>
                   <ComboInput
                     id="recalibrationReason"
                     name="recalibrationReason"
@@ -293,7 +309,7 @@ export function RecalibrationSlabForm(props: Props) {
               <input type="hidden" name="recalibrationReason" value={props.qc.reason} />
             )}
             <FieldGrid>
-              <Field label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
+              <Field clearable label="Slab Remarks" htmlFor="slabRemarks" error={errors?.slabRemarks?.[0]}>
                 <input id="slabRemarks" name="slabRemarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Optional" maxLength={500} className={field} />
               </Field>
             </FieldGrid>

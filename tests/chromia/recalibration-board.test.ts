@@ -74,15 +74,16 @@ describe('Recalibration Dashboard — the eight KPIs (19 Nov 2026)', () => {
     expect(kpis.ready).toBe(1);
     // Sent now: out1 (1st attempt) and out2 (2nd attempt).
     expect(kpis.out).toBe(2);
-    // Received, not yet reprinted: back1.
-    expect(kpis.returned).toBe(1);
+    // Received (change 7, 1 Dec 2026): every slab ever back, reprinted or not, each once —
+    // back1, inprod, need2, out2 and clearedA.
+    expect(kpis.returned).toBe(5);
     // Received and not yet reprinted, any attempt (21 Nov 2026): back1 — every other receipt was reprinted.
     expect(kpis.available).toBe(1);
     expect(Object.fromEntries(board.map((s) => [s.id, currentPositionOf(s)]))).toEqual({
       ready: 'ready', out1: 'out', back1: 'returned', inprod: null, need2: null, out2: 'out', clearedA: null,
     });
-    // No slab in two of Ready, Sent and Received (Available counts receipts).
-    const ids = CURRENT_VIEWS.filter((v) => v !== 'available').flatMap((v) => boardRows(board, v).map((r) => r.slabId));
+    // No slab in two of Ready, Sent and Rejected (Received is cumulative and Available a part of it).
+    const ids = CURRENT_VIEWS.filter((v) => v !== 'available' && v !== 'returned').flatMap((v) => boardRows(board, v).map((r) => r.slabId));
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -103,9 +104,30 @@ describe('Recalibration Dashboard — the eight KPIs (19 Nov 2026)', () => {
       { id: 'reprinted', disposition: null, writtenOff: false, trips: [trip(1, '2026-11-01', '2026-11-05', '2026-11-06')] },
     ];
     const k = boardKpis(three);
-    expect([k.sent, k.received, k.out, k.returned, k.available]).toEqual([3, 2, 1, 1, 1]);
+    // Received (change 7) keeps the reprinted slab: 2; Available = 2 − 1 reprinted = 1.
+    expect([k.sent, k.received, k.out, k.returned, k.available]).toEqual([3, 2, 1, 2, 1]);
     // Available (21 Nov 2026) = Total Received (2) − already reprinted (1): 'back'.
     expect(boardRows(three, 'available')).toEqual([{ slabId: 'back', attemptNumber: 1 }]);
+  });
+
+  it('the owner’s example of 1 Dec 2026 (change 7): 5 received (2 after their 2nd attempt, 3 after their 1st) → Received 5, Available 5; one reprinted → 5 and 4', () => {
+    const second = (id: string): BoardSlab => ({
+      id, disposition: 'RECALIBRATION', writtenOff: false,
+      trips: [trip(1, '2026-11-01', '2026-11-05', '2026-11-06'), trip(2, '2026-11-10', '2026-11-15')],
+    });
+    const first = (id: string): BoardSlab => ({ id, disposition: 'RECALIBRATION', writtenOff: false, trips: [trip(1, '2026-11-10', '2026-11-15')] });
+    const five = [second('s1'), second('s2'), first('f1'), first('f2'), first('f3')];
+    expect([boardKpis(five).returned, boardKpis(five).available]).toEqual([5, 5]);
+    // Not double-counted across attempts: the two back from their 2nd attempt are one slab each.
+    expect(boardRows(five, 'returned').map((r) => [r.slabId, r.attemptNumber])).toEqual([['s1', 2], ['s2', 2], ['f1', 1], ['f2', 1], ['f3', 1]]);
+    // f1 reprinted: still in Received (its QC is reached from there), out of Available.
+    const after = five.map((s) => (s.id === 'f1' ? { ...s, disposition: null, trips: [trip(1, '2026-11-10', '2026-11-15', '2026-11-16')] } : s));
+    expect([boardKpis(after).returned, boardKpis(after).available]).toEqual([5, 4]);
+    expect(boardRows(after, 'returned').some((r) => r.slabId === 'f1')).toBe(true);
+    expect(boardRows(after, 'available').some((r) => r.slabId === 'f1')).toBe(false);
+    // Graded, sent again, back again: still one slab in Received, on its latest receipt.
+    const again = after.map((s) => (s.id === 'f1' ? { ...s, disposition: 'RECALIBRATION', trips: [trip(1, '2026-11-10', '2026-11-15', '2026-11-16'), trip(2, '2026-11-20', '2026-11-25')] } : s));
+    expect([boardKpis(again).returned, boardKpis(again).available, boardKpis(again).received]).toEqual([5, 5, 8]);
   });
 
   it('Available counts receipts of EVERY attempt not yet reprinted, and leaves out written-off slabs (21 Nov 2026)', () => {
@@ -164,8 +186,8 @@ describe('Recalibration board — the statuses, derived from the saved dates and
   it('walks the journey in the words asked for', () => {
     expect(label('ready')).toBe('Ready for Recalibration');
     expect(label('out1')).toBe('Sent for 1st Time Recalibration');
-    expect(label('back1')).toBe('Received from the 1st Time Recalibration');
-    expect(label('inprod')).toBe('In Processing — After Attempt 1');
+    expect(label('back1')).toBe('Received from the 1st Time Recalibration — Reprinting Awaiting');
+    expect(label('inprod')).toBe('1st Recalibration Completed — QC Awaiting');
     expect(label('need2')).toBe('Need 2nd Time Recalibration');
     expect(label('out2')).toBe('Sent for 2nd Time Recalibration');
     expect(label('clearedA', 'A')).toBe('Cleared — Grade A: Stock');
@@ -250,6 +272,6 @@ describe('Slab Entry QC Report — Reason for Recalibration', () => {
     const remarks = qc.indexOf('label="Slab Remarks"');
     expect(reason).toBeGreaterThan(0);
     expect(remarks).toBeGreaterThan(reason);
-    expect(qc).toMatch(/\{disposition === Disposition\.RECALIBRATION \? \(\n\s+<FieldGrid>\n\s+<Field\n\s+label="Reason for Recalibration"/);
+    expect(qc).toMatch(/\{disposition === Disposition\.RECALIBRATION \? \(\n\s+<FieldGrid>\n\s+<Field clearable\n\s+label="Reason for Recalibration"/);
   });
 });

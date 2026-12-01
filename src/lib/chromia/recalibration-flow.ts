@@ -117,8 +117,9 @@ const CLEARED_OUTCOME: Record<string, string> = {
  *   Ready for Recalibration                     graded C → Recalibration, never sent
  *   Need 2nd Time Recalibration                 condemned again after attempt 1, not yet sent
  *   Sent for 1st Time Recalibration             attempt 1 sent, not received
- *   Received from the 1st Time Recalibration    attempt 1 received, details not yet updated
- *   In Processing — After Attempt 1             details updated, waiting for QC
+ *   Received from the 1st Time Recalibration — Reprinting Awaiting
+ *                                               attempt 1 received, not yet reprinted
+ *   1st Recalibration Completed — QC Awaiting   reprinted (details updated), waiting for QC
  *   Cleared — Grade A: Stock                    QC passed it (B: Stock / B: Sample Cutting …)
  *   Written Off / Waste                         every attempt used and condemned again
  *
@@ -138,9 +139,12 @@ export function statusLabel(state: SlabRecalState, grade?: string | null): strin
     case 'OUT':
       return `Sent for ${ordinal(openTrip(state.trips)?.attemptNumber ?? used)} Time Recalibration`;
     case 'RETURNED':
-      return `Received from the ${ordinal(latestTrip(state.trips)?.attemptNumber ?? used)} Time Recalibration`;
+      return `Received from the ${ordinal(latestTrip(state.trips)?.attemptNumber ?? used)} Time Recalibration — Reprinting Awaiting`;
     case 'IN_PRODUCTION':
-      return `In Processing — After Attempt ${used}`;
+      // Reprinted after its latest trip, the new pass not yet graded (change 5, 1 Dec 2026).
+      return used > 0
+        ? `${ordinal(latestTrip(state.trips.filter((t) => t.sentDate !== null))?.attemptNumber ?? used)} Recalibration Completed — QC Awaiting`
+        : 'In-Processing — QC Awaiting';
     case 'CLEARED': {
       if (state.disposition === 'TRIMMING') return `Moved to Trimming${grade ? ` — Grade ${grade}` : ''}`;
       const outcome = state.disposition ? CLEARED_OUTCOME[state.disposition] : undefined;

@@ -1,5 +1,6 @@
 import { ChromiaDisposition as Disposition, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/chromia/db';
+import { currentStatusOf, STATUS_TRIMMING_FIELDS, trimmingStateOf, type CurrentStatus } from '@/lib/chromia/current-status';
 import { searchBySlabNo } from '@/lib/chromia/kpi-slab-search';
 import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-slabs';
 import { pageWindow } from '@/lib/chromia/list-limits';
@@ -58,10 +59,16 @@ const SLAB_FIELDS = {
       reason: { select: { name: true } },
     },
   },
+  // Current Status for a slab that has gone on to Trimming (change 5).
+  trimming: { select: STATUS_TRIMMING_FIELDS },
 } as const;
 
 function shape<
   T extends {
+    status: string;
+    currentDisposition: string | null;
+    currentGrade: string | null;
+    trimming: Parameters<typeof trimmingStateOf>[0];
     currentThicknessMm: unknown;
     cycles: { inTime: Date | null; outTime: Date | null; fullyPrintedDate: Date | null }[];
     recalibrations: {
@@ -69,6 +76,7 @@ function shape<
       sentDate: Date | null;
       receivedDate: Date | null;
       restartedAt: Date | null;
+      sentTo?: string | null;
       createdAt: Date;
       reason: { name: string } | null;
     }[];
@@ -92,6 +100,8 @@ function shape<
     condemnedAt: latest?.createdAt ?? null,
     sentDate: latest?.sentDate ?? null,
     returnedDate: latest?.receivedDate ?? null,
+    /** The slab's one Current Status (change 5). */
+    current: currentStatusOf(slab, trips, trimmingStateOf(slab.trimming)),
   };
 }
 
@@ -319,6 +329,8 @@ export async function loadRecalibrationBoard(
         // The trip's own reason, else the newest one QC gave this slab.
         reason: trip?.reason?.name ?? [...slab.recalibrations].reverse().find((t) => t.reason)?.reason?.name ?? null,
         state,
+        // The slab's one Current Status (change 5) — where it is now, whichever card's row this is.
+        current: currentStatusOf(slab, slab.recalibrations, trimmingStateOf(slab.trimming)),
       },
     ];
   });
@@ -347,6 +359,7 @@ export interface BoardRecord {
   sentToDate: Date | null;
   reason: string | null;
   state: BoardSlab;
+  current: CurrentStatus;
 }
 
 /** Find a Slab's dropdowns: the values of slabs on the board. */

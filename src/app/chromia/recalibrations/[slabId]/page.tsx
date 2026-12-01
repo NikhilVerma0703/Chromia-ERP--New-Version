@@ -6,7 +6,8 @@ import { PageHeader } from '@/components/chromia/ui';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { toDateInput, toTimeInput } from '@/lib/chromia/operator-register';
 import { toPlantDateInput } from '@/lib/chromia/plant-time';
-import { openTrip, ordinal, stageOf, statusLabel } from '@/lib/chromia/recalibration-flow';
+import { openTrip, ordinal, stageOf } from '@/lib/chromia/recalibration-flow';
+import { currentStatusOf } from '@/lib/chromia/current-status';
 import { manualRemark } from '@/lib/chromia/slab-remarks';
 import { listRecalibrationReasons } from '@/lib/chromia/server/repositories/recalibration-repository';
 import { loadSlabTrips } from '@/lib/chromia/server/repositories/recalibration-flow-repository';
@@ -32,10 +33,11 @@ function tripStatus(trip: { attemptNumber: number; sentDate: Date | null; receiv
   // SENT TO (1 Dec 2026): the slab left Recalibration on this trip.
   if (trip.sentTo === 'TRIMMING') return trip.receivedDate ? `Sent to Trimming (Without Printing) after the ${n} attempt` : 'Sent to Trimming (Without Printing)';
   if (trip.sentTo === 'REJECTED') return trip.restartedAt ? `Rejected after the ${n} attempt, then reprinted` : `Rejected after the ${n} attempt`;
-  if (!trip.sentDate) return `Need ${n} Time Recalibration`;
+  // The same words as Current Status (change 5), for this attempt alone.
+  if (!trip.sentDate) return trip.attemptNumber === 1 ? 'Ready for Recalibration' : `Need ${n} Time Recalibration`;
   if (!trip.receivedDate) return `Sent for ${n} Time Recalibration`;
-  if (!trip.restartedAt) return `Received from the ${n} Time Recalibration`;
-  return `Back in processing after the ${n} attempt`;
+  if (!trip.restartedAt) return `Received from the ${n} Time Recalibration — Reprinting Awaiting`;
+  return `${n} Recalibration Completed — reprinted`;
 }
 
 /**
@@ -83,7 +85,7 @@ export default async function RecalibrationSlabPage({ params }: { params: Promis
       <PageHeader
         eyebrow="Recalibration"
         title={`Slab ${record.slabNo}`}
-        description={statusLabel(state, record.currentGrade)}
+        description={currentStatusOf(record, state.trips, record.trimming).label}
         actions={
           <Link
             href={APP_ROUTES.recalibrations}

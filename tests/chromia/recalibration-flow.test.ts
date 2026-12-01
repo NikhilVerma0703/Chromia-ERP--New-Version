@@ -87,13 +87,13 @@ describe('the status wording the in-charge reads', () => {
       trips: [{ attemptNumber: 1, sentDate: day(1), receivedDate: day(4), restartedAt: null }],
     };
     expect(stageOf(state)).toBe('RETURNED');
-    expect(statusLabel(state)).toBe('Received from the 1st Time Recalibration');
+    expect(statusLabel(state)).toBe('Received from the 1st Time Recalibration — Reprinting Awaiting');
   });
 
   it('shows the slab back on the line, waiting for QC', () => {
     const state: SlabRecalState = { disposition: null, writtenOff: false, trips: [completed(1)] };
     expect(stageOf(state)).toBe('IN_PRODUCTION');
-    expect(statusLabel(state)).toBe('In Processing — After Attempt 1');
+    expect(statusLabel(state)).toBe('1st Recalibration Completed — QC Awaiting');
   });
 
   it('ends the journey when QC finally passes the slab', () => {

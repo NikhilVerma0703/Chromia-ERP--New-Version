@@ -6,7 +6,7 @@ import { dataTable, SectionCard } from '@/components/chromia/ui/form';
 import { GradeBadge } from '@/components/chromia/ui/status';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { attemptOf, buildTrackingKpis } from '@/lib/chromia/recalibration-kpis';
-import { daysOut, formatDaysOut, stageOf, statusLabel } from '@/lib/chromia/recalibration-flow';
+import { daysOut, formatDaysOut, stageOf } from '@/lib/chromia/recalibration-flow';
 import {
   buildQuery,
   hasActiveFilters,
@@ -246,7 +246,7 @@ export default async function RecalibrationTrackingPage({
                         </td>
                         <td className={`${td} whitespace-nowrap`}>
                           <span className={STAGE_CLASS[stageOf(state)] ?? ''}>
-                            {statusLabel(state, record.currentGrade)}
+                            {record.current.label}
                           </span>
                         </td>
                         <td

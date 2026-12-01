@@ -67,7 +67,7 @@ describe('Trimming Dashboard — eight KPIs (21 Nov 2026)', () => {
     const k = trimBoardKpis(board);
     expect(k.ready).toBe(1);
     expect(k.out).toBe(2); // "out" and "twice" (its 2nd trimming)
-    expect(k.returned).toBe(2); // "back" and "clearedA"
+    expect(k.returned).toBe(3); // "back", "clearedA" and "twice" (received on its 1st trimming — change 7, cumulative)
     expect(k.available).toBe(1); // "back" — received, no QC Report after trimming yet
     expect(inCurrentView(board[3], 'available')).toBe(false);
   });

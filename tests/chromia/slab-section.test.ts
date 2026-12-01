@@ -62,6 +62,6 @@ describe('Duplicate Slab Detection — the section a slab is in (21 Nov 2026)', 
     const form = read('src/app/chromia/operator/entry-form.tsx');
     expect(form).toContain('setTimeout(() => checkSlabNo(slabNo), 400)');
     expect(form).toContain('section ? SLAB_SECTION_MESSAGES[section]');
-    expect(form).toMatch(/<Field label="Slab No\. \*" htmlFor="slabNo" error=\{slabNoError\}>/);
+    expect(form).toMatch(/<Field clearable label="Slab No\. \*" htmlFor="slabNo" error=\{slabNoError\}>/);
   });
 });

@@ -1,5 +1,6 @@
 import { cn } from '@/lib/chromia/utils/cn';
 import { label as labelClass } from '@/lib/chromia/ui';
+import { ClearButton } from './clear-button';
 
 /**
  * Small presentational primitives shared by every screen.
@@ -244,6 +245,7 @@ export function Field({
   error,
   hint,
   badge,
+  clearable = false,
   children,
   className,
 }: {
@@ -253,6 +255,12 @@ export function Field({
   hint?: string;
   /** Optional pill shown beside the label — e.g. the chosen grade or outcome. */
   badge?: React.ReactNode;
+  /**
+   * A Clear button beside the control (`htmlFor`), on the Edit forms
+   * (change 4, 1 Dec 2026): one tap empties it, and the save stores it empty —
+   * or, for a required field, says so.
+   */
+  clearable?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -263,6 +271,9 @@ export function Field({
           <RequiredLabel label={label} />
         </label>
         {badge}
+        {/* In the label row, so the control keeps its full width on a tablet's
+            three-column grid; a 44 px tall target that does not grow the row. */}
+        {clearable && htmlFor ? <ClearButton target={htmlFor} label={label.replace(/\s*\*$/, '')} className="-my-3 ml-auto" /> : null}
       </div>
       {children}
       {hint && !error ? <p className="text-muted text-xs">{hint}</p> : null}

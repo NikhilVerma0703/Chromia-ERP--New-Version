@@ -3,6 +3,7 @@ import { ChromiaDisposition as Disposition, ChromiaSlabStatus as SlabStatus, Chr
 import { prisma } from '@/lib/chromia/db';
 import { searchBySlabNo } from '@/lib/chromia/kpi-slab-search';
 import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-slabs';
+import { currentStatusOf } from '@/lib/chromia/current-status';
 import { trimmingStage, trimmingStatus, type TrimmingStage } from '@/lib/chromia/trimming';
 import {
   matchesTrimFilters,
@@ -25,8 +26,8 @@ import {
  *                     went on the line.
  *
  * A PRODUCTION row is shown while its slab is graded C → Trimming, and for
- * good once its QC Report after trimming is saved (it then reads Trimmed —
- * Grade A: Stock …, wherever the slab went). A slab whose QC was corrected
+ * good once its QC Report after trimming is saved (its Current Status then
+ * says where the slab is now — In Stock, Dispatched … — change 5). A slab whose QC was corrected
  * away from Trimming before anything was trimmed leaves the table.
  */
 
@@ -48,6 +49,8 @@ const SLAB_FIELDS = {
     take: 1,
     select: { inTime: true, design: { select: { fileName: true } } },
   },
+  // Its trips, for its one Current Status (change 5).
+  recalibrations: { orderBy: { attemptNumber: 'asc' }, select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true } },
 } as const;
 
 const RECORD_FIELDS = {
@@ -182,7 +185,10 @@ function shape(record: StoredRecord): TrimmingRow {
     slabStatus: slab?.status ?? null,
     slabDisposition: slab?.currentDisposition ?? null,
     stage: trimmingStage(state),
-    status: trimmingStatus(state),
+    // One Current Status everywhere (change 5): a row with a slab says where the
+    // slab is now (Ready for Trimming … or, once graded after trimming, In Stock,
+    // Dispatched, Ready for Recalibration …); one without a slab yet, its trimming.
+    status: slab ? currentStatusOf(slab, slab.recalibrations, state).label : trimmingStatus(state),
     createdAt: record.createdAt,
     attemptNumber,
     attempts: [...earlier, { attemptNumber, ...state, qcAt: record.qcAt }],
@@ -234,7 +240,8 @@ export function rowForAttempt(row: TrimmingRow, attemptNumber: number): Trimming
     qcGrade: attempt.qcGrade,
     qcDisposition: attempt.qcDisposition,
   };
-  return { ...row, ...state, attemptNumber, stage: trimmingStage(state), status: trimmingStatus(state) };
+  // An earlier attempt's row keeps the slab's Current Status — one slab, one status (change 5).
+  return { ...row, ...state, attemptNumber, stage: trimmingStage(state), status: row.slabId ? row.status : trimmingStatus(state) };
 }
 
 /**

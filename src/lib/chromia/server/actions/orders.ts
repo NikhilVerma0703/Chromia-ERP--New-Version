@@ -6,6 +6,7 @@ import { ChromiaAuditAction as AuditAction } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { returnAfterSave } from '@/lib/chromia/return-to';
 import { requireActingUser } from '@/lib/chromia/current-user';
 import { prisma } from '@/lib/chromia/db';
 import { AppError, ErrorCode, isAppError } from '@/lib/chromia/errors';
@@ -159,6 +160,8 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
 
   revalidatePath(APP_ROUTES.orders);
   if (id) revalidatePath(`${APP_ROUTES.orders}/${id}`);
+  // An order opened to change goes back to Orders in this same round trip (change 6).
+  returnAfterSave(formData);
   return { savedAt: Date.now(), savedCustomer: full ? values.customerName : undefined };
 }
 

@@ -287,7 +287,15 @@ export async function loadRecalibrationBoard(
   page: number;
   pages: number;
 }> {
-  const [everything, matching] = await Promise.all([boardStates({}), boardStates(boardSlabWhere(filters))]);
+  /* Without Find a Slab the card's rows come from the very slabs the KPIs
+     count, so the board is read ONCE (change 6, 1 Dec 2026). It was read
+     twice on every visit — and this unfiltered page is where every
+     Recalibration save lands. */
+  const where = boardSlabWhere(filters);
+  const [everything, matching] =
+    Object.keys(where).length === 0
+      ? await boardStates({}).then((states) => [states, states] as const)
+      : await Promise.all([boardStates({}), boardStates(where)]);
   const kpis = boardKpis(everything);
   const inView = boardRows(matching, filters.view);
   const slabNoOf = new Map(matching.map((state) => [state.id, state.slabNo]));

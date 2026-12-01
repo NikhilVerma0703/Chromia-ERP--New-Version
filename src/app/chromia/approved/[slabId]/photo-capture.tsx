@@ -50,6 +50,8 @@ export function PhotoCapture({ slabId, slabNo, hasPhoto }: { slabId: string; sla
   const router = useRouter();
   const [state, formAction, isPending] = useActionState<SlabPhotoFormState, FormData>(saveApprovedSlabPhotoAction, {});
   const [isReturning, startReturn] = useTransition();
+  const [preparing, setPreparing] = useState(false);
+  const preparingRef = useRef(false);
   const [, startSave] = useTransition();
 
   const [source, setSource] = useState<string | null>(null);
@@ -195,19 +197,32 @@ export function PhotoCapture({ slabId, slabNo, hasPhoto }: { slabId: string; sla
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
   }
 
+  /* Cropping the photo takes a moment on a tablet, before the save is even
+     sent: the button is locked from the first tap, so a second tap cannot
+     send the photo twice (change 6, 1 Dec 2026). */
   async function save() {
-    const blob = await croppedBlob();
-    if (!blob) {
-      setProblem('Take or choose a photo of the slab, crop it, then save.');
-      return;
+    if (preparingRef.current || busy) return;
+    preparingRef.current = true;
+    setPreparing(true);
+    try {
+      const blob = await croppedBlob();
+      if (!blob) {
+        setProblem('Take or choose a photo of the slab, crop it, then save.');
+        return;
+      }
+      const fd = new FormData();
+      fd.set('slabId', slabId);
+      fd.set('photo', new File([blob], `approved-${slabNo}.jpg`, { type: 'image/jpeg' }));
+      // Back to Approved Slabs in the save's own round trip (change 6, return-to.ts).
+      fd.set('returnTo', APP_ROUTES.approved);
+      startSave(() => formAction(fd));
+    } finally {
+      preparingRef.current = false;
+      setPreparing(false);
     }
-    const fd = new FormData();
-    fd.set('slabId', slabId);
-    fd.set('photo', new File([blob], `approved-${slabNo}.jpg`, { type: 'image/jpeg' }));
-    startSave(() => formAction(fd));
   }
 
-  const busy = isPending || isReturning || Boolean(state.savedAt);
+  const busy = preparing || isPending || isReturning || Boolean(state.savedAt);
 
   return (
     <SectionCard title={hasPhoto ? 'Slab Photo — replace' : 'Slab Photo'} accent="grade">
@@ -294,7 +309,7 @@ export function PhotoCapture({ slabId, slabNo, hasPhoto }: { slabId: string; sla
 
         <div className="border-line flex flex-wrap items-center gap-4 border-t pt-5">
           <button type="button" onClick={save} disabled={busy || !source || !box || streaming} className={primary}>
-            {isPending ? 'Saving…' : isReturning || state.savedAt ? 'Saved — returning…' : 'Save Changes'}
+            {preparing ? 'Preparing photo…' : isPending ? 'Saving…' : isReturning || state.savedAt ? 'Saved — returning…' : 'Save Changes'}
           </button>
           <span className="text-muted text-sm">Saves the cropped photo against slab {slabNo}. Nothing else about the slab changes.</span>
         </div>

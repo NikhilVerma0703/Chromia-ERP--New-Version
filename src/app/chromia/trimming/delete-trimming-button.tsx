@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { ConfirmDialog } from '@/components/chromia/ui/confirm-dialog';
 import { deleteTrimmingAction, type TrimmingFormState } from '@/lib/chromia/server/actions/trimming';
@@ -12,6 +13,8 @@ import { deleteTrimmingAction, type TrimmingFormState } from '@/lib/chromia/serv
  */
 export function DeleteTrimmingButton({ id, slabNo, removesRecord }: { id: string; slabNo: string; removesRecord: boolean }) {
   const [state, formAction, isPending] = useActionState<TrimmingFormState, FormData>(deleteTrimmingAction, {});
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(isPending);
   const [asking, setAsking] = useState(false);
 
   useEffect(() => {
@@ -40,7 +43,7 @@ export function DeleteTrimmingButton({ id, slabNo, removesRecord }: { id: string
         error={state.error}
         onCancel={() => setAsking(false)}
       >
-        <form action={formAction} className="contents">
+        <form action={formAction} onSubmit={guard} className="contents">
           <input type="hidden" name="id" value={id} />
           <button
             type="submit"

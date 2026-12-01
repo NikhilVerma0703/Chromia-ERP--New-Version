@@ -3,6 +3,7 @@ import { MAX_RECALIBRATION_ATTEMPTS } from '@/lib/chromia/constants/process-stag
 import { prisma, withTransaction, type ChromiaDb, type ChromiaTx } from '@/lib/chromia/db';
 import { BusinessRuleViolationError, NotFoundError } from '@/lib/chromia/errors';
 import { createLogger } from '@/lib/chromia/logger';
+import { activeLocationId } from '@/lib/chromia/server/repositories/locations';
 import type {
   DispatchInput,
   SampleCuttingInput,
@@ -136,11 +137,7 @@ export async function recordDispatch(
 
   const dispatchDate = input.dispatchDate ?? new Date();
 
-  const dispatchBay = await prisma.chromiaLocation.findFirst({
-    where: { type: 'DISPATCH_BAY', isActive: true },
-    select: { id: true },
-  });
-  const locationId = dispatchBay?.id ?? slab.currentLocationId ?? null;
+  const locationId = (await activeLocationId('DISPATCH_BAY')) ?? slab.currentLocationId ?? null;
 
   await prisma.$transaction(async (tx) => {
     await claimSlab(tx, slab, {
@@ -215,13 +212,7 @@ export async function recordStock(input: StockInput, userId: string, inTx?: Chro
 
   const stockDate = input.stockDate ?? new Date();
 
-  const stockRack = input.locationId
-    ? { id: input.locationId }
-    : await db.chromiaLocation.findFirst({
-        where: { type: 'STOCK_RACK', isActive: true },
-        select: { id: true },
-      });
-  const locationId = stockRack?.id ?? slab.currentLocationId ?? null;
+  const locationId = (input.locationId || (await activeLocationId('STOCK_RACK', db))) ?? slab.currentLocationId ?? null;
 
   await withTransaction(inTx, async (tx) => {
     await claimSlab(tx, slab, {
@@ -292,11 +283,7 @@ export async function recordSampleCutting(
 
   const cutDate = input.cutDate ?? new Date();
 
-  const sampleArea = await db.chromiaLocation.findFirst({
-    where: { type: 'SAMPLE_AREA', isActive: true },
-    select: { id: true },
-  });
-  const locationId = sampleArea?.id ?? slab.currentLocationId ?? null;
+  const locationId = (await activeLocationId('SAMPLE_AREA', db)) ?? slab.currentLocationId ?? null;
 
   await withTransaction(inTx, async (tx) => {
     await claimSlab(tx, slab, {
@@ -371,11 +358,7 @@ export async function declareWaste(input: WasteInput, userId: string, inTx?: Chr
 
   const declaredAt = new Date();
 
-  const wasteArea = await db.chromiaLocation.findFirst({
-    where: { type: 'WASTE_AREA', isActive: true },
-    select: { id: true },
-  });
-  const locationId = wasteArea?.id ?? slab.currentLocationId ?? null;
+  const locationId = (await activeLocationId('WASTE_AREA', db)) ?? slab.currentLocationId ?? null;
 
   await withTransaction(inTx, async (tx) => {
     await claimSlab(tx, slab, {

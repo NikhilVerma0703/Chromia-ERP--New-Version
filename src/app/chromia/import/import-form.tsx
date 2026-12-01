@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useActionState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { Card, Field, FormError, Stat } from '@/components/chromia/ui';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
@@ -23,11 +24,13 @@ export function ImportForm() {
 
   const state = result.summary || result.error ? result : preview;
   const busy = previewPending || importPending;
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(busy);
 
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <form className="flex flex-col gap-4">
+        <form onSubmit={guard} className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Register workbook (.xlsx)" htmlFor="file" className="w-72">
               <input

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { ConfirmDialog } from '@/components/chromia/ui/confirm-dialog';
 import { deleteImportDetail } from '@/lib/chromia/import/undo';
@@ -34,6 +35,8 @@ export function DeleteImportButton({
   removableCount: number;
 }) {
   const [state, formAction, isPending] = useActionState(deleteImportAction, INITIAL_STATE);
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(isPending);
   const [asking, setAsking] = useState(false);
 
   useEffect(() => {
@@ -59,7 +62,7 @@ export function DeleteImportButton({
         error={state.error}
         onCancel={() => setAsking(false)}
       >
-        <form action={formAction} className="contents">
+        <form action={formAction} onSubmit={guard} className="contents">
           <input type="hidden" name="importBatchId" value={importBatchId} />
           <button
             type="submit"

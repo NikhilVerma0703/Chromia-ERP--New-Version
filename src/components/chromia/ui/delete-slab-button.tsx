@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { ConfirmDialog } from '@/components/chromia/ui/confirm-dialog';
 import { EditLink as EditButton } from '@/components/chromia/ui/edit-link';
@@ -19,6 +20,8 @@ import { deleteSlabRecordAction, type SlabRecordFormState } from '@/lib/chromia/
  */
 export function DeleteSlabButton({ slabId, slabNo }: { slabId: string; slabNo: string }) {
   const [state, formAction, isPending] = useActionState<SlabRecordFormState, FormData>(deleteSlabRecordAction, {});
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(isPending);
   const [asking, setAsking] = useState(false);
 
   useEffect(() => {
@@ -43,7 +46,7 @@ export function DeleteSlabButton({ slabId, slabNo }: { slabId: string; slabNo: s
         error={state.error}
         onCancel={() => setAsking(false)}
       >
-        <form action={formAction} className="contents">
+        <form action={formAction} onSubmit={guard} className="contents">
           <input type="hidden" name="slabId" value={slabId} />
           <input type="hidden" name="slabNo" value={slabNo} />
           <button

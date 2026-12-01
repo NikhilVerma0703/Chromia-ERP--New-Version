@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { returnAfterSave } from '@/lib/chromia/return-to';
 import { DISPOSITION_LABELS, GRADE_ALLOWED_DISPOSITIONS } from '@/lib/chromia/constants/process-stages';
 import { requireActingUser } from '@/lib/chromia/current-user';
 import { isAppError } from '@/lib/chromia/errors';
@@ -203,9 +204,11 @@ export async function saveSlabEntryAction(
     for (const route of [APP_ROUTES.slabs, APP_ROUTES.dashboard, APP_ROUTES.trimming, APP_ROUTES.recalibrations, APP_ROUTES.stockyard, APP_ROUTES.dispatch, APP_ROUTES.approved, APP_ROUTES.operator]) {
       revalidatePath(route);
     }
+    returnAfterSave(formData);
     return { savedSlabNo, savedSlabId, savedAt: Date.now() };
   }
   if (!qc || !savedSlabId) {
+    returnAfterSave(formData);
     return { savedSlabNo, savedSlabId, savedAt: Date.now() };
   }
 
@@ -222,5 +225,6 @@ export async function saveSlabEntryAction(
     };
   }
 
+  returnAfterSave(formData);
   return { savedSlabNo, savedSlabId, savedAt: Date.now() };
 }

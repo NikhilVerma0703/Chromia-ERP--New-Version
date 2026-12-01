@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 import { useRouter } from 'next/navigation';
 
 import { Field, FormError } from '@/components/chromia/ui';
@@ -96,11 +97,15 @@ export function RecalibrationSlabForm(props: Props) {
   const canTrip = props.currentTrip !== null;
   const canReason = props.stage === 'AWAITING_SEND' || props.stage === 'OUT';
   const busy = isPending || isReturning || Boolean(state.savedAt);
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(busy);
   const d = props.details;
 
   return (
-    <form action={formAction} className="flex flex-col gap-6">
+    <form action={formAction} onSubmit={guard} className="flex flex-col gap-6">
       <input type="hidden" name="slabId" value={props.slabId} />
+      {/* Back to the list in the save's own round trip (change 6, return-to.ts). */}
+      <input type="hidden" name="returnTo" value={APP_ROUTES.recalibrations} />
       <input type="hidden" name="initialSentDate" value={props.currentTrip?.sentDate ?? ''} />
       <input type="hidden" name="initialReceivedDate" value={props.currentTrip?.receivedDate ?? ''} />
       {(Object.keys(d) as (keyof SlabDetails)[]).map((key) => (

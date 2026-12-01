@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { returnAfterSave } from '@/lib/chromia/return-to';
 import { allowedDispositions, DISPOSITION_LABELS } from '@/lib/chromia/constants/process-stages';
 import { prisma } from '@/lib/chromia/db';
 import { combineDateAndTime } from '@/lib/chromia/operator-register';
@@ -137,6 +138,8 @@ async function stageNow(slabId: string) {
         orderBy: { attemptNumber: 'asc' },
         select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
       },
+      // The latest pass's In-time — kept by a save made while the slab is back (below).
+      cycles: { orderBy: { cycleNumber: 'desc' }, take: 1, select: { inTime: true } },
     },
   });
   if (!slab) return null;
@@ -202,6 +205,11 @@ export async function updateRecalibrationSlabAction(
       fail('sentDate', 'This slab has no trip waiting or out — its dates are already saved.');
     } else if (!sent) {
       fail('sentDate', 'Enter the Sent Date before the Received Date.');
+    } else if (sent > toPlantDateInput(new Date()) || received > toPlantDateInput(new Date())) {
+      /* Checked here too, not only by the date box's own limit (1 Dec 2026): a
+         trip dated in the future was saved when that limit was bypassed. An
+         earlier trip's dates were already refused the same way (below). */
+      fail(received > toPlantDateInput(new Date()) ? 'receivedDate' : 'sentDate', 'A date cannot be later than today.');
     } else {
       const parsed = recalibrationTripSchema.safeParse({ slabId, sentDate: sent, receivedDate: received || undefined });
       if (!parsed.success) Object.assign(errors, parsed.error.flatten().fieldErrors);
@@ -309,7 +317,14 @@ export async function updateRecalibrationSlabAction(
       if (fe.remarks) fe.slabRemarks = fe.remarks;
       Object.assign(errors, fe);
     } else {
-      const inTime = parsed.data.inTime ? combineDateAndTime(parsed.data.receivedDate, parsed.data.inTime) : null;
+      /* Back from recalibration, the In-time box is the NEW pass's and starts
+         empty (an In-time typed there starts the pass, above). A save of the
+         remark or another detail with it still empty is not a clearing: the
+         last pass keeps its In-time. It used to be wiped (1 Dec 2026). */
+      const keepInTime = now.stage === 'RETURNED' && !parsed.data.inTime;
+      const inTime = keepInTime
+        ? (now.slab.cycles[0]?.inTime ?? null)
+        : parsed.data.inTime ? combineDateAndTime(parsed.data.receivedDate, parsed.data.inTime) : null;
       if (parsed.data.inTime && !inTime) fail('inTime', 'Enter a valid in-time');
       else correction = { ...parsed.data, inTime };
     }
@@ -407,5 +422,7 @@ export async function updateRecalibrationSlabAction(
   revalidatePath(APP_ROUTES.recalibrationTracking);
   revalidatePath(APP_ROUTES.stockyard);
   revalidatePath(APP_ROUTES.operator);
+  // Back to the list in this same round trip (change 6): see return-to.ts.
+  returnAfterSave(formData);
   return { savedAt: Date.now(), saved };
 }

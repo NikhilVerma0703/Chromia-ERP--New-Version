@@ -3,6 +3,7 @@ import { prisma, withTransaction, type ChromiaDb, type ChromiaTx } from '@/lib/c
 import { BusinessRuleViolationError, ConflictError, NotFoundError } from '@/lib/chromia/errors';
 import { markSlabsChromia, unmarkSlabsChromia } from '@/lib/chromia/inventory-bridge';
 import { createLogger } from '@/lib/chromia/logger';
+import { activeLocationId } from '@/lib/chromia/server/repositories/locations';
 import { DUPLICATE_SLAB_NO_MESSAGE } from '@/lib/chromia/slab-record';
 import { attemptsUsed, isWriteOff, MAX_ATTEMPTS, ordinal } from '@/lib/chromia/recalibration-flow';
 import { daysBetween } from '@/lib/chromia/utils/dates';
@@ -263,8 +264,7 @@ export async function saveTrip(
    * Facility, receiving puts it back in the Incoming Yard, and each move is a
    * movement in its history — as dispatch, stock and sample cutting do.
    */
-  const moveTo = async (type: LocationType) =>
-    (await prisma.chromiaLocation.findFirst({ where: { type, isActive: true }, select: { id: true } }))?.id ?? null;
+  const moveTo = (type: LocationType) => activeLocationId(type);
   const facilityId = isFirstSend || (returning && trip.receivedDate === null) ? await moveTo(LocationType.EXTERNAL_FACILITY) : null;
   const yardId = returning && trip.receivedDate === null ? await moveTo(LocationType.YARD) : null;
   const locationId = returning ? (trip.receivedDate === null ? yardId : undefined) : isFirstSend ? facilityId : undefined;
@@ -678,8 +678,7 @@ export async function clearTripDates(
   if (clear.sent && !trip.sentDate) throw new BusinessRuleViolationError(`${label}: there is no Sent Date to clear.`);
   if (!clear.sent && clearReceived && !trip.receivedDate) throw new BusinessRuleViolationError(`${label}: there is no Received Date to clear.`);
 
-  const facility = async () =>
-    (await prisma.chromiaLocation.findFirst({ where: { type: LocationType.EXTERNAL_FACILITY, isActive: true }, select: { id: true } }))?.id ?? null;
+  const facility = () => activeLocationId(LocationType.EXTERNAL_FACILITY);
   // Where the slab was sent from — the send's own movement says.
   const sentFrom = clear.sent
     ? (

@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 import { useRouter } from 'next/navigation';
 
 import { Field, FormError } from '@/components/chromia/ui';
@@ -79,6 +80,8 @@ export function TrimmingSlabForm(props: Props) {
 
   const errors = state.fieldErrors;
   const busy = isPending || isReturning || Boolean(state.savedAt);
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(busy);
   // Graded once it is back: a Received Date saved, or entered in this save.
   const canGrade = !props.graded && received !== '';
   const d = props.details;
@@ -86,8 +89,10 @@ export function TrimmingSlabForm(props: Props) {
   const req = props.linked ? ' *' : '';
 
   return (
-    <form action={formAction} className="flex flex-col gap-6">
+    <form action={formAction} onSubmit={guard} className="flex flex-col gap-6">
       <input type="hidden" name="id" value={props.id} />
+      {/* Back to the list in the save's own round trip (change 6, return-to.ts). */}
+      <input type="hidden" name="returnTo" value={APP_ROUTES.trimming} />
       <input type="hidden" name="initialTrimFromMm" value={props.trim.fromMm} />
       <input type="hidden" name="initialTrimToMm" value={props.trim.toMm} />
       <input type="hidden" name="initialSentDate" value={props.dates.sent} />

@@ -92,6 +92,8 @@ export function OrderForm({
   const [state, formAction, isPending] = useActionState<OrderFormState, FormData>(saveOrderAction, {});
   const [isSubmitting, startSubmit] = useTransition();
   const [isReturning, startReturn] = useTransition();
+  const [preparing, setPreparing] = useState(false);
+  const preparingRef = useRef(false);
   const [round, setRound] = useState(0);
   const [thickness, setThickness] = useState(initial.thickness);
   const [finishing, setFinishing] = useState(initial.finishing);
@@ -116,23 +118,36 @@ export function OrderForm({
     editor.current?.clear();
   }, [state.savedAt, editing, router]);
 
+  /* The photo is prepared before the save is sent, and that takes a moment on
+     a tablet: the form is locked from the first tap, so a second tap cannot
+     send the order twice — two new orders (change 6, 1 Dec 2026). */
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const photo = await editor.current?.result();
-    if (photo) {
-      data.set('photoOriginal', new File([photo.original], 'order-original.jpg', { type: 'image/jpeg' }));
-      data.set('photoEdited', new File([photo.edited], 'order-edited.jpg', { type: 'image/jpeg' }));
+    if (preparingRef.current || busy) return;
+    preparingRef.current = true;
+    setPreparing(true);
+    try {
+      const data = new FormData(event.currentTarget);
+      const photo = await editor.current?.result();
+      if (photo) {
+        data.set('photoOriginal', new File([photo.original], 'order-original.jpg', { type: 'image/jpeg' }));
+        data.set('photoEdited', new File([photo.edited], 'order-edited.jpg', { type: 'image/jpeg' }));
+      }
+      startSubmit(() => formAction(data));
+    } finally {
+      preparingRef.current = false;
+      setPreparing(false);
     }
-    startSubmit(() => formAction(data));
   }
 
   const errors = state.fieldErrors;
-  const busy = isPending || isSubmitting || isReturning;
+  const busy = preparing || isPending || isSubmitting || isReturning;
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-6" noValidate>
       <input type="hidden" name="id" value={initial.id} />
+      {/* Back to the list in the save's own round trip (change 6, return-to.ts). */}
+      {editing ? <input type="hidden" name="returnTo" value={APP_ROUTES.orders} /> : null}
       <div key={round} className="flex flex-col gap-6">
         {limited ? null : (
           <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">

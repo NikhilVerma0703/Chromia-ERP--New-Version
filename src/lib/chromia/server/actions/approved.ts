@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { returnAfterSave } from '@/lib/chromia/return-to';
 import { requireActingUser } from '@/lib/chromia/current-user';
 import { prisma } from '@/lib/chromia/db';
 import { createLogger } from '@/lib/chromia/logger';
@@ -78,5 +79,7 @@ export async function saveApprovedSlabPhotoAction(
   }
 
   revalidatePath(APP_ROUTES.approved);
+  // Back to the list in this same round trip (change 6): see return-to.ts.
+  returnAfterSave(formData);
   return { savedAt: Date.now() };
 }

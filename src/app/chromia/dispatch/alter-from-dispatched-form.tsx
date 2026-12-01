@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { field, selectField } from '@/components/chromia/ui/form';
 import { ALTER_DESTINATION_LABELS, ALTER_DESTINATIONS } from '@/lib/chromia/constants/alter-destinations';
@@ -28,9 +29,11 @@ export function AlterFromDispatchedForm({
   dispatchedOn: string;
 }) {
   const [state, formAction, isPending] = useActionState(alterFromDispatchedAction, INITIAL_STATE);
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(isPending);
 
   return (
-    <form action={formAction} className="flex flex-wrap items-center gap-2">
+    <form action={formAction} onSubmit={guard} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="slabId" value={slabId} />
       <select
         aria-label={`Alter slab ${slabNo} from Dispatched to`}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { field, selectField } from '@/components/chromia/ui/form';
 import { sendFromStockAction, type StockyardFormState } from '@/lib/chromia/server/actions/stockyard';
@@ -35,9 +36,11 @@ export function StockOutcomeForm({
   stockedOn: string | null;
 }) {
   const [state, formAction, isPending] = useActionState(sendFromStockAction, INITIAL_STATE);
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(isPending);
 
   return (
-    <form action={formAction} className="flex flex-wrap items-center justify-end gap-2">
+    <form action={formAction} onSubmit={guard} className="flex flex-wrap items-center justify-end gap-2">
       <input type="hidden" name="slabId" value={slabId} />
       <select
         aria-label={`Stock outcome for slab ${slabNo}`}

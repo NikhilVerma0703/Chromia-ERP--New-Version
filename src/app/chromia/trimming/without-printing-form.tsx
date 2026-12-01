@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { Field, FormError } from '@/components/chromia/ui';
 import { ComboInput } from '@/components/chromia/ui/combo';
@@ -15,6 +16,8 @@ import { addTrimmingWithoutPrintingAction, type TrimmingFormState } from '@/lib/
  */
 export function WithoutPrintingForm({ baseMaterials, batchNos }: { baseMaterials: string[]; batchNos: string[] }) {
   const [state, formAction, isPending] = useActionState<TrimmingFormState, FormData>(addTrimmingWithoutPrintingAction, {});
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(isPending);
   const [round, setRound] = useState(0);
   const [baseMaterial, setBaseMaterial] = useState('');
 
@@ -28,7 +31,7 @@ export function WithoutPrintingForm({ baseMaterials, batchNos }: { baseMaterials
   const errors = state.fieldErrors;
   return (
     <SectionCard title="Trimming Without Design Printing" accent="grade" padded>
-      <form key={round} action={formAction} className="flex flex-col gap-4">
+      <form key={round} action={formAction} onSubmit={guard} className="flex flex-col gap-4">
         <FieldGrid columns={3}>
           <Field label="Batch Number *" htmlFor="wp-batchNo" error={errors?.batchNo?.[0]}>
             <input id="wp-batchNo" name="batchNo" required list="wp-batches" className={`${field} font-mono`} />

@@ -12,6 +12,9 @@ one commit per change.
 | 2 | Orders: the Dashboard for the Chromia Operator, Delivery Status only for operators, ORDERS (every order) with Search by Design Name | Done |
 | 3 | Recalibration: SENT TO on Ready and Received (Trimming, Base Material, Reject), the Rejected Slabs KPI and table, Rejected on Slab Records and the Dashboard | Done |
 | 4 | Clear on every editable field (tablet-friendly), saved empty / null; trip dates, a QC Grade, Trimming From → To and an order's photo undone properly | Done |
+| 5 | One Current Status everywhere, derived from the slab's latest state — "Nth Recalibration Completed — QC Awaiting", "Dispatched", trimming and rejected stages; no page contradicts another | Done |
+| 6 | Faster saves: back to the list in one round trip, the Recalibration board read once, locations remembered; one submission at a time on every form; In-time kept and future trip dates refused | Done |
+| 7 | Received from Recalibration cumulative (each slab once, kept after reprinting); Available = Received − reprinted; all 17 KPIs rechecked, Trimming Received cumulative too | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -248,3 +251,166 @@ None — every cleared value goes into a column that was already nullable. Exist
 #### Main ERP notes
 
 - Port the files above; no schema change, no standalone-only code. After the port, as chromia@: Edit a slab sent and received by mistake → × on the Received Date → Update Slab → it is back in Sent for Recalibration.
+
+---
+
+### Change #5: Review and Correct All Current Status Values
+
+#### Requirement (as given)
+
+> Review every Current Status column and value across the ERP — every page, section, table, drill-down and record. Some slabs show incorrect or outdated statuses; e.g. a slab back from its 1st recalibration and reprinted should read something like "1st Recalibration Completed – QC Awaiting". The status must reflect the slab's latest completed action and its real pending stage — production, Stock, Dispatch, Recalibration 1st–5th, receipt, reprinting, QC awaiting, Trimming, Rejected… — update automatically on every action, edit or clear, use one terminology, never conflict between pages, and never let history override the latest state. Correct the logic, not the labels: derive it from the slab's latest valid workflow state.
+
+#### What was there (analysed first)
+
+Five separate derivations, each used by different pages:
+
+- `currentStatusOf` (Slab Records, Complete Production download): the recalibration journey, else a place label ("Dispatch", "Trimming", "In-Processing").
+- `statusLabel` (Recalibration page, Recal. Tracking, the slab's page header, Recalibration download): for a cleared slab it kept saying the recalibration result — "Cleared — Grade A: Stock" — after the slab had been dispatched or approved; "In Processing — After Attempt 1" for the reprinted slab of the example.
+- `trimmingStatus` (Trimming page and download): "Trimmed — Grade A: Stock" after the slab had moved on.
+- `slabStatusView` (the Dashboard's In-Processing badges) and the Dashboard's own "Awaiting QC — after 1st recalibration".
+
+So one slab could read "Trimming" on Slab Records, "Moved to Trimming — Grade C" on Recalibration and "Ready for Trimming" on Trimming.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **One rule, everywhere:** `currentStatusOf(slab, trips, trimming)` in `src/lib/chromia/current-status.ts` decides every Current Status column, drill-down, header and download. It reads the slab's own status, QC outcome, every recalibration trip and its trimming record — the latest state, never an older attempt's.
+- **Wording**, by the slab's stage now:
+  - Recalibration: "Ready for Recalibration", "Need Nth Time Recalibration", "Sent for Nth Time Recalibration", "Received from the Nth Time Recalibration — Reprinting Awaiting", **"Nth Recalibration Completed — QC Awaiting"** (reprinted, not yet graded), "Written Off / Waste", "Rejected Slab".
+  - Trimming: "Ready for Trimming", "Sent for Trimming (3 cm → 2 cm)", "Received from Trimming (…) — QC Awaiting".
+  - Elsewhere: "In Stock", "Dispatched" (was "Dispatch"), "Approved", "Sample Cutting", "In-Processing — QC Awaiting", "In-Processing".
+- **A slab that has left recalibration or trimming says where it is now.** The Recalibration page used to show "Cleared — Grade A: Stock" for every cleared slab, the Trimming page "Trimmed — Grade A: Stock"; they now say "In Stock", "Dispatched"… as Slab Records does. An earlier trimming attempt's row shows the slab's one current status too.
+
+#### Implemented
+
+- `src/lib/chromia/current-status.ts` — rewritten as the one rule (`currentStatusOf`, `QC_AWAITING`, `STATUS_TRIMMING_FIELDS`, `trimmingStateOf`).
+- `src/lib/chromia/recalibration-flow.ts` (`statusLabel`), `trimming.ts` (`trimmingStatus`), `constants/process-stages.ts`, `download-reports.ts` — the wording above.
+- Every consumer reads `currentStatusOf`: `slabs/page.tsx`, `recalibrations/page.tsx`, `recalibrations/[slabId]/page.tsx`, `recalibration-tracking/page.tsx`, `dashboard/page.tsx`, and the repositories `slab-repository`, `recalibration-flow-repository`, `slab-record-repository`, `trimming-repository`, `export-repository` (one Current Status for every download).
+- `src/lib/chromia/server/audit/consistency.ts` — new checks: Recalibration rows, Trimming rows and every Downloads report say the same Current Status as Slab Records.
+- Tests: `tests/chromia/current-status-everywhere.test.ts` (new); the wording in `recalibration-board`, `recalibration-flow`, `slab-records-status`, `trimming`, `slab-status-label`, and `tests/chromiaReportDays.test.ts` (the Recalibration download now reads the shared rule).
+
+#### Database
+
+None. Every status is derived from records already stored.
+
+#### Verified
+
+- **Browser (test database, demo slabs, removed afterwards):** slab 752001, back from its 1st recalibration and reprinted, read "1st Recalibration Completed — QC Awaiting" on Recalibration (Received list), Slab Records, Recal. Tracking, its own page header, the Dashboard's In-Processing list (QC Status) and the Downloads preview. 752002 / 752003 (back, not reprinted) read "Received from the 1st Time Recalibration — Reprinting Awaiting" on every one of them.
+- **Workflow:** every attempt 1st–5th checks its status out / back / reprinted; the cross-page audit runs after each of the 143 steps.
+
+#### Main ERP notes
+
+- Port the files above. After the port, open a reprinted slab on Slab Records, Recalibration and Recal. Tracking: all three must say "Nth Recalibration Completed — QC Awaiting".
+
+---
+
+### Change #6: Save and Update Performance
+
+#### Requirement (as given)
+
+> Noticeable delay on Save, Update Slab and every other save. Find the real causes — slow queries, unnecessary calls, repeated fetching, server logic, rendering — and optimise them; avoid re-fetching and re-rendering after a save; clear loading and button states; prevent duplicate submissions; keep validations, integrity and workflows; across all pages, especially on tablets.
+
+#### What was there (measured first)
+
+Each save action was timed and its queries counted on the test database (a temporary script, `scripts/workflow/_perf.ts`):
+
+| Save | Queries | Time (local Postgres) |
+|---|---|---|
+| Slab Entry, new slab + QC C → Recalibration | 30 | 90–160 ms |
+| Slab Entry Edit, remark only | 15 | ~20 ms |
+| Recalibration Update Slab: sent / received / reprinted / graded / remark | 11 / 12 / 14 / 21 / 17 | 10–40 ms |
+| Recalibration page, unfiltered | 14 | ~10 ms |
+
+The database work itself is small. The delay is in what happens around it:
+
+1. **Two server round trips and two page renders per Update.** An Edit form saved, the action called `revalidatePath`, so Next re-rendered **the form page being left** and sent it back with the answer. Only then did the browser ask for the list page: a second trip and a second render. Measured in the browser: 149 ms for the save, which includes rendering the page being left, then 68 ms for the list. On a hosted database each query is a network round trip, so every wasted render costs far more there.
+2. **The Recalibration page read the whole board twice** on every visit, once for the KPIs and once for the list, even with no filter. That unfiltered page is where every Recalibration save lands.
+3. **The same location rows were looked up on every save** (Stock Rack, Yard, External Facility, Dispatch Bay, Sample Area, Waste Area), one query each.
+4. **Duplicate submissions were possible.** A button is disabled only from React's next render. Three quick clicks on Update Slab in the browser all landed while it was still enabled, and React queues each submit to run after the previous one. Orders and the Approved-slab photo were worse: they prepare the photo first (hundreds of ms on a tablet) with the button still enabled, so a double tap created **two new orders**. Attendance's Save / Mark out had the same gap.
+5. **`next dev` compiles each page the first time it is opened** (1–2 s seen on the first visit to Trimming, Stockyard and the slab page). That is the development server, not the app, but this app is run with `npm run dev`.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **Back to the list in the save's own round trip** (`src/lib/chromia/return-to.ts`). The six forms that leave their page after saving send a hidden `returnTo`: Recalibration, Stockyard / Dispatched / Approved Edit, Trimming, Slab Entry opened from a table, an order opened to change, and the Approved-slab photo. After a fully successful save the action redirects there, and Next sends the list page as the save's answer. That is one trip and one render, and nothing is thrown away. A refused or partly-saved form keeps its state and stays on the page, exactly as before. Only a path inside `/chromia` is followed. A new Slab Entry, a new order and the in-table forms (SENT TO, Stock Outcome, Alter) still stay where they are.
+- **One submission at a time.** `useSubmitGuard` (`src/components/chromia/ui/submit-guard.ts`) is the onSubmit of all 13 action forms. The first submit marks the form in flight at once, and any further submit is dropped until it is idle again (if a submit is never taken up, the mark lifts after a second, so a form can never stick). Orders and the Approved-slab photo lock from the first tap and show "Preparing photo…" / "Saving…" while the photo is prepared. Attendance's three saves take a lock the same way. The server's own guards are unchanged: claimed slabs and unique numbers.
+- **The Recalibration board is read once when nothing is filtered** (both reads still happen with Find a Slab filters).
+- **Locations remembered for 5 minutes** (`activeLocationId`, `server/repositories/locations.ts`). A deactivated or replaced location is picked up within that time. A missing one is never remembered.
+- **Not changed:** validations, transactions and the history written. The two-step QC save (entry, then QC, each in its own transaction) was left as it is, because merging it would change the established "entry saved, QC not" recovery.
+- **For tablets on the shop floor, run the production server** (`npm run build`, then `npm start`) rather than `npm run dev`. It has no first-visit compiling and no development-mode React overhead.
+
+#### Found and fixed along the way
+
+- **A slab back from recalibration lost its In-time.** On the Recalibration form the In-time box of a slab back and waiting is the *new* pass's, so it is empty. Saving a remark or another detail with it empty wiped the last pass's In-time (the history read "In-time 09:30 → —"). This dated from 27 Oct. The last pass now keeps its In-time; typing an In-time still starts the new pass.
+- **A future Sent / Received Date could be saved** for the trip waiting or out. Only the date box's own limit stopped it, and a forced save stored 15 Jan 2027. The server now refuses it ("A date cannot be later than today."), as it already did for an earlier trip's dates.
+
+#### Implemented
+
+- `src/lib/chromia/return-to.ts` (new) — `safeReturnPath`, `returnAfterSave`. Called last in `server/actions/recalibration-flow.ts`, `stockyard-edit.ts`, `trimming.ts`, `orders.ts`, `approved.ts` and the three successful ends of `saveSlabEntryAction` (`operator.ts`), never where only the QC failed.
+- `returnTo` hidden fields: `recalibrations/[slabId]/slab-form.tsx`, `stockyard/slab-edit-form.tsx`, `trimming/[id]/trimming-form.tsx`, `operator/entry-form.tsx` (when editing), `orders/order-form.tsx` (when editing), `approved/[slabId]/photo-capture.tsx`.
+- `src/components/chromia/ui/submit-guard.ts` (new), used by the 13 action forms; the photo lock in `order-form.tsx` and `photo-capture.tsx`; `oneAtATime` in `components/attendance/AttendanceClient.tsx`.
+- `src/lib/chromia/server/repositories/locations.ts` (new), used by `disposition-service.ts` (4 places) and `recalibration-flow-service.ts` (2).
+- `server/repositories/recalibration-flow-repository.ts` — the board read once when unfiltered.
+- `server/actions/recalibration-flow.ts` — the In-time kept, the future-date refusal.
+- `tests/chromia/save-performance.test.ts` (new, 27 tests); `scripts/workflow/chromia-workflows.ts` — In-time kept, future Sent Date refused.
+
+#### Database
+
+None.
+
+#### Verified
+
+- **Browser (test database, demo data removed afterwards):**
+  - Recalibration Update Slab clicked three times in a row: one POST, and the Recalibration list came back inside it, with no second request. The slab's history has exactly one correction.
+  - Slab Records → Edit → Save Entry (clicked twice) → back on the same filtered Slab Records page with the new remark.
+  - Order Update clicked twice → back on Orders, one UPDATE in the order's audit log.
+  - The save still returned cleanly after the server had been idle for 80 s, and after a hot reload.
+  - On a stale dev server (after many hot reloads in this session) the list page's script was missing and the page failed to load. A plain visit to that page failed the same way, and restarting the dev server cleared it. It is a development-server state, not the app.
+- **Measured after:** the unfiltered Recalibration page went from 14 to 11 queries, losing the two whole-board reads. Each location is now looked up once per 5 minutes instead of on every send, receipt, stock, sample cut, dispatch and write-off. An Edit save returns in one round trip with one render, where it used to take two of each.
+- **Tests:** typecheck clean; Vitest 711 (UTC and IST); node tests 81; workflows 143 steps; attendance 40; audit 112 checks (test and local databases).
+
+#### Main ERP notes
+
+- Port the files above. On Vercel and Neon the gains are larger than locally, because every query and render saved is a network round trip. In the main ERP keep `returnTo` paths under `/chromia`: `safeReturnPath` refuses anything else.
+
+---
+
+### Change #7: Recheck and Correct the 17 Recalibration and Trimming KPIs
+
+#### Requirement (as given)
+
+> On the Recalibration Dashboard (Current Status), **Received from Recalibration** and **Available Slabs after Recalibration** always show the same count. Received must count every slab received back, reprinted since or not, and keep it — its Current Status updating through reprinting and QC, still reachable from the Received drill-down where its QC is completed. Available = Received − received slabs already reprinted. Example: 5 received (2 after their 2nd attempt, 3 after their 1st), none reprinted → 5 / 5; one reprinted → 5 / 4. Recheck all 17 KPIs: cumulative vs current, attempts 1st–5th, no double counting, drill-downs, Current Status and database in sync. Fix the queries and logic, not the numbers.
+
+#### What was there (analysed first)
+
+Received counted a slab only while its stage was RETURNED (back, not reprinted), and Available counted receipts not reprinted. So for any slab back and waiting both were true, the two numbers were always equal, and a reprinted slab dropped out of both, along with its QC from the Received list.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **Received from Recalibration is cumulative and counts each slab once.** A slab received on any attempt stays in Received after reprinting, grading, dispatch, SENT TO (Trimming / Reject) or write-off, and its row shows its Current Status now. So a slab can be in Received **and** in Ready / Sent / Rejected at the same time; only those three are mutually exclusive.
+- **Available = Received slabs whose latest receipt is still waiting**: not reprinted, not sent on through SENT TO, not written off. It is one per slab, never double-counted across attempts. Available ≤ Received always.
+- **Total Slabs Received (Overall)** still counts receipt *events*, repeats included.
+- **On the Received list, SENT TO is offered only for slabs still back and waiting**; the other rows show "—". The row's Edit opens the slab's Recalibration page, where a reprinted slab's QC is done.
+- **The Trimming board follows the same rule:** Received from Trimming is cumulative.
+- **Clearing a Received Date (change 4) takes the slab out of Received**, as if it had never come back.
+
+#### Implemented
+
+- `src/lib/chromia/recalibration-board.ts` — `receivedSlab`, the latest receipt; `boardKpis` and `boardRows('returned' | 'available')` as above (`currentPositionOf` unchanged; SENT TO relies on it).
+- `src/app/chromia/recalibrations/page.tsx` — card hints; SENT TO only for slabs still back.
+- `src/lib/chromia/trimming-board.ts` — Received from Trimming cumulative.
+- `src/lib/chromia/server/audit/consistency.ts` — Received = slabs ever received, each once; Received rows unique; Received ≤ Total Received; Available = Received − reprinted / sent on / written off; Available ⊆ Received; and the same checks for the Trimming Dashboard (each card = its rows, Pending = Sent − Received).
+- Tests: `recalibration-board.test.ts` (the owner's example: 5 / 5, then 5 / 4; re-sent and received again → still 5 / 5 with Total Received 8), `recalibration-sent-to.test.ts`, `trimming-board.test.ts`.
+- `scripts/workflow/chromia-workflows.ts` — 18 steps' expected movements updated for the cumulative Received, and **the owner's example run on real records**: 2 slabs back after their 2nd trip and 3 after their 1st → Received +5, Available +5; one reprinted → Received unchanged, Available −1, the slab still in the Received list reading "1st Recalibration Completed — QC Awaiting"; its QC done from there, A → Stock → still in Received, reading "In Stock"; a 2nd-trip slab reprinted → Available −1 again, reading "2nd Recalibration Completed — QC Awaiting".
+
+#### Database
+
+None.
+
+#### Verified
+
+- **Browser (test database):** 3 demo slabs back from their 1st trip, one of them reprinted, plus a baseline slab received twice and now in stock gave Received from Recalibration **4** and Available **2**. The reprinted slab stayed in the Received list with its Edit, and SENT TO showed "—" for it and for the stock slab.
+- **Workflow:** 143 steps, the full audit (every KPI = its drill-down rows; the new Received / Available checks) after each.
+- **Tests:** as change 6.
+
+#### Main ERP notes
+
+- Port the files above. After the port, the Recalibration Dashboard's Received will be **higher** than before for any slab already reprinted: it now keeps every slab ever received. That is the requested behaviour, not a data change.

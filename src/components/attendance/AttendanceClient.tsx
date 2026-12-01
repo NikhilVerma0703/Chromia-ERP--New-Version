@@ -180,6 +180,20 @@ export function AttendanceClient({ api, rights }: {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(NO_DRAFT);
   const [saving, setSaving] = useState(false);
+  /* One save at a time (change 6, 1 Dec 2026): "saving" disables the buttons
+     only from the next render, so a quick double tap could send the same
+     In-Time or Out-Time twice. This lock is taken at once and released when
+     that save has finished, whichever way it went. */
+  const savingLock = useRef(false);
+  const oneAtATime = <A extends unknown[]>(work: (...args: A) => Promise<void>) => async (...args: A) => {
+    if (savingLock.current) return;
+    savingLock.current = true;
+    try {
+      await work(...args);
+    } finally {
+      savingLock.current = false;
+    }
+  };
   /* The clock, kept fresh: the earliest In-Time it allows moves with it, and a
      row left open for a few minutes must not go on offering the window it had
      when it was opened. Every minute otherwise, for last night's "Mark out
@@ -309,7 +323,7 @@ export function AttendanceClient({ api, rights }: {
      stored on the row of the date it started, 7 Nov 2026). The register is
      read again quietly afterwards, because a save can open or close the way
      to another shift. */
-  const saveRow = async (key: string) => {
+  const saveRow = oneAtATime(async (key: string) => {
     const r = rows.find((row) => rowKey(row) === key || nightKey(row) === key);
     if (!r) return;
     const night = key === nightKey(r) && r.overnight;
@@ -336,7 +350,7 @@ export function AttendanceClient({ api, rights }: {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   /* ANOTHER SHIFT THE SAME DAY (7 Nov 2026). Offered on an operator's last
      shift of the date once it is finished (canAddShift, decided by the
@@ -381,7 +395,7 @@ export function AttendanceClient({ api, rights }: {
      editor, and sends back exactly what is already stored plus the clock.
      The server stamps the Out-Time again from its own clock and refuses the
      save outright if anything else differs. */
-  const markOutRow = async (r: DayRow) => {
+  const markOutRow = oneAtATime(async (r: DayRow) => {
     setSaving(true);
     setRowError(null);
     try {
@@ -398,14 +412,14 @@ export function AttendanceClient({ api, rights }: {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   /* LAST NIGHT'S OUT, IN ONE TAP. The night shift went in at 22:00 on the
      date before, and its row is dated then; at 06:00 the register is on the
      new date and that operator is held by the open row. The one thing the
      tablet may do to the day before is stamp that Out-Time (the server checks
      it is only that, and stamps its own clock), and doing it lifts the hold. */
-  const markOutLastNight = async (r: DayRow) => {
+  const markOutLastNight = oneAtATime(async (r: DayRow) => {
     const night = r.overnight;
     if (!night || rights.anyDate) return; // the tablet's (lastNightOpen)
     setSaving(true);
@@ -428,7 +442,7 @@ export function AttendanceClient({ api, rights }: {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   /* Why the drafted In-Time cannot be used, or null. The SAME function the
      server will use, and on the same terms:

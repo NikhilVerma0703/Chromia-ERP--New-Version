@@ -957,6 +957,20 @@ async function main() {
   await step('Received vs Available: a 2nd-trip slab reprinted too — Available 3, Received 5', () => recalibrationForm(twice[0], { inTime: '11:00' }),
     { recalibration: -1, inProcessing: 1, available: -1 });
   expect('…reads 2nd Recalibration Completed — QC Awaiting', (await recalView('returned', twice[0]))[0]?.current.label, '2nd Recalibration Completed — QC Awaiting');
+  // Back and waiting, a remark saved alone keeps the last pass's In-time (1 Dec 2026): the empty
+  // In-time box is the new pass's, not a clearing.
+  await step('Back from recalibration: a remark saved alone — the last pass keeps its In-time', () => recalibrationForm(once[1], { slabRemarks: 'checked' }));
+  const kept = await loadSlabRecord(await slabId(once[1]));
+  expect('…remark saved, In-time kept, still waiting for reprint', [kept?.remarks, kept?.inTime ? toTimeInput(kept.inTime) : null, (await statusOf(once[1])).status],
+    ['checked', '09:30', 'RECEIVED_FROM_RECALIBRATION']);
+  // A Sent Date later than today is refused by the server too, not only by the date box (1 Dec 2026).
+  const future = n('89');
+  await step('Future Sent Date: a slab graded C → Recalibration — Ready', () => enter(future, { grade: 'C', disposition: 'RECALIBRATION', reason: 'Pinholes' }),
+    { produced: 1, recalibration: 1, recalibrated: 1, ready: 1, todayProduced: 1 });
+  await step('…a Sent Date later than today — refused under the field, nothing moves', async () => {
+    const refused = await recalibrationForm(future, { sentDate: '2099-01-01' });
+    expect('refused, says why', /later than today/.test(JSON.stringify(refused.fieldErrors?.sentDate)), true);
+  });
 
   // ── Clean up: the database is back where it started ────────────────────
   for (const slab of [...created].reverse()) {

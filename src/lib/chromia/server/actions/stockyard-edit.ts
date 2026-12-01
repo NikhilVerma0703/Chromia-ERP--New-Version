@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { returnAfterSave } from '@/lib/chromia/return-to';
 import { stockyardToday } from '@/lib/chromia/constants/stock-outcomes';
 import { requireActingUser } from '@/lib/chromia/current-user';
 import { isAppError } from '@/lib/chromia/errors';
@@ -168,6 +169,8 @@ export async function updateStockyardSlabAction(
   }
 
   refresh();
+  // Back to the list in this same round trip (change 6): see return-to.ts.
+  returnAfterSave(formData);
   return { savedAt: Date.now(), saved };
 }
 

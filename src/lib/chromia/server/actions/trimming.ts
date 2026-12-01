@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { returnAfterSave } from '@/lib/chromia/return-to';
 import { allowedDispositions, DISPOSITION_LABELS } from '@/lib/chromia/constants/process-stages';
 import { requireActingUser, requireChromiaDeleter } from '@/lib/chromia/current-user';
 import { isAppError } from '@/lib/chromia/errors';
@@ -266,6 +267,8 @@ export async function updateTrimmingSlabAction(_previous: TrimmingFormState, for
   }
 
   refresh();
+  // Back to the list in this same round trip (change 6): see return-to.ts.
+  returnAfterSave(formData);
   return { savedAt: Date.now(), saved };
 }
 

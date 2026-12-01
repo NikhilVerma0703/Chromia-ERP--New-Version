@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 import { useRouter } from 'next/navigation';
 
 import { Field, FormError } from '@/components/chromia/ui';
@@ -85,11 +86,15 @@ export function StockyardSlabEditForm(props: Props) {
   const errors = state.fieldErrors;
   const d = props.details;
   const busy = isPending || isReturning || Boolean(state.savedAt);
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(busy);
 
   return (
-    <form action={formAction} className="flex flex-col gap-6">
+    <form action={formAction} onSubmit={guard} className="flex flex-col gap-6">
       <input type="hidden" name="form" value={props.form} />
       <input type="hidden" name="slabId" value={props.slabId} />
+      {/* Back to the list in the save's own round trip (change 6, return-to.ts). */}
+      <input type="hidden" name="returnTo" value={props.returnTo} />
       {(Object.keys(d) as (keyof EditDetails)[]).map((key) => (
         <input key={key} type="hidden" name={`initial_${key}`} value={d[key]} />
       ))}

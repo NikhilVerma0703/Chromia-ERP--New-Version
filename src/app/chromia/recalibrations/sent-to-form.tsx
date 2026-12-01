@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
 import { field, selectField } from '@/components/chromia/ui/form';
 import { REJECTION_REASON_LABELS, REJECTION_REASONS, SENT_TO_LABELS, type SentTo } from '@/lib/chromia/recalibration-sent-to';
@@ -34,10 +35,12 @@ export function SentToForm({
   earliest: string | null;
 }) {
   const [state, formAction, isPending] = useActionState(sendOnFromRecalibrationAction, INITIAL_STATE);
+  // One submission at a time, even on a quick double tap (change 6, 1 Dec 2026).
+  const guard = useSubmitGuard(isPending);
   const [sentTo, setSentTo] = useState('');
 
   return (
-    <form action={formAction} className="flex flex-wrap items-center gap-2" data-sent-to-form="">
+    <form action={formAction} onSubmit={guard} className="flex flex-wrap items-center gap-2" data-sent-to-form="">
       <input type="hidden" name="slabId" value={slabId} />
       <input type="hidden" name="slabNo" value={slabNo} />
       <select

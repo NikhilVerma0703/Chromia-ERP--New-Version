@@ -61,11 +61,17 @@ const searchButton =
 const clearButton =
   'border-line surface hover:border-line-strong inline-flex h-11 items-center justify-center rounded-lg border px-5 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]';
 
-/** Each KPI card: its colour, and the words on it. */
-const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: string }> = {
-  completed: { title: 'Total Completed Orders', tone: 'text-status-done', ring: 'border-status-done ring-status-done ring-2', dot: 'bg-status-done' },
-  pending: { title: 'Total Pending Orders', tone: 'text-status-waste', ring: 'border-status-waste ring-status-waste ring-2', dot: 'bg-status-waste' },
+/** Each KPI card: its colour, the words on it, and what it counts. */
+const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: string; slabs?: boolean; empty: string }> = {
+  completed: { title: 'Total Completed Orders', tone: 'text-status-done', ring: 'border-status-done ring-status-done ring-2', dot: 'bg-status-done', empty: 'No order has been completed yet.' },
+  pending: { title: 'Total Pending Orders', tone: 'text-status-waste', ring: 'border-status-waste ring-status-waste ring-2', dot: 'bg-status-waste', empty: 'No order is pending.' },
+  // Printing Status (2 Dec 2026, change 3): these two count SLABS — see printingKpiOf.
+  printed: { title: 'Total Printing Completed', tone: 'text-status-approved', ring: 'border-status-approved ring-status-approved ring-2', dot: 'bg-status-approved', slabs: true, empty: 'No order has its printing completed yet.' },
+  notPrinted: { title: 'Total Not Printing', tone: 'text-status-hold', ring: 'border-status-hold ring-status-hold ring-2', dot: 'bg-status-hold', slabs: true, empty: 'Every order has its printing completed.' },
 };
+
+/** The order count under a slab KPI: "slabs · 3 orders". */
+const ordersOf = (n: number) => `slabs · ${n} ${n === 1 ? 'order' : 'orders'}`;
 
 /**
  * Orders (17 Nov 2026) — customer orders, recorded and tracked. Standalone:
@@ -75,7 +81,9 @@ const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: s
  *   Dashboard       Search Customer Name (the Chromia Operator: Search Design
  *                   Name); Total Completed Orders (green) and Total Pending
  *                   Orders (red), each opening its orders with the Total of
- *                   Quantity of Slabs and an Excel download;
+ *                   Quantity of Slabs and an Excel download; and (2 Dec 2026)
+ *                   Total Printing Completed and Total Not Printing, counting
+ *                   SLABS, opened the same way (printingKpiOf);
  *   Order Entry     the order form, with DELIVERY STATUS and Reference Photo
  *                   — not the operator's (who enters no new order);
  *   ORDERS          every order ever entered (30 Nov 2026; it was Recent
@@ -151,8 +159,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               ) : null}
             </form>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
-              {(['completed', 'pending'] as const).map((kpi) => {
+            {/* Four KPIs (2 Dec 2026): two a row on a tablet, four from a laptop up. */}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {(['completed', 'pending', 'printed', 'notPrinted'] as const).map((kpi) => {
                 const active = view === kpi;
                 const k = KPI[kpi];
                 return (
@@ -162,7 +171,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     scroll={false}
                     data-kpi={kpi}
                     aria-current={active ? 'true' : undefined}
-                    title={active ? `Showing the ${kpi} orders — click again to close` : `Show every ${kpi} order`}
+                    title={active ? `Showing the orders of ${k.title} — click again to close` : `Show the orders of ${k.title}`}
                     className={`surface block rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${active ? k.ring : 'border-line'}`}
                   >
                     <div className="flex items-start gap-2">
@@ -170,6 +179,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       <span className="text-muted text-[12px] font-semibold tracking-[0.1em] uppercase">{k.title}</span>
                     </div>
                     <p className={`${k.tone} mt-3 text-[34px] leading-none font-bold tabular-nums`}>{counts[kpi]}</p>
+                    {k.slabs ? (
+                      <p className="text-muted mt-1 text-xs font-medium tabular-nums">
+                        {ordersOf(kpi === 'printed' ? counts.printedOrders : counts.notPrintedOrders)}
+                      </p>
+                    ) : null}
                     <p className={`${k.tone} mt-2 text-xs font-semibold`}>{active ? 'Shown below · click to close' : 'Click to See Orders'}</p>
                   </Link>
                 );
@@ -199,8 +213,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         {view && listed ? (
           <div className="mt-4">
             <SectionCard
-              title={ORDER_VIEW_LABELS[view]}
-              accent={view === 'pending' ? 'grade' : 'active'}
+              title={KPI[view].slabs ? `${ORDER_VIEW_LABELS[view]} — ${counts[view]} slabs` : ORDER_VIEW_LABELS[view]}
+              accent={view === 'pending' || view === 'notPrinted' ? 'grade' : 'active'}
               padded={listed.length === 0}
               actions={
                 <span className="flex flex-wrap items-center gap-2">
@@ -219,7 +233,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             >
               <OrdersTable
                 rows={visible(listed)}
-                empty={view === 'pending' ? 'No order is pending.' : 'No order has been completed yet.'}
+                empty={KPI[view].empty}
                 operator={!full}
                 canDelete={full}
                 showTotal

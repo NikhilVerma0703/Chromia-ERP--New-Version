@@ -22,7 +22,7 @@ import { deleteSlabRecordAction } from '@/lib/chromia/server/actions/slab-record
 import { sendFromStockAction } from '@/lib/chromia/server/actions/stockyard';
 import { alterFromDispatchedAction } from '@/lib/chromia/server/actions/dispatched-alter';
 import { addTrimmingWithoutPrintingAction, deleteTrimmingAction, updateTrimmingSlabAction } from '@/lib/chromia/server/actions/trimming';
-import { listOrders } from '@/lib/chromia/server/repositories/order-repository';
+import { countOrders, listOrders, listOrdersInView } from '@/lib/chromia/server/repositories/order-repository';
 import { checkSlabNoAction } from '@/lib/chromia/server/actions/slab-record';
 import { sendOnFromRecalibrationAction } from '@/lib/chromia/server/actions/recalibration-sent-to';
 import { loadTrimmingBoard, loadTrimmingRecord } from '@/lib/chromia/server/repositories/trimming-repository';
@@ -808,6 +808,62 @@ async function main() {
     expect('each delete is in the audit log', await prisma.chromiaAuditLog.count({ where: { entity: 'Order', action: 'DELETE', changes: { path: ['designName'], string_starts_with: `WF${RUN}` } } }), 2);
   });
   runAs({});
+
+  // ── Orders: Total Printing Completed and Total Not Printing, in slabs (2 Dec 2026) ──
+  // Every combination of Delivery Status and Printing Completed?, then the moves between the two.
+  const pk = async () => {
+    const c = await countOrders();
+    return { completed: c.completed, pending: c.pending, printed: c.printed, notPrinted: c.notPrinted, printedOrders: c.printedOrders, notPrintedOrders: c.notPrintedOrders };
+  };
+  type Pk = Awaited<ReturnType<typeof pk>>;
+  const printingStep = async (what: string, run: () => Promise<unknown>, want: Partial<Pk>) => {
+    const before = await pk();
+    await step(what, async () => {
+      const result = (await run()) as { error?: string; fieldErrors?: unknown } | undefined;
+      if (result && (result.error || result.fieldErrors)) return result;
+      return undefined;
+    });
+    const after = await pk();
+    const moved = Object.fromEntries(Object.entries(after).map(([k, v]) => [k, v - before[k as keyof Pk]]).filter(([, v]) => v !== 0));
+    expect(`Orders KPIs after "${what}"`, moved, want);
+  };
+  const combos = [
+    ['C1', TODAY, 'YES', '1'],
+    ['C2', TODAY, 'NO', '2'],
+    ['C3', TODAY, '', '3'],
+    ['C4', '', 'YES', '4'],
+    ['C5', '', 'NO', '5'],
+    ['C6', '', '', '6'],
+  ] as const;
+  const pDesign = (k: string) => `WF${RUN} Print ${k}`;
+  const adminOrder = (k: string, delivered: string, printing: string, quantity: string, id?: string) =>
+    saveOrderAction({}, form({ ...(id ? { id } : {}), customerName: `WF${RUN} Print Customer`, designName: pDesign(k), quantity, actualDeliveryDate: delivered, printingCompleted: printing }));
+  runAs({});
+  await printingStep('Orders Printing KPIs: six orders, every combination — Completed Yes/No/—, Pending Yes/No/— (1…6 slabs)', async () => {
+    for (const [k, delivered, printing, quantity] of combos) await adminOrder(k, delivered, printing, quantity);
+  }, { completed: 3, pending: 3, printed: 1 + 2 + 3 + 4, notPrinted: 5 + 6, printedOrders: 4, notPrintedOrders: 2 });
+  const designsIn = async (view: 'printed' | 'notPrinted') =>
+    (await listOrdersInView(view)).map((o) => o.designName).filter((d) => d?.startsWith(`WF${RUN} Print`)).sort();
+  expect('…the drill-downs hold exactly those orders', [await designsIn('printed'), await designsIn('notPrinted')],
+    [['C1', 'C2', 'C3', 'C4'].map(pDesign), ['C5', 'C6'].map(pDesign)]);
+  runAs(OPERATOR);
+  await printingStep('Orders (Chromia Operator): a pending order, Printing No → Yes — 5 slabs move to Printing Completed', async () =>
+    saveOrderAction({}, form({ id: (await orderNamed(pDesign('C5')))!.id, printingCompleted: 'YES' })), { printed: 5, notPrinted: -5, printedOrders: 1, notPrintedOrders: -1 });
+  await printingStep('Orders (Chromia Operator): a pending order, printing not chosen, gets its Actual Delivery Date — Completed, so Printing Completed', async () =>
+    saveOrderAction({}, form({ id: (await orderNamed(pDesign('C6')))!.id, actualDeliveryDate: TODAY })),
+    { completed: 1, pending: -1, printed: 6, notPrinted: -6, printedOrders: 1, notPrintedOrders: -1 });
+  runAs({});
+  await printingStep('Orders (admin): a pending order, Printing Yes → No — back to Not Printing', async () =>
+    adminOrder('C4', '', 'NO', '4', (await orderNamed(pDesign('C4')))!.id), { printed: -4, notPrinted: 4, printedOrders: -1, notPrintedOrders: 1 });
+  await printingStep('Orders (admin): a completed order marked Yes, its delivery date cleared — Pending, still Printing Completed', async () =>
+    adminOrder('C1', '', 'YES', '1', (await orderNamed(pDesign('C1')))!.id), { completed: -1, pending: 1 });
+  await printingStep('Orders (admin): a completed order marked No, its delivery date cleared — Pending and Not Printing', async () =>
+    adminOrder('C2', '', 'NO', '2', (await orderNamed(pDesign('C2')))!.id), { completed: -1, pending: 1, printed: -2, notPrinted: 2, printedOrders: -1, notPrintedOrders: 1 });
+  await printingStep('Orders (admin): a quantity corrected 3 → 30 on a completed order — Printing Completed +27 slabs', async () =>
+    adminOrder('C3', TODAY, '', '30', (await orderNamed(pDesign('C3')))!.id), { printed: 27 });
+  await printingStep('Orders (admin): the six orders deleted — every KPI back where it was', async () => {
+    for (const [k] of combos) await deleteOrderAction({}, form({ id: (await orderNamed(pDesign(k)))!.id }));
+  }, { completed: -2, pending: -4, printed: -(1 + 30 + 5 + 6), notPrinted: -(2 + 4), printedOrders: -4, notPrintedOrders: -2 });
 
   // ── Clearing a value entered by mistake (change 4, 1 Dec 2026) ─────────
   // As the Chromia Operator: every step below is theirs to do.

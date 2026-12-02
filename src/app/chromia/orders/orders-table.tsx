@@ -9,6 +9,7 @@ import {
   ORDER_INITIATED_BY_LABEL,
   ORDER_STATUS_LABELS,
   printingChoiceOf,
+  printingShownOf,
   printingStatusLabel,
   quantityTotal,
   type OrderStatus,
@@ -142,7 +143,7 @@ export function OrdersTable({
               <td className={td}>{row.finishingType ?? dash}</td>
               <td className={`${td} whitespace-nowrap`}>{row.requestedDeliveryDate ? dateFmt.format(row.requestedDeliveryDate) : dash}</td>
               <td className={`${td} whitespace-nowrap`} data-printing-status={printingChoiceOf(row.printingCompleted)}>
-                <PrintingStatus printingCompleted={row.printingCompleted} />
+                <PrintingStatus printingCompleted={printingShownOf(row)} />
               </td>
               <td className={`${td} whitespace-nowrap`}>{row.actualDeliveryDate ? dateFmt.format(row.actualDeliveryDate) : '--'}</td>
               <td className={tdMuted}>{row.personInCharge ?? dash}</td>

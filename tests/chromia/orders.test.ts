@@ -151,9 +151,11 @@ describe('Orders — the page', () => {
     expect(page).toMatch(/Total Completed Orders/);
     expect(page).toMatch(/Total Pending Orders/);
     // Both KPI cards open their orders (19 Nov 2026).
-    expect(page).toMatch(/\(\['completed', 'pending'\] as const\)\.map\(\(kpi\) => \{/);
+    // Four KPIs since 2 Dec 2026: the two order counts, then the two Printing Status slab counts.
+    expect(page).toMatch(/\(\['completed', 'pending', 'printed', 'notPrinted'\] as const\)\.map\(\(kpi\) => \{/);
     expect(page).toMatch(/'Click to See Orders'/);
-    expect(page).toMatch(/title=\{ORDER_VIEW_LABELS\[view\]\}/);
+    // A slab KPI's list adds its slab total to the title (2 Dec 2026).
+    expect(page).toMatch(/title=\{KPI\[view\]\.slabs \? `\$\{ORDER_VIEW_LABELS\[view\]\} — \$\{counts\[view\]\} slabs` : ORDER_VIEW_LABELS\[view\]\}/);
   });
 
   it('ORDERS has the columns asked for, in order, then Action after Status (19 Nov 2026)', () => {
@@ -228,8 +230,10 @@ describe('Orders — kept apart from every slab workflow', () => {
   });
 
   it('no other Chromia page, count or report reads an order', () => {
+    // The consistency audit (a check script, run by npm run audit:chromia and
+    // the workflow — never a page) holds the Orders KPIs to their rows too (2 Dec 2026).
     const others = [...sources('src/app/'), ...sources('src/lib/'), ...sources('src/components/')].filter(
-      (f) => !orderFiles.includes(f) && !f.includes('api/chromia/order-photo'),
+      (f) => !orderFiles.includes(f) && !f.includes('api/chromia/order-photo') && !f.endsWith('server/audit/consistency.ts'),
     );
     for (const file of others) expect(read(file), file).not.toMatch(/chromiaOrder|order-repository|ORDER_PHOTO_MODEL/);
   });

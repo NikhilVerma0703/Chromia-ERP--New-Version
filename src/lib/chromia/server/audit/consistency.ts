@@ -31,6 +31,8 @@ import {
 } from '@/lib/chromia/server/repositories/stockyard-repository';
 import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-slabs';
 import { listTrimmingRecords, trimmingPlaceSlabIds } from '@/lib/chromia/server/repositories/trimming-repository';
+import { countOrders, listOrders, listOrdersInView } from '@/lib/chromia/server/repositories/order-repository';
+import { printingKpiOf, quantityTotal } from '@/lib/chromia/orders';
 
 /**
  * THE CHROMIA CONSISTENCY AUDIT (28 Oct 2026, change 10).
@@ -338,6 +340,26 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
       })
       .map((s) => s.slabNo),
   );
+
+  // ── Orders Dashboard: the four KPIs (Printing Status added 2 Dec 2026) ──
+  const [orderCounts, allOrders, pendingOrders, completedOrders, printedOrders, notPrintedOrders] = await Promise.all([
+    countOrders(),
+    listOrders(),
+    listOrdersInView('pending'),
+    listOrdersInView('completed'),
+    listOrdersInView('printed'),
+    listOrdersInView('notPrinted'),
+  ]);
+  same('Orders: Completed + Pending = every order', allOrders.length, orderCounts.completed + orderCounts.pending);
+  same('Orders: Completed card = its rows', orderCounts.completed, completedOrders.length);
+  same('Orders: Pending card = its rows', orderCounts.pending, pendingOrders.length);
+  same('Orders: Total Printing Completed = the slabs of its rows', orderCounts.printed, quantityTotal(printedOrders));
+  same('Orders: Total Not Printing = the slabs of its rows', orderCounts.notPrinted, quantityTotal(notPrintedOrders));
+  same('Orders: Printing Completed + Not Printing = every order’s slabs', quantityTotal(allOrders), orderCounts.printed + orderCounts.notPrinted);
+  same('Orders: Printing Completed + Not Printing = every order, each once', allOrders.length, printedOrders.length + notPrintedOrders.length);
+  none('Orders: Printing Completed rows are by its rule', printedOrders.filter((o) => printingKpiOf(o) !== 'printed').map((o) => o.id));
+  none('Orders: Not Printing rows are by its rule', notPrintedOrders.filter((o) => printingKpiOf(o) !== 'notPrinted').map((o) => o.id));
+  none('Orders: every Completed Order is Printing Completed', completedOrders.filter((o) => printingKpiOf(o) !== 'printed').map((o) => o.id));
 
   // Stock Date = Production Date (2 Dec 2026): every stock entry, open or released, of every slab.
   const stockDates = await prisma.chromiaStockEntry.findMany({

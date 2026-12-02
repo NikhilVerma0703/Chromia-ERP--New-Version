@@ -1,5 +1,7 @@
+import type { Prisma } from '@prisma/client';
+
 import { prisma } from '@/lib/chromia/db';
-import { orderStatusOf, type OrderStatus } from '@/lib/chromia/orders';
+import { orderStatusOf, type OrderStatus, type OrderView, type PrintingKpi } from '@/lib/chromia/orders';
 
 /** entry_photo rows of an order's Reference Photo carry this model name. */
 export const ORDER_PHOTO_MODEL = 'ChromiaOrder';
@@ -89,18 +91,54 @@ export async function listCompletedOrders(): Promise<OrderRow[]> {
   return rows.map(toRow);
 }
 
+/**
+ * The Printing Status KPIs' conditions (2 Dec 2026, change 3) — printingKpiOf
+ * (orders.ts) as a query: Printing Completed is a Completed Order or a Pending
+ * one marked Yes; Not Printing is everything else. Disjoint, and together
+ * every order.
+ */
+export const PRINTING_WHERE: Record<PrintingKpi, Prisma.ChromiaOrderWhereInput> = {
+  printed: { OR: [{ actualDeliveryDate: { not: null } }, { printingCompleted: true }] },
+  notPrinted: { actualDeliveryDate: null, OR: [{ printingCompleted: false }, { printingCompleted: null }] },
+};
+
 /** A KPI's list: the very rows its card counts, the screen and the Excel alike. */
-export function listOrdersInView(view: 'pending' | 'completed'): Promise<OrderRow[]> {
-  return view === 'pending' ? listPendingOrders() : listCompletedOrders();
+export async function listOrdersInView(view: OrderView): Promise<OrderRow[]> {
+  if (view === 'pending') return listPendingOrders();
+  if (view === 'completed') return listCompletedOrders();
+  const rows = await prisma.chromiaOrder.findMany({ where: PRINTING_WHERE[view], orderBy: LATEST_FIRST });
+  return rows.map(toRow);
 }
 
-/** The two Dashboard KPIs. Together they are every order. */
-export async function countOrders(): Promise<{ completed: number; pending: number }> {
-  const [completed, pending] = await Promise.all([
+/**
+ * The four Dashboard KPIs. Completed and Pending count ORDERS (together, every
+ * order); Printing Completed and Not Printing count SLABS — the Quantity of
+ * Slabs of their orders (2 Dec 2026), with how many orders that is.
+ */
+export async function countOrders(): Promise<{
+  completed: number;
+  pending: number;
+  printed: number;
+  notPrinted: number;
+  printedOrders: number;
+  notPrintedOrders: number;
+}> {
+  const slabs = (where: Prisma.ChromiaOrderWhereInput) =>
+    prisma.chromiaOrder.aggregate({ where, _sum: { quantity: true }, _count: { _all: true } });
+  const [completed, pending, printed, notPrinted] = await Promise.all([
     prisma.chromiaOrder.count({ where: { actualDeliveryDate: { not: null } } }),
     prisma.chromiaOrder.count({ where: { actualDeliveryDate: null } }),
+    slabs(PRINTING_WHERE.printed),
+    slabs(PRINTING_WHERE.notPrinted),
   ]);
-  return { completed, pending };
+  return {
+    completed,
+    pending,
+    printed: printed._sum.quantity ?? 0,
+    notPrinted: notPrinted._sum.quantity ?? 0,
+    printedOrders: printed._count._all,
+    notPrintedOrders: notPrinted._count._all,
+  };
 }
 
 export async function loadOrder(id: string): Promise<OrderRow | null> {

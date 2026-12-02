@@ -28,13 +28,50 @@ export const ORDER_FINISHING_OPTIONS = ['Polishing', 'Leather', 'Honed'] as cons
 export const PENDING_VIEW = 'pending' as const;
 /** …and Completed Orders this one (19 Nov 2026). */
 export const COMPLETED_VIEW = 'completed' as const;
-export const ORDER_VIEWS = [PENDING_VIEW, COMPLETED_VIEW] as const;
+/** The two Printing Status KPIs (2 Dec 2026, change 3): see printingKpiOf. */
+export const PRINTED_VIEW = 'printed' as const;
+export const NOT_PRINTED_VIEW = 'notPrinted' as const;
+export const ORDER_VIEWS = [PENDING_VIEW, COMPLETED_VIEW, PRINTED_VIEW, NOT_PRINTED_VIEW] as const;
 export type OrderView = (typeof ORDER_VIEWS)[number];
 
 export const ORDER_VIEW_LABELS: Record<OrderView, string> = {
   pending: 'Pending Orders',
   completed: 'Completed Orders',
+  printed: 'Printing Completed',
+  notPrinted: 'Not Printing',
 };
+
+/**
+ * PRINTING STATUS KPIs (change 3, 2 Dec 2026, the owner). Every order is in
+ * exactly ONE of the two:
+ *
+ *   printed     Total Printing Completed — a Completed Order (it has an Actual
+ *               Delivery Date, so it was dispatched: printing done whatever
+ *               Printing Completed? says), or a Pending Order already marked
+ *               Printing Completed = Yes;
+ *   notPrinted  Total Not Printing — every other order: no Actual Delivery
+ *               Date, and Printing Completed? is No or not chosen yet.
+ *
+ * So an order is never counted twice, and printed + notPrinted is every
+ * order. Both KPIs count SLABS — the orders' Quantity of Slabs added up
+ * (quantityTotal); an order with no quantity is listed but adds none.
+ */
+export type PrintingKpi = typeof PRINTED_VIEW | typeof NOT_PRINTED_VIEW;
+
+export function printingKpiOf(order: { actualDeliveryDate: Date | string | null | undefined; printingCompleted: boolean | null | undefined }): PrintingKpi {
+  return order.actualDeliveryDate || order.printingCompleted === true ? PRINTED_VIEW : NOT_PRINTED_VIEW;
+}
+
+/**
+ * The Printing Status a table and the Excel SHOW (2 Dec 2026): a Completed
+ * Order was dispatched, so its printing is done — "Printing Completed" —
+ * whatever was chosen before; otherwise the order's own choice. So a row in
+ * the Printing Completed list never reads "NOT Completed". The stored choice,
+ * and the form that edits it, are unchanged.
+ */
+export function printingShownOf(order: { actualDeliveryDate: Date | string | null | undefined; printingCompleted: boolean | null | undefined }): boolean | null {
+  return order.actualDeliveryDate ? true : (order.printingCompleted ?? null);
+}
 
 /** The view a query names, or null. */
 export function parseOrderView(value: string | string[] | undefined): OrderView | null {
@@ -354,7 +391,7 @@ export function orderExportMatrix(
     row.thicknessMm === null ? '' : format.thickness(row.thicknessMm),
     row.finishingType ?? '',
     row.requestedDeliveryDate ? format.day(row.requestedDeliveryDate) : '',
-    printingStatusLabel(row.printingCompleted) ?? '',
+    printingStatusLabel(printingShownOf(row)) ?? '',
     row.actualDeliveryDate ? format.day(row.actualDeliveryDate) : '--',
     row.personInCharge ?? '',
     row.remarks ?? '',
@@ -368,5 +405,6 @@ export function orderExportMatrix(
 
 /** `chromia-pending-orders_2026-11-19.xlsx` — the list and the plant day it was taken. */
 export function orderExportFileName(view: OrderView, now: Date = new Date()): string {
-  return `chromia-${view}-orders_${toPlantDateInput(now)}.xlsx`;
+  const name = view === 'notPrinted' ? 'not-printed' : view;
+  return `chromia-${name}-orders_${toPlantDateInput(now)}.xlsx`;
 }

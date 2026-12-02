@@ -9,6 +9,7 @@ Built on `main` at `aa894ac` (the 30 Nov round), on branch `chromia-round-02-12-
 |---|--------|-------|
 | 1 | Stockyard: Stock Outcome on any past date up to today (IST); Stock Date = Production Date for new and existing records, and in the In Stock Excel | Done |
 | 2 | Complete editing: every outcome date (Dispatch, Approved, Sample Cutting) editable, Stock Date shown; Slab Records Edit changes any outcome of a dispatched, approved or cut slab, plus Outcome after QC | Done |
+| 3 | Orders Dashboard: Total Printing Completed and Total Not Printing, counting slabs, clickable with drill-downs and Excel, for operators and higher roles | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -165,3 +166,74 @@ None (no schema change, no migration). Corrections write the existing dispatch, 
 - After the port, as chromia@:
   - Dispatched → Edit → correct a Dispatch Date;
   - Slab Records → Edit on a dispatched slab → Grade C → Trimming. Dispatched drops by one and Trimming rises by one.
+
+---
+
+### Change #3: Orders Dashboard — Total Printing Completed and Total Not Printing
+
+#### Requirement (as given)
+
+> Add two KPIs to the Orders Dashboard, for Chromia Operators and higher-level users alike: **Total Printing Completed** and **Total Not Printing**. **Both count the number of slabs.**
+>
+> - **Total Printing Completed:** every Completed Order (dispatched) counts automatically, plus every Pending Order (no Actual Delivery Date) already marked Printing Completed; no order counted twice.
+> - **Total Not Printing:** every order not yet marked Printing Completed, pending orders with printing still incomplete included.
+>
+> Accurate and dynamic for both roles; both clickable, with drill-down tables of exactly the orders counted; in step with Printing Status and Delivery Status. Keep the existing Dashboard, permissions and the tablet UI. Verify every combination of Pending/Completed and Printing Completed/Not Completed — no wrong counts or double counting.
+
+#### What was there (analysed first)
+
+- Two KPIs, Total Completed Orders (an Actual Delivery Date) and Total Pending Orders (none), each counting **orders**. Each opens its orders, with a Total of Quantity of Slabs row and an Excel download.
+- The Chromia Operator sees both without Customer Name and Order Initiated By.
+- Printing Completed? is a stored Yes / No / not chosen, shown as the Printing Status column. Nothing tied it to the Delivery Status, so a delivered order could still read "Printing NOT Completed".
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **The rule (`printingKpiOf`), every order in exactly one KPI:**
+
+  | Delivery Status | Printing Completed? | KPI |
+  |---|---|---|
+  | Completed (Actual Delivery Date) | Yes / No / not chosen | Total Printing Completed |
+  | Pending | Yes | Total Printing Completed |
+  | Pending | No / not chosen | Total Not Printing |
+
+- **Both count slabs:** the Quantity of Slabs of their orders added up. The card shows "slabs · N orders" under the number. An order with no quantity is listed but adds no slabs.
+- **Drill-downs:** a click opens exactly those orders (title "Printing Completed — 19 slabs"), with the Total row equal to the card and an Excel download (`chromia-printed-orders_…`, `chromia-not-printed-orders_…`). Both roles get the same lists; the operator's still have no Customer Name or Order Initiated By, and Delete stays the higher roles'.
+- **Printing Status shown in step with the KPI:** a Completed Order reads "Printing Completed" in every table and Excel, since it was dispatched. A pending order shows its own choice. The stored choice and the form are unchanged.
+- **Layout:** four cards, two a row on a tablet and four from a laptop up (1280 px).
+
+#### Implemented
+
+- `src/lib/chromia/orders.ts` — `printed` / `notPrinted` views, `printingKpiOf`, `printingShownOf`, file names.
+- `src/lib/chromia/server/repositories/order-repository.ts` — `PRINTING_WHERE` (the rule as a query); `listOrdersInView` for all four; `countOrders` adds the slab sums and order counts.
+- `src/app/chromia/orders/page.tsx` — the two cards and their lists; `orders-table.tsx` and the Excel show `printingShownOf`; `api/chromia/orders-export/route.ts` takes the two views.
+- `src/lib/chromia/server/audit/consistency.ts` — 10 Orders checks:
+  - each card equals its rows (slabs or orders);
+  - Printing Completed + Not Printing = every order's slabs, and every order once;
+  - each list's rows follow the rule;
+  - every Completed Order is Printing Completed.
+- Tests:
+  - `tests/chromia/orders-printing.test.ts` (new, 11 tests: all six combinations, no double counting, the slab sums, the shown status, the query and the page);
+  - `orders.test.ts` updated: the four cards, the list title, and the audit allowed to read orders.
+- Workflow, 8 steps on real orders:
+  - six orders, one per combination (1…6 slabs): Printing Completed +10 slabs (4 orders), Not Printing +11 (2);
+  - as the Chromia Operator: Pending No → Yes (+5 / −5), then an Actual Delivery Date on a "not chosen" order (+6 / −6, Completed +1);
+  - as admin: Yes → No (−4 / +4); a completed Yes order's delivery date cleared (stays Printing Completed); a completed No order's cleared (−2 / +2); a quantity 3 → 30 (+27);
+  - then all deleted, every KPI back where it was.
+
+#### Database
+
+None (computed from `chromia_order`).
+
+#### Verified
+
+- **Browser, tablet 768 × 1024, test database (3 demo orders, removed afterwards):**
+  - **As the Chromia Operator:** four cards, two a row — Completed 2, Pending 3, Printing Completed **19 slabs · 3 orders**, Not Printing **5 slabs · 2 orders**.
+  - The Printing Completed list held the 3 orders with Total 19, every row "Printing Completed" (the delivered order marked No included), and no customer columns.
+  - The Not Printing Excel held its 2 orders, Total 5.
+  - **As admin:** the same numbers, with Customer Name, Order Initiated By and Delete.
+- **Tests:** typecheck clean; Vitest 738 (UTC and IST); node tests 82; workflows 172 steps, the full audit after each; attendance 40; audit 124 checks (test and local databases).
+
+#### Main ERP notes
+
+- Port the files above; no migration.
+- After the port, as chromia@ and as an in-charge: the Orders Dashboard shows four cards, and Total Printing Completed + Total Not Printing = the Total of Quantity of Slabs of every order.

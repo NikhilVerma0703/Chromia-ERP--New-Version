@@ -56,7 +56,7 @@ export const GET = withErrorHandling(async (request: NextRequest) => {
   const withCustomer = chromiaHasFullOrderAccess(await currentUser());
 
   const view = parseOrderView(request.nextUrl.searchParams.get('view') ?? undefined);
-  if (!view) return new Response('Choose Pending or Completed orders', { status: 400 });
+  if (!view) return new Response('Choose Pending, Completed, Printing Completed or Not Printing orders', { status: 400 });
 
   const rows = await listOrdersInView(view);
   const { body, total } = orderExportMatrix(

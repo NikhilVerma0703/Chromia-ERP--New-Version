@@ -286,21 +286,21 @@ async function main() {
   expect('status', (await statusOf(n('5'))).label, 'Ready for Recalibration');
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     const ord = ['1st', '2nd', '3rd', '4th', '5th'][attempt - 1];
-    // Ready is the FIRST send only: a repeat send leaves it as it is.
-    await step(`Attempt ${attempt}: sent`, () => recalibrationForm(n('5'), { sentDate: TODAY }), { ...(attempt === 1 ? { ready: -1 } : {}), sent: 1, pending: 1, out: 1 });
+    // Ready is every attempt waiting to be sent (2 Dec 2026, change 5).
+    await step(`Attempt ${attempt}: sent`, () => recalibrationForm(n('5'), { sentDate: TODAY }), { ready: -1, sent: 1, pending: 1, out: 1 });
     expect(`attempt ${attempt} out`, await statusOf(n('5')), { status: 'OUT_FOR_RECALIBRATION', location: 'EXTERNAL_FACILITY', label: `Sent for ${ord} Time Recalibration` });
-    await step(`Attempt ${attempt}: received`, () => recalibrationForm(n('5'), { receivedDate: TODAY }), { received: 1, pending: -1, out: -1, ...(attempt === 1 ? { returned: 1 } : {}), available: 1 });
+    await step(`Attempt ${attempt}: received`, () => recalibrationForm(n('5'), { receivedDate: TODAY }), { received: 1, pending: -1, out: -1, returned: 1, available: 1 });
     expect(`attempt ${attempt} back`, await statusOf(n('5')), { status: 'RECEIVED_FROM_RECALIBRATION', location: 'YARD', label: `Received from the ${ord} Time Recalibration — Reprinting Awaiting` });
-    // Reprinted: off "Available after Recalibration", but it stays in "Received"
-    // for good — received once, counted once (change 7, 1 Dec 2026).
+    // Reprinted: off "Available after Recalibration", but still in "Received"
+    // until its QC (2 Dec 2026, change 5).
     await step(`Attempt ${attempt}: back on the line`, () => recalibrationForm(n('5'), { inTime: '11:00' }), { recalibration: -1, inProcessing: 1, available: -1 });
     expect(`attempt ${attempt} in processing`, (await statusOf(n('5'))).label, `${ord} Recalibration Completed — QC Awaiting`);
     if (attempt < 5) {
-      await step(`Attempt ${attempt}: QC Grade C again — Need the next`, () => recalibrationForm(n('5'), { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' }), { recalibration: 1, inProcessing: -1, recalibrated: 1 });
+      await step(`Attempt ${attempt}: QC Grade C again — Need the next`, () => recalibrationForm(n('5'), { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' }), { recalibration: 1, inProcessing: -1, returned: -1, ready: 1 });
       expect(`after attempt ${attempt}`, (await statusOf(n('5'))).label, `Need ${['2nd', '3rd', '4th', '5th'][attempt - 1]} Time Recalibration`);
     }
   }
-  await step('After the 5th: Grade C again — written off', () => recalibrationForm(n('5'), { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' }), { recalibration: 1, inProcessing: -1 });
+  await step('After the 5th: Grade C again — written off', () => recalibrationForm(n('5'), { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' }), { recalibration: 1, inProcessing: -1, returned: -1 });
   // The whole history of one slab, five times over: 5 records, 5 sends, 5 receipts.
   expect('Overall Status counts every attempt of …5', await (async () => {
     const t = await prisma.chromiaRecalibrationCycle.findMany({ where: { slab: { slabNo: n('5') } } });
@@ -310,7 +310,7 @@ async function main() {
 
   await step('QC: Grade C → Recalibration (a second slab)', () => enter(n('6'), { grade: 'C', disposition: 'RECALIBRATION', reason: 'Half Print' }), { produced: 1, recalibration: 1, recalibrated: 1, ready: 1, todayProduced: 1 });
   await step('…sent and received in one save', () => recalibrationForm(n('6'), { sentDate: TODAY, receivedDate: TODAY }), { ready: -1, sent: 1, received: 1, returned: 1, available: 1 });
-  await step('…its new pass, graded A → Stock: cleared into Current Stock', () => recalibrationForm(n('6'), { inTime: '12:00', grade: 'A' }), { recalibration: -1, stock: 1, available: -1 });
+  await step('…its new pass, graded A → Stock: cleared into Current Stock', () => recalibrationForm(n('6'), { inTime: '12:00', grade: 'A' }), { recalibration: -1, stock: 1, returned: -1, available: -1 });
   expect('cleared', (await statusOf(n('6'))).status, 'IN_STOCK');
   await step('…and dispatched from the Stockyard', () => sent(n('6'), 'DISPATCH'), { stock: -1, dispatched: 1 });
 
@@ -371,7 +371,7 @@ async function main() {
     await recalibrationForm(n('7'), { sentDate: TODAY, receivedDate: TODAY });
     await recalibrationForm(n('7'), { inTime: '12:00' });
     return recalibrationForm(n('7'), { grade: 'C', disposition: 'TRIMMING' });
-  }, { sent: 1, received: 1, ready: -1, returned: 1, recalibration: -1, trimming: 1 });
+  }, { sent: 1, received: 1, ready: -1, recalibration: -1, trimming: 1 });
   expect('its outcome is Trimming, with a Trimming record; its trip stays in the history', [
     (await prisma.chromiaSlab.findUniqueOrThrow({ where: { slabNo: n('7') }, select: { currentDisposition: true } })).currentDisposition,
     await prisma.chromiaTrimming.count({ where: { slab: { slabNo: n('7') } } }),
@@ -494,7 +494,7 @@ async function main() {
   ], [0, { recalibrationCount: 0, isRecalibrationOut: false }, true]);
   await step('Edit: Stock → Recalibration again', () => correct(e, 'C', 'RECALIBRATION', 'Pinholes'), { stock: -1, recalibration: 1, recalibrated: 1, ready: 1 });
   await step('…sent and received', () => recalibrationForm(e, { sentDate: TODAY, receivedDate: TODAY }), { ready: -1, sent: 1, received: 1, returned: 1, available: 1 });
-  await step('Edit once it is back: Recalibration → Stock (Grade A) — its next pass, graded', () => correct(e, 'A', 'STOCK'), { recalibration: -1, stock: 1, available: -1 });
+  await step('Edit once it is back: Recalibration → Stock (Grade A) — its next pass, graded', () => correct(e, 'A', 'STOCK'), { recalibration: -1, stock: 1, returned: -1, available: -1 });
   expect('the trip stays, restarted; the slab is on its 2nd pass, in stock', [
     (await trips(e)).map((t) => [t.attemptNumber, Boolean(t.sentDate), Boolean(t.receivedDate), Boolean(t.restartedAt)]),
     (await prisma.chromiaSlab.findUniqueOrThrow({ where: { slabNo: e }, select: { currentCycleNumber: true, status: true } })),
@@ -503,7 +503,7 @@ async function main() {
   await step('Edit: Stock → Trimming (Grade C) for a slab that has been to recalibration', () => correct(e, 'C', 'TRIMMING'), { stock: -1, trimming: 1 });
   expect('in Trimming', [(await statusOf(e)).label, await prisma.chromiaTrimming.count({ where: { slab: { slabNo: e } } })], ['Moved to Trimming — Grade C', 1]);
   // Waiting for its 2nd send: a new record, but not "Ready" (first send only).
-  await step('Edit: Trimming → Recalibration on its 2nd pass — the 2nd attempt waits', () => correct(e, 'C', 'RECALIBRATION', 'Pinholes'), { trimming: -1, recalibration: 1, recalibrated: 1 });
+  await step('Edit: Trimming → Recalibration on its 2nd pass — the 2nd attempt waits', () => correct(e, 'C', 'RECALIBRATION', 'Pinholes'), { trimming: -1, recalibration: 1, ready: 1 });
   expect('2nd attempt waiting', (await trips(e)).map((t) => [t.attemptNumber, Boolean(t.sentDate)]), [[1, true], [2, false]]);
   // Complete editing (2 Dec 2026): a slab that has left can have its QC changed on purpose — what came after is undone.
   await step('Edit: a slab cut for samples from the rack — its QC changed on purpose, B → Stock: the cut undone, back in stock', () => correct(n('6'), 'B', 'STOCK'),
@@ -528,10 +528,11 @@ async function main() {
     { sent: 1, pending: 1, ready: -1, out: 1 });
   await trimStep('…received — back, and available (no QC yet)', () => trimForm(tw, { receivedDate: TODAY }),
     { received: 1, pending: -1, out: -1, returned: 1, available: 1 });
-  await trimStep('…QC Grade A → Stock — processed: no longer available; the trimming stays counted', () => trimForm(tw, { grade: 'A' }),
-    { available: -1 }, { trimming: -1, stock: 1 });
+  await trimStep('…QC Grade A → Stock — QC done: out of Received and Available; the trimming stays counted', () => trimForm(tw, { grade: 'A' }),
+    { returned: -1, available: -1 }, { trimming: -1, stock: 1 });
+  // Total Trimming counts the slab once (2 Dec 2026, change 5): a 2nd trimming does not add to it.
   await trimStep('Edit: Stock → Trimming again (Grade C) — a 2nd trimming; the 1st is kept', () => correct(tw, 'C', 'TRIMMING'),
-    { trimmed: 1, ready: 1 }, { stock: -1, trimming: 1 });
+    { ready: 1 }, { stock: -1, trimming: 1 });
   const twRow = await trimRow(tw);
   expect('the record is the 2nd trimming, cleared; the 1st kept with its dates and grade', [
     twRow?.attemptNumber,
@@ -541,11 +542,10 @@ async function main() {
   await trimStep('…2nd trimming sent — both sends counted', () => trimForm(tw, { trimChoice: '20-12', sentDate: TODAY }),
     { sent: 1, pending: 1, ready: -1, out: 1 });
   const found = await loadTrimmingBoard(parseTrimFilters({ slabNo: tw, batchNo: BATCH, baseMaterial: MATERIAL }));
-  expect('Find a Slab: one row for the slab; Total Trimmed lists both attempts', [
+  expect('Find a Slab: one row for the slab; Total Trimming lists the slab once, on its latest trimming', [
     found.rows.map((r) => r.slabNo),
     (await loadTrimmingBoard(parseTrimFilters({ slabNo: tw, view: 'trimmed' }))).rows.map((r) => [r.attemptNumber, r.status]),
-  // One slab, one Current Status (change 5): the earlier attempt's row says where the slab is now.
-  ], [[tw], [[2, 'Sent for Trimming (2 cm → 1.2 cm)'], [1, 'Sent for Trimming (2 cm → 1.2 cm)']]]);
+  ], [[tw], [[2, 'Sent for Trimming (2 cm → 1.2 cm)']]]);
   expect('Find a Slab: a slab number that is not there finds nothing', (await loadTrimmingBoard(parseTrimFilters({ slabNo: `${tw}-none` }))).rows.length, 0);
 
   // ── Search by Slab Number in a Current Status card's list (30 Nov 2026) ─
@@ -606,7 +606,7 @@ async function main() {
   await trimStep('…trimmed, back, QC after trimming Grade C → Recalibration: its waiting record is opened again — Ready', async () => {
     await trimForm(readyTrim, { trimChoice: '30-20', sentDate: TODAY, receivedDate: TODAY });
     return trimForm(readyTrim, { grade: 'C', recalibrationReason: 'Pinholes' });
-  }, { sent: 1, received: 1, ready: -1, returned: 1 }, { trimming: -1, recalibration: 1, ready: 1 });
+  }, { sent: 1, received: 1, ready: -1 }, { trimming: -1, recalibration: 1, ready: 1 });
   expect('…the same 1st attempt, waiting again', [(await statusOf(readyTrim)).label, await tripsOf(readyTrim)],
     ['Ready for Recalibration', [[1, 'PENDING_DISPATCH', null, false, null, false]]]);
 
@@ -629,8 +629,8 @@ async function main() {
   // Received from Recalibration → Trimming (Without Printing).
   const backTrim = n('43');
   await step('SENT TO: a slab back from its 1st recalibration', () => backOnce(backTrim), backMoves);
-  await trimStep('SENT TO from Received: Trimming (Without Printing) — off Available (it stays in Received), into Trimming', () => sendOn(backTrim, 'TRIMMING'),
-    { trimmed: 1, ready: 1 }, { recalibration: -1, trimming: 1, available: -1 });
+  await trimStep('SENT TO from Received: Trimming (Without Printing) — off Received and Available, into Trimming', () => sendOn(backTrim, 'TRIMMING'),
+    { trimmed: 1, ready: 1 }, { recalibration: -1, trimming: 1, returned: -1, available: -1 });
   expect('…its trip stays received, closed by SENT TO; it reads Moved to Trimming', [(await statusOf(backTrim)).label, await tripsOf(backTrim)],
     ['Moved to Trimming — Grade C', [[1, 'RECEIVED', 'TRIMMING', true, null, false]]]);
 
@@ -642,7 +642,7 @@ async function main() {
     expect('base material refused', /not a choice/.test(String((await sendOn(rejected, 'BASE_MATERIAL')).error)), true);
   });
   await step('SENT TO from Received: Reject — Crack Slab: Recalibration −1, Rejected Slabs +1', () => sendOn(rejected, 'REJECTED', { rejectionReason: 'CRACK_SLAB' }),
-    { recalibration: -1, available: -1, rejected: 1, rejectedPlace: 1 });
+    { recalibration: -1, returned: -1, available: -1, rejected: 1, rejectedPlace: 1 });
   expect('…a Rejected Slab: Graded C, outcome Rejected, the reason on its trip', [
     (await statusOf(rejected)).label,
     await prisma.chromiaSlab.findUniqueOrThrow({ where: { slabNo: rejected }, select: { status: true, currentGrade: true, currentDisposition: true } }),
@@ -916,7 +916,7 @@ async function main() {
     expect('reprinted and graded A', Boolean(graded.error || graded.fieldErrors), false);
     const refused = await recalibrationForm(cl, { [`trip_1_received`]: '' });
     expect('refused, says why', /moved on since this trip/.test(String(refused.error)), true);
-  }, { available: -1, recalibration: -1, stock: 1 });
+  }, { returned: -1, available: -1, recalibration: -1, stock: 1 });
 
   // Slab Entry's Edit: optional fields saved empty, required ones refused, the QC cleared.
   const ce = n('81');
@@ -1012,7 +1012,7 @@ async function main() {
       await recalibrationForm(s, { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' });
       await recalibrationForm(s, { sentDate: TODAY, receivedDate: TODAY });
     }
-  }, { produced: 5, recalibration: 5, recalibrated: 7, sent: 7, received: 7, returned: 5, available: 5, todayProduced: 5 });
+  }, { produced: 5, recalibration: 5, recalibrated: 5, sent: 7, received: 7, returned: 5, available: 5, todayProduced: 5 });
   const recalView = async (view: string, slabSearch = '') =>
     (await loadRecalibrationBoard(parseBoardFilters({ view, batchNo: BATCH, ...(slabSearch ? { slabSearch } : {}) }), { page: 1, pageSize: 100_000 })).rows;
   const ownerSlabs = [...twice, ...once];
@@ -1027,18 +1027,46 @@ async function main() {
     (await inList('available')).includes(once[0]),
     (await statusOf(once[0])).label,
   ], ['1st Recalibration Completed — QC Awaiting', 5, false, '1st Recalibration Completed — QC Awaiting']);
-  await step('Received vs Available: its QC from the Received list, Grade A → Stock — Received still 5', () => recalibrationForm(once[0], { grade: 'A' }),
-    { inProcessing: -1, stock: 1 });
-  expect('…in Received, reading In Stock', [(await recalView('returned', once[0]))[0]?.current.label, (await inList('returned')).length, (await inList('available')).length], ['In Stock', 5, 4]);
-  await step('Received vs Available: a 2nd-trip slab reprinted too — Available 3, Received 5', () => recalibrationForm(twice[0], { inTime: '11:00' }),
+  // Its QC done, it leaves Received (2 Dec 2026, change 5): Received 4, Available 4.
+  await step('Received vs Available: its QC from the Received list, Grade A → Stock — out of Received', () => recalibrationForm(once[0], { grade: 'A' }),
+    { inProcessing: -1, stock: 1, returned: -1 });
+  expect('…gone from Received, in stock', [(await recalView('returned', once[0])).length, (await inList('returned')).length, (await inList('available')).length, (await statusOf(once[0])).status], [0, 4, 4, 'IN_STOCK']);
+  await step('Received vs Available: a 2nd-trip slab reprinted — Available 3, Received 4', () => recalibrationForm(twice[0], { inTime: '11:00' }),
     { recalibration: -1, inProcessing: 1, available: -1 });
-  expect('…reads 2nd Recalibration Completed — QC Awaiting', (await recalView('returned', twice[0]))[0]?.current.label, '2nd Recalibration Completed — QC Awaiting');
+  expect('…reads 2nd Recalibration Completed — QC Awaiting, in Received', (await recalView('returned', twice[0]))[0]?.current.label, '2nd Recalibration Completed — QC Awaiting');
+  await step('Received vs Available: that slab condemned again, C → Recalibration — out of Received, into Ready for its 3rd attempt', () =>
+    recalibrationForm(twice[0], { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' }), { recalibration: 1, inProcessing: -1, returned: -1, ready: 1 });
+  expect('…Need 3rd Time Recalibration, in Ready', [(await statusOf(twice[0])).label, (await recalView('ready', twice[0])).map((r) => r.slabNo)], ['Need 3rd Time Recalibration', [twice[0]]]);
+  await step('Received vs Available: another slab reprinted, then its QC C → Trimming — Received −1, into Ready for Trimming', async () => {
+    await recalibrationForm(once[2], { inTime: '11:00' });
+    return recalibrationForm(once[2], { grade: 'C', disposition: 'TRIMMING' });
+  }, { recalibration: -1, trimming: 1, returned: -1, available: -1 });
   // Back and waiting, a remark saved alone keeps the last pass's In-time (1 Dec 2026): the empty
   // In-time box is the new pass's, not a clearing.
   await step('Back from recalibration: a remark saved alone — the last pass keeps its In-time', () => recalibrationForm(once[1], { slabRemarks: 'checked' }));
   const kept = await loadSlabRecord(await slabId(once[1]));
   expect('…remark saved, In-time kept, still waiting for reprint', [kept?.remarks, kept?.inTime ? toTimeInput(kept.inTime) : null, (await statusOf(once[1])).status],
     ['checked', '09:30', 'RECEIVED_FROM_RECALIBRATION']);
+  // ── The 17 KPIs, final definitions: outcomes entered by mistake and corrected on Edit (2 Dec 2026, change 5) ──
+  const mistakeR = n('95');
+  await step('Change 5: a slab graded C → Recalibration by mistake — Total Recalibrated +1, Ready +1', () =>
+    enter(mistakeR, { grade: 'C', disposition: 'RECALIBRATION', reason: 'Pinholes' }), { produced: 1, recalibration: 1, recalibrated: 1, ready: 1, todayProduced: 1 });
+  await step('…corrected on Slab Records Edit to B → Stock — it no longer belongs to Recalibration: Total Recalibrated −1, Ready −1', () =>
+    correct(mistakeR, 'B', 'STOCK'), { recalibration: -1, stock: 1, recalibrated: -1, ready: -1 });
+  const mistakeT = n('96');
+  await trimStep('Change 5: a slab graded C → Trimming by mistake — Total Trimming +1, Ready +1', () =>
+    enter(mistakeT, { grade: 'C', disposition: 'TRIMMING' }), { trimmed: 1, ready: 1 }, { produced: 1, trimming: 1, todayProduced: 1 });
+  await trimStep('…corrected on Slab Records Edit to A → Stock before it was sent — gone from Total Trimming and Ready', () =>
+    correct(mistakeT, 'A', 'STOCK'), { trimmed: -1, ready: -1 }, { trimming: -1, stock: 1 });
+  const leftT = n('97');
+  await trimStep('Change 5: another slab C → Trimming, and sent for trimming', async () => {
+    await enter(leftT, { grade: 'C', disposition: 'TRIMMING' });
+    return trimForm(leftT, { trimChoice: '30-20', sentDate: TODAY });
+  }, { trimmed: 1, sent: 1, pending: 1, out: 1 }, { produced: 1, trimming: 1, todayProduced: 1 });
+  await trimStep('…its QC corrected on Slab Records Edit to A → Stock while out — the send stays in history, the slab leaves Sent for Trimming', () =>
+    correct(leftT, 'A', 'STOCK'), { out: -1 }, { trimming: -1, stock: 1 });
+  expect('…still a row of Trimming Records, reading where the slab is now', (await trimRow(leftT))?.status, 'In Stock');
+
   // A Sent Date later than today is refused by the server too, not only by the date box (1 Dec 2026).
   const future = n('89');
   await step('Future Sent Date: a slab graded C → Recalibration — Ready', () => enter(future, { grade: 'C', disposition: 'RECALIBRATION', reason: 'Pinholes' }),

@@ -12,7 +12,7 @@ import { createLogger } from '@/lib/chromia/logger';
 import { registerDay } from '@/lib/chromia/operator-register';
 import { toPlantDateInput } from '@/lib/chromia/plant-time';
 import { earlierEntries, sameSlabNo } from '@/lib/chromia/production-overview';
-import { BOARD_VIEW_LABELS, currentPositionOf } from '@/lib/chromia/recalibration-board';
+import { BOARD_VIEW_LABELS, sentToPositionOf } from '@/lib/chromia/recalibration-board';
 import { ordinal } from '@/lib/chromia/recalibration-flow';
 import { REJECTION_REASON_LABELS, SENT_TO_LABELS, sentToAllowed, sentToDateError } from '@/lib/chromia/recalibration-sent-to';
 import type { RecalibrationSentToInput } from '@/lib/chromia/validation/recalibration-sent-to';
@@ -69,7 +69,8 @@ export async function sendOnFromRecalibration(input: RecalibrationSentToInput, u
     throw new ConflictError(`This row is no longer slab ${input.slabNo}. Reload the page and try again.`);
   }
 
-  const position = currentPositionOf({
+  // Ready (any attempt), or Received still back and not reprinted (2 Dec 2026, change 5).
+  const position = sentToPositionOf({
     id: slab.id,
     disposition: slab.currentDisposition,
     writtenOff: slab.status === SlabStatus.WASTE,

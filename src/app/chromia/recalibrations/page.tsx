@@ -16,7 +16,7 @@ import {
   CURRENT_VIEWS,
   OVERALL_VIEWS,
   hasBoardFilters,
-  currentPositionOf,
+  sentToPositionOf,
   isCurrentView,
   parseBoardFilters,
   type BoardView,
@@ -66,13 +66,13 @@ const CARD_TONE: Record<BoardView, string> = {
 
 /** What each card counts, under its number. */
 const CARD_HINT: Record<BoardView, string> = {
-  recalibrated: 'every recalibration record, repeat attempts included',
+  recalibrated: 'every slab ever sent to recalibration, each once',
   sent: 'every send, repeat attempts included',
   received: 'every receipt, repeat attempts included',
   pending: 'sends not yet received (Sent − Received)',
-  ready: 'slabs awaiting their first send',
+  ready: 'slabs waiting to be sent — any attempt',
   out: 'slabs out now, awaiting receipt',
-  returned: 'every slab received back, any attempt — it stays after reprinting',
+  returned: 'back from recalibration, QC not done yet — reprinted or not',
   available: 'received slabs not yet reprinted',
   rejected: 'slabs rejected after recalibration, not yet reprinted',
 };
@@ -148,8 +148,8 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
         <SectionCard title="Dashboard" accent="brand" padded>
           {(
             [
-              ['OVERALL STATUS', 'All recalibration activity from the beginning — a slab sent twice counts twice.', OVERALL_VIEWS],
-              ['CURRENT STATUS', 'Where each slab is now — every slab counted once; Available counts every receipt, of any attempt, still waiting for reprinting.', CURRENT_VIEWS],
+              ['OVERALL STATUS', 'All recalibration from the beginning — Total Recalibrated counts each slab once; Sent, Received and Pending count every send and receipt (a slab sent twice counts twice).', OVERALL_VIEWS],
+              ['CURRENT STATUS', 'Where each slab is now — each slab in one card; Available is the part of Received not yet reprinted.', CURRENT_VIEWS],
             ] as const
           ).map(([heading, about, views], i) => (
             <section key={heading} aria-labelledby={`recal-${i}`} className={i === 0 ? 'mb-6' : ''}>
@@ -303,8 +303,8 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                       <td className={`${td} whitespace-nowrap`}>
                         <span className={STAGE_CLASS[stageOf(row.state)] ?? ''}>{row.current.label}</span>
                       </td>
-                      {sentToView && currentPositionOf(row.state) !== sentToView ? (
-                        // Received keeps slabs that have moved on (change 7): SENT TO only for one still waiting.
+                      {sentToView && sentToPositionOf(row.state) !== sentToView ? (
+                        // A reprinted slab awaiting its QC is in Received too (change 5): its QC, not SENT TO, moves it.
                         <td className={`${tdMuted} min-w-[31rem]`}>—</td>
                       ) : sentToView ? (
                         <td className={`${td} min-w-[31rem]`}>

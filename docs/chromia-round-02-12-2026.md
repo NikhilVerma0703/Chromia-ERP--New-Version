@@ -11,6 +11,7 @@ Built on `main` at `aa894ac` (the 30 Nov round), on branch `chromia-round-02-12-
 | 2 | Complete editing: every outcome date (Dispatch, Approved, Sample Cutting) editable, Stock Date shown; Slab Records Edit changes any outcome of a dispatched, approved or cut slab, plus Outcome after QC | Done |
 | 3 | Orders Dashboard: Total Printing Completed and Total Not Printing, counting slabs, clickable with drill-downs and Excel, for operators and higher roles | Done |
 | 4 | Orders: Printing Completed? No by default (new and existing orders, migration 0015); Printing Status in green or red, on screen and in Excel; updated at once on Edit | Done |
+| 5 | The 17 Recalibration and Trimming KPIs, final definitions: totals of slabs once and transactions; Ready any attempt; Received only until QC; one card per slab; corrected-away outcomes excluded | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -303,3 +304,117 @@ None (computed from `chromia_order`).
 
 - Port the files above and **run migration 0015 on the production database (backup first)**. It sets every order with no Printing Completed? choice to No.
 - After the port: every order reads green or red, and none reads "—".
+
+---
+
+### Change #5: The 17 Recalibration and Trimming KPIs — Final Definitions
+
+#### Requirement (as given)
+
+> The final clarification of all 17 KPIs. Audit the implementation, the recorded data, the queries and the logic; follow the definitions exactly; leave what is already correct.
+>
+> - **Recalibration Overall:**
+>   - Total Recalibrated = each slab once, ever graded C → Recalibration, whatever became of it, except a slab corrected to another outcome on Slab Records Edit;
+>   - Total Sent / Total Received = every Sent / Received Date, transactions not slabs (4 slabs sent once + 1 sent 5 times = 9);
+>   - Total Pending = Sent − Received.
+> - **Recalibration Current:**
+>   - Ready = slabs waiting to be sent, the next attempt included ("Need 2nd Time Recalibration");
+>   - Sent = out now, any attempt;
+>   - **Received = received and not reprinted, or reprinted and QC awaiting — out once its QC is done**, to Stock / Trimming / Rejected / Ready;
+>   - Available = Received − reprinted;
+>   - Rejected = rejected slabs, in no other active card.
+> - **Trimming:** the same principles; Total Trimming each slab once (a mistaken Trimming corrected away excluded); Sent / Received transactions; Pending; Ready; Sent; **Received from Trimming without slabs whose QC is done**; Available = Received − reprinted.
+> - Historical counts are transactions; current cards are unique slabs in their latest stage. Audit the stored data. Edits, clears and deletes recalculate. Every attempt is supported, and all 17 KPIs, drill-downs, Current Status, Slab Records, reports and Excel stay in step.
+
+#### What was there (audited first — the code and the stored records)
+
+| KPI | Before | Final definition | Action |
+|---|---|---|---|
+| Total Recalibrated | every recalibration **record** (a slab with 5 attempts = 5) | each **slab** once | **corrected** |
+| Total Sent / Received / Pending | transactions; Sent − Received | same | kept |
+| Ready for Recalibration | the **first** send only; a slab waiting for its 2nd–5th send was in **no** card | any attempt | **corrected** |
+| Sent for Recalibration | out now, any attempt | same | kept |
+| Received from Recalibration | every slab **ever** received, kept for good (1 Dec, change 7) | back and its QC not done (reprinted or not) | **corrected** |
+| Available after Recalibration | latest receipt not reprinted | same | kept |
+| Rejected Slabs | rejected, not reprinted since | same — but it was **also** counted in Received | **corrected** (via Received) |
+| Total Trimming (was "Total Trimmed") | every trimming **attempt** | each **slab** once, mistaken entries out | **corrected** |
+| Trimming Sent / Received / Pending | transactions | same | kept |
+| Ready / Sent for Trimming | by the latest attempt | same; a slab corrected out of Trimming must leave them | **corrected** |
+| Received from Trimming | every slab **ever** received (1 Dec, change 7) | back and its QC after trimming not done | **corrected** |
+| Available after Trimming | one row per unprocessed receipt, any attempt | received and not reprinted | **corrected** |
+
+**The stored data**, read before any change:
+- **Local database:** Received from Recalibration showed 2, but one of them, slab 567, is a Rejected Slab and was counted in Received **and** Rejected. The other, 76788, is reprinted and awaiting QC, which is correct.
+- **Test database:** Received showed 1, but that slab (900501) had finished its QC and was in stock. Total Recalibrated showed 2 for a single slab sent twice.
+- No Trimming records existed yet.
+
+**Mistaken outcomes:**
+- A C → Recalibration corrected on Slab Records Edit before its trip came back has no trip left (the correction removes it), so it already dropped out of the history counts.
+- A C → Trimming corrected away kept its Trimming record. It was hidden only when never QC'd: a slab corrected away **while out at trimming** vanished with its real send, and one whose **2nd** trimming was corrected lost its 1st.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **Received from Recalibration** = the slab's latest receipt is **back and not reprinted**, or **reprinted with its QC awaiting** (`awaitingQcAfterReprint`). The QC Report takes it out:
+  - A / B → Stock, Sample Cutting …;
+  - C → Trimming → Ready for Trimming;
+  - C → Recalibration → **Ready** for the next attempt.
+  - SENT TO Trimming / Reject takes it out too.
+  - A Rejected Slab later reprinted from Slab Entry is **new production**, not "Received" again.
+- **Each slab in one card:** Ready, Sent, Received and Rejected never share a slab. Available is the part of Received not yet reprinted.
+- **SENT TO** is offered on Ready (any attempt now) and on Received slabs **not yet reprinted**. A reprinted slab's QC decides where it goes, so its SENT TO shows "—".
+- **Trimming has no reprint apart from its QC:** the QC after trimming opens the slab's next pass and grades it in one save. So a trimmed slab is never "reprinted, QC awaiting", and **Available after Trimming equals Received from Trimming**. They differ only if a separate reprint step is added to Trimming, which this change does not invent.
+- **A slab corrected out of Trimming on Slab Records:**
+  - a trimming **never sent** was a mistaken entry: it counts nowhere and the record stays out of the table;
+  - a trimming that **was sent** happened: its send and receipt stay in Total Sent / Received, and the slab stays in Total Trimming and in Trimming Records (reading where it is now), but **in no Current card**.
+- **The "Total Trimmed Slabs" card is now "Total Trimming Slabs"**, your wording.
+- **No data was changed.** Every KPI is computed from the saved trips and attempts, and the excess and missing records were rules, not bad rows. Edits, clears and deletes recalculate at once.
+
+#### Implemented
+
+- `src/lib/chromia/recalibration-board.ts`:
+  - Total Recalibrated per slab (`recalibratedSlab`); Ready any attempt;
+  - Received = back or reprinted, QC awaiting (`awaitingQcAfterReprint`);
+  - `sentToPositionOf`; one slab per card.
+- `src/lib/chromia/server/services/recalibration-sent-to-service.ts`, `src/app/chromia/recalibrations/page.tsx` — SENT TO by `sentToPositionOf`; the card hints.
+- `src/lib/chromia/trimming-board.ts`:
+  - Total Trimming per slab;
+  - `movedOn` / `countedAttempts` (mistaken entries out; corrected slabs out of the Current cards);
+  - Received / Available = back, QC after trimming not done.
+- `src/lib/chromia/server/repositories/trimming-repository.ts` — a corrected-away slab with a real trimming keeps its row. `src/app/chromia/trimming/page.tsx` — the card hints.
+- `src/lib/chromia/server/audit/consistency.ts` — every definition checked against the data independently:
+  - Recalibrated = slabs with a record; Sent / Received = every date;
+  - Ready = every slab waiting; Received = back + reprinted awaiting QC; Available = Received − reprinted;
+  - no slab in two cards; no QC-done slab in Received; Tracking waiting = Ready;
+  - the Trimming equivalents, and no corrected-away slab in a Trimming Current card.
+- Tests:
+  - `recalibration-board.test.ts` — the final definitions, your example (5 slabs, 4 sent once and 1 sent 5 times → Recalibrated 5, Sent 9, Received 9), Received until QC then to Stock / Trimming / Ready / Rejected, all five attempts;
+  - `recalibration-sent-to.test.ts`;
+  - `trimming-board.test.ts` — the final definitions and the corrected-away cases.
+- Workflow: every step's expected movements updated to the final definitions, plus new steps on real records:
+  - a slab back after its 2nd trip reprinted, then condemned again → out of Received, into Ready as "Need 3rd Time Recalibration";
+  - another reprinted, then QC C → Trimming → out of Received and Available;
+  - a slab graded C → Recalibration by mistake, corrected to B → Stock → Total Recalibrated −1, Ready −1;
+  - a C → Trimming by mistake corrected before sending → Total Trimming −1, Ready −1;
+  - a slab corrected out of Trimming while out → its send stays counted, Sent for Trimming −1, still a Trimming row reading "In Stock".
+
+#### Database
+
+None (no schema change, no data change — the KPIs are computed from the saved records).
+
+#### Verified
+
+- **The stored data after the change:**
+  - Local database: Total Recalibrated 2 slabs, Sent 2, Received 2, Pending 0; Ready 0, Sent 0, **Received 1** (76788, reprinted, QC awaiting), Available 0, **Rejected 1** (567, no longer also in Received).
+  - Test database: Total Recalibrated **1** slab (sent twice: Sent 2, Received 2), Received **0** (its QC done, in stock).
+- **Browser, tablet 768 × 1024, the local database:** those exact numbers on the Recalibration Dashboard. The Received list holds 76788 reading "1st Recalibration Completed — QC Awaiting", with Edit (its QC) and SENT TO "—".
+- **Tests:** typecheck clean; Vitest 743 (UTC and IST); node tests 82; workflows **184 steps**, the full audit after each; attendance 40; audit **136 checks** (test and local databases).
+
+#### Main ERP notes
+
+- Port the files above; no migration.
+- After the port, expect on the production data:
+  - Total Recalibrated Slabs **lower** than before (slabs, not records);
+  - Received from Recalibration **lower** (only slabs whose QC is not done);
+  - Ready **higher** (repeat attempts waiting);
+  - Total Trimming per slab.
+- That is the requested logic, not a data change.

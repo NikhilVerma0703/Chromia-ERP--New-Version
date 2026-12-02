@@ -41,7 +41,7 @@ const board: TrimBoardRecord[] = [
 describe('Trimming Dashboard — eight KPIs (21 Nov 2026)', () => {
   it('has the owner’s eight cards, four Overall and four Current, in order', () => {
     expect(TRIM_OVERALL_VIEWS.map((v) => TRIM_VIEW_LABELS[v])).toEqual([
-      'Total Trimmed Slabs',
+      'Total Trimming Slabs',
       'Total Slabs Sent for Trimming',
       'Total Slabs Received from Trimming',
       'Total Pending Slabs from Trimming',
@@ -54,35 +54,54 @@ describe('Trimming Dashboard — eight KPIs (21 Nov 2026)', () => {
     ]);
   });
 
-  it('Overall counts every attempt — repeat trimmings and QC-cleared slabs included', () => {
+  it('Overall: Total Trimming counts each slab once; Sent and Received count every transaction (2 Dec 2026, change 5)', () => {
     const k = trimBoardKpis(board);
-    expect(k.trimmed).toBe(6); // 5 records + the earlier trimming of "twice"
+    expect(k.trimmed).toBe(5); // 5 slabs — "twice" once, however many trimmings
     expect(k.sent).toBe(5);
     expect(k.received).toBe(3);
     expect(k.pending).toBe(k.sent - k.received);
     expect(k.pending).toBe(2);
   });
 
-  it('Current counts each slab by its latest trimming', () => {
+  it('Current counts each slab once, by its latest trimming (2 Dec 2026, change 5)', () => {
     const k = trimBoardKpis(board);
     expect(k.ready).toBe(1);
     expect(k.out).toBe(2); // "out" and "twice" (its 2nd trimming)
-    expect(k.returned).toBe(3); // "back", "clearedA" and "twice" (received on its 1st trimming — change 7, cumulative)
-    expect(k.available).toBe(1); // "back" — received, no QC Report after trimming yet
-    expect(inCurrentView(board[3], 'available')).toBe(false);
+    // Received: back and its QC after trimming not done — "back" only; "clearedA" (QC done) and "twice" (out again) are not.
+    expect(k.returned).toBe(1);
+    // Available: received and not reprinted — the QC after trimming reprints and grades in one save, so the same slab.
+    expect(k.available).toBe(1);
+    expect(inCurrentView(board[3], 'returned')).toBe(false);
+    const ids = (['ready', 'out', 'returned'] as const).flatMap((v) => trimBoardRows(board, v).map((r) => r.recordId));
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('Available counts receipts of every attempt not yet processed (21 Nov 2026)', () => {
+  it('Received and Available: by the latest trimming — QC after trimming takes the slab out (2 Dec 2026, change 5)', () => {
     const records: TrimBoardRecord[] = [
-      // An earlier trimming received and never processed (as data may hold), then sent again.
+      // An earlier trimming received and never processed, then sent again: out now, not received.
       { id: 'x', attempts: [attempt(1, '2026-10-01', '2026-10-03'), attempt(2, '2026-11-01')] },
+      // 2nd trimming back, its QC not done: received and available.
       { id: 'y', attempts: [attempt(1, '2026-10-01', '2026-10-03', '2026-10-04'), attempt(2, '2026-11-01', '2026-11-03')] },
     ];
-    expect(trimBoardKpis(records).available).toBe(2);
-    expect(trimBoardRows(records, 'available')).toEqual([
-      { recordId: 'x', attemptNumber: 1 },
-      { recordId: 'y', attemptNumber: 2 },
-    ]);
+    expect([trimBoardKpis(records).returned, trimBoardKpis(records).available, trimBoardKpis(records).out]).toEqual([1, 1, 1]);
+    expect(trimBoardRows(records, 'available')).toEqual([{ recordId: 'y', attemptNumber: 2 }]);
+  });
+
+  it('a slab whose Trimming was corrected away: none of the Current cards; a trimming never sent counts nowhere (2 Dec 2026)', () => {
+    const corrected = (attempts: ReturnType<typeof attempt>[], slabDisposition = 'STOCK'): TrimBoardRecord => ({
+      id: 'c', attempts, source: 'PRODUCTION', slabId: 'slab-c', slabStatus: slabDisposition === 'TRIMMING' ? 'GRADED' : 'IN_STOCK', slabDisposition,
+    });
+    // Entered by mistake (never sent), corrected to Stock: not in Total Trimming, not Ready.
+    const mistaken = corrected([attempt(1)]);
+    expect([trimBoardKpis([mistaken]).trimmed, trimBoardKpis([mistaken]).ready]).toEqual([0, 0]);
+    // Sent and back, then its QC corrected on Slab Records: the trimming happened (Sent / Received), but it is in no Current card.
+    const left = corrected([attempt(1, '2026-11-01', '2026-11-03')]);
+    expect([trimBoardKpis([left]).trimmed, trimBoardKpis([left]).sent, trimBoardKpis([left]).received, trimBoardKpis([left]).returned]).toEqual([1, 1, 1, 0]);
+    // A 2nd trimming entered by mistake after a real 1st: the 1st still counts, the 2nd does not.
+    const second = corrected([attempt(1, '2026-09-01', '2026-09-03', '2026-09-04'), attempt(2)]);
+    expect([trimBoardKpis([second]).trimmed, trimBoardKpis([second]).sent, trimBoardKpis([second]).ready]).toEqual([1, 1, 0]);
+    // Still in Trimming (graded C → Trimming): counted as usual.
+    expect(trimBoardKpis([corrected([attempt(1)], 'TRIMMING')]).ready).toBe(1);
   });
 
   it('every card’s count is exactly the rows it shows', () => {

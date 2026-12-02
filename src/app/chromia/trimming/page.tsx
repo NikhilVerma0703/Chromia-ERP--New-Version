@@ -66,14 +66,14 @@ const CARD_TONE: Record<TrimBoardView, string> = {
 
 /** What each card counts, under its number. */
 const CARD_HINT: Record<TrimBoardView, string> = {
-  trimmed: 'every trimming, repeat attempts and cleared slabs included',
+  trimmed: 'every slab that entered Trimming, each once',
   sent: 'every send, repeat attempts included',
   received: 'every receipt, repeat attempts included',
   pending: 'sends not yet received (Sent − Received)',
   ready: 'slabs marked for Trimming, not yet sent',
   out: 'slabs out now, awaiting receipt',
-  returned: 'slabs back from trimming',
-  available: 'receipts of every attempt, not yet reprinted / processed',
+  returned: 'back from trimming, QC after trimming not done yet',
+  available: 'received slabs not yet reprinted (reprinted and graded in one QC save)',
 };
 
 /**
@@ -136,8 +136,8 @@ export default async function TrimmingPage({ searchParams }: { searchParams: Pro
         <SectionCard title="Dashboard" accent="brand" padded>
           {(
             [
-              ['OVERALL STATUS', 'All trimming activity from the beginning — a slab trimmed twice counts twice, and stays counted after QC clears it.', TRIM_OVERALL_VIEWS],
-              ['CURRENT STATUS', 'Where each slab is now — by its latest trimming; Available counts every receipt, of any attempt, not yet reprinted / processed.', TRIM_CURRENT_VIEWS],
+              ['OVERALL STATUS', 'All trimming from the beginning — Total Trimming counts each slab once; Sent, Received and Pending count every send and receipt (a slab trimmed twice counts twice).', TRIM_OVERALL_VIEWS],
+              ['CURRENT STATUS', 'Where each slab is now — by its latest trimming, each slab in one card; Available is the part of Received not yet reprinted.', TRIM_CURRENT_VIEWS],
             ] as const
           ).map(([heading, about, views], i) => (
             <section key={heading} aria-labelledby={`trim-${i}`} className={i === 0 ? 'mb-6' : ''}>

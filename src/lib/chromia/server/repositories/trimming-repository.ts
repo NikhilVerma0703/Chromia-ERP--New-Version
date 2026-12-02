@@ -100,6 +100,10 @@ const VISIBLE: Prisma.ChromiaTrimmingWhereInput = {
     { source: TrimmingSource.WITHOUT_PRINTING },
     { slab: { deletedAt: null, status: SlabStatus.GRADED, currentDisposition: Disposition.TRIMMING } },
     { qcAt: { not: null }, slab: { deletedAt: null } },
+    // A slab that left Trimming by a QC correction keeps its real trimming
+    // history — a trimming it was sent on, or an earlier attempt (2 Dec 2026,
+    // change 5); one never sent (entered by mistake) still leaves the table.
+    { slab: { deletedAt: null }, OR: [{ sentDate: { not: null } }, { attempts: { some: {} } }] },
   ],
 };
 

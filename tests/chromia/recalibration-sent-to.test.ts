@@ -90,8 +90,8 @@ describe('the Recalibration board after SENT TO', () => {
     const k0 = boardKpis(before);
     const k1 = boardKpis(after);
     expect([k0.ready, k0.returned, k0.available, k0.rejected]).toEqual([1, 1, 1, 0]);
-    // Received is cumulative (change 7): the rejected slab was received, so it stays there too.
-    expect([k1.ready, k1.returned, k1.available, k1.rejected]).toEqual([0, 1, 0, 1]);
+    // Rejected leaves Received (2 Dec 2026, change 5): each slab in one Current card.
+    expect([k1.ready, k1.returned, k1.available, k1.rejected]).toEqual([0, 0, 0, 1]);
     expect([k1.recalibrated, k1.sent, k1.received, k1.pending]).toEqual([k0.recalibrated, k0.sent, k0.received, k0.pending]);
     expect(boardRows(after, 'rejected')).toEqual([{ slabId: 'back', attemptNumber: 1 }]);
     expect(CURRENT_VIEWS[CURRENT_VIEWS.length - 1]).toBe('rejected');
@@ -147,7 +147,8 @@ describe('the pages and the save', () => {
     expect(page).toContain('const sentToView = isSentToView(filters.view) ? filters.view : null;');
     expect(page).toMatch(/\) : sentToView \? \(\r?\n\s+<td className=\{`\$\{td\} min-w-\[31rem\]`\}>\r?\n\s+<SentToForm/);
     // Received keeps slabs that have moved on (change 7): SENT TO only for one still waiting.
-    expect(page).toContain('{sentToView && currentPositionOf(row.state) !== sentToView ? (');
+    // SENT TO only where it applies: Ready, or Received and not reprinted (2 Dec 2026, change 5).
+    expect(page).toContain('{sentToView && sentToPositionOf(row.state) !== sentToView ? (');
     expect(page).toMatch(/filters\.view === 'rejected' \? \([\s\S]{0,200}<RejectedSlabsTable rows=\{rows\} canDelete=\{canDelete\} slabEntryHref=\{slabEntryHref\} \/>/);
     expect(page).toMatch(/views\.length > 4 \? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-5'/);
   });

@@ -11,30 +11,34 @@
  * finished before the slab was sent to Trimming again, is kept as an attempt
  * (chromia_trimming_attempt, 0011). Attempts are numbered 1, 2, … in order.
  *
- * EIGHT KPIs IN TWO SECTIONS (the owner's definitions, 21 Nov 2026):
+ * EIGHT KPIs IN TWO SECTIONS — the owner's FINAL definitions (2 Dec 2026,
+ * change 5, the same principles as Recalibration's):
  *
- *   OVERALL STATUS — history: EVENTS, so a slab's repeat attempts count again,
- *   and a trimming stays counted after QC clears the slab (Grade A / B).
- *     Total Trimmed Slabs      every trimming attempt — each time a slab was
- *                              marked for Trimming, sent yet or not;
- *     Total Sent               every attempt with a Sent Date;
- *     Total Received           every attempt with a Received Date;
- *     Total Pending            Sent − Received: attempts still out (a Received
- *                              Date needs a Sent Date — tripDatesError).
+ *   OVERALL STATUS — history.
+ *     Total Trimming Slabs     every SLAB that entered Trimming, ONCE however
+ *                              many attempts — not one whose Trimming was
+ *                              entered by mistake and corrected away before it
+ *                              was sent (withdrawnLatest);
+ *     Total Sent               every Sent Date, any attempt — TRANSACTIONS;
+ *     Total Received           every Received Date, the same way;
+ *     Total Pending            Sent − Received (transactions).
  *
- *   CURRENT STATUS — now: SLABS, by their latest attempt, each slab once a card.
- *     Ready for Trimming       not sent yet (From → To chosen or not) —
- *                              Grade C → Trimming and Without Design Printing;
- *     Sent for Trimming        out at trimming, awaiting receipt;
- *     Received from Trimming   (change 7, 1 Dec 2026) every slab received back
- *                              from trimming, on any attempt, counted once —
- *                              it stays after its QC, as Recalibration's does;
- *     Available after Trimming (21 Nov 2026, the owner's correction) every
- *                              RECEIPT, on any attempt, with a Received Date
- *                              and not yet processed — no QC Report after
- *                              that trimming, so not reprinted / graded / sent
- *                              on: Total Received minus the receipts already
- *                              processed. One row per receipt.
+ *   CURRENT STATUS — now: SLABS, by their latest attempt, each slab once, in
+ *   one of Ready / Sent / Received at most; none at all once its slab has left
+ *   Trimming without a QC after trimming (corrected on Slab Records — movedOn).
+ *     Ready for Trimming       marked for Trimming, not sent yet — Grade C →
+ *                              Trimming (after a recalibration QC too) and
+ *                              Without Design Printing;
+ *     Sent for Trimming        out at trimming, until its receipt is saved;
+ *     Received from Trimming   back, and its QC Report after trimming not
+ *                              saved yet. That QC — which opens the slab's next
+ *                              pass (reprints it) AND grades it, in one save —
+ *                              takes it out, to Stock, Sample Cutting, Ready
+ *                              for Recalibration or Ready for Trimming again;
+ *     Available after Trimming received and not reprinted yet. Trimming has no
+ *                              reprint apart from that QC (gradeTrimming), so a
+ *                              slab is never "reprinted, QC awaiting" here, and
+ *                              Available is the same slabs as Received.
  */
 import { parseSlabSearch } from '@/lib/chromia/kpi-slab-search';
 import { isPlantDayKey, plantDayRange } from '@/lib/chromia/plant-time';
@@ -50,7 +54,7 @@ export type TrimCurrentView = (typeof TRIM_CURRENT_VIEWS)[number];
 export type TrimBoardView = (typeof TRIM_BOARD_VIEWS)[number];
 
 export const TRIM_VIEW_LABELS: Record<TrimBoardView, string> = {
-  trimmed: 'Total Trimmed Slabs',
+  trimmed: 'Total Trimming Slabs',
   sent: 'Total Slabs Sent for Trimming',
   received: 'Total Slabs Received from Trimming',
   pending: 'Total Pending Slabs from Trimming',
@@ -72,6 +76,37 @@ export interface TrimBoardRecord {
   id: string;
   /** Every attempt, oldest first; the last is the record's own. */
   attempts: readonly TrimAttempt[];
+  /** PRODUCTION or WITHOUT_PRINTING — with the slab's place, to see one that left Trimming (2 Dec 2026). */
+  source?: string;
+  slabId?: string | null;
+  slabStatus?: string | null;
+  slabDisposition?: string | null;
+}
+
+/**
+ * Has the slab left Trimming WITHOUT a QC Report after its latest trimming
+ * (2 Dec 2026, change 5)? A production slab whose QC was corrected away from
+ * C → Trimming on Slab Records: it is in none of the Current Status cards.
+ */
+export function movedOn(record: TrimBoardRecord): boolean {
+  const now = record.attempts[record.attempts.length - 1];
+  return (
+    record.source === 'PRODUCTION' &&
+    Boolean(record.slabId) &&
+    !(record.slabStatus === 'GRADED' && record.slabDisposition === 'TRIMMING') &&
+    Boolean(now) &&
+    !now!.qcAt
+  );
+}
+
+/**
+ * The attempts that count (change 5): all of them, except a latest one that
+ * was never sent before its slab left Trimming — a Trimming entered by mistake
+ * and corrected away, which never happened.
+ */
+export function countedAttempts(record: TrimBoardRecord): readonly TrimAttempt[] {
+  const now = record.attempts[record.attempts.length - 1];
+  return movedOn(record) && now && !now.sentDate ? record.attempts.slice(0, -1) : record.attempts;
 }
 
 export type TrimBoardKpis = Record<TrimBoardView, number>;
@@ -84,10 +119,10 @@ export interface TrimBoardRow {
 
 const latest = (record: TrimBoardRecord): TrimAttempt | undefined => record.attempts[record.attempts.length - 1];
 
-/** Is this record's slab in a Current Status card now? (By its latest attempt.) */
+/** Is this record's slab in a Current Status card now? (By its latest attempt; none once it has moved on.) */
 export function inCurrentView(record: TrimBoardRecord, view: TrimCurrentView): boolean {
   const now = latest(record);
-  if (!now) return false;
+  if (!now || movedOn(record)) return false;
   const sent = Boolean(now.sentDate);
   const back = sent && Boolean(now.receivedDate);
   switch (view) {
@@ -96,11 +131,9 @@ export function inCurrentView(record: TrimBoardRecord, view: TrimCurrentView): b
     case 'out':
       return sent && !back;
     case 'returned':
-      // Every slab received back from trimming, on any attempt, counted once —
-      // it stays after its QC (change 7, 1 Dec 2026, as Recalibration's Received).
-      return record.attempts.some((a) => Boolean(a.sentDate && a.receivedDate));
     case 'available':
-      return record.attempts.some((a) => availableAttempt(a));
+      // Back, and its QC after trimming not saved yet (change 5): that QC reprints and grades it in one save.
+      return availableAttempt(now);
   }
 }
 
@@ -109,13 +142,11 @@ export function availableAttempt(attempt: TrimAttempt): boolean {
   return Boolean(attempt.sentDate && attempt.receivedDate && !attempt.qcAt);
 }
 
-/** Does this attempt belong in an OVERALL view? Each is one event. */
-function inOverallView(attempt: TrimAttempt, view: TrimOverallView): boolean {
+/** Does this attempt belong in an OVERALL transaction view (Sent, Received, Pending)? */
+function inOverallView(attempt: TrimAttempt, view: Exclude<TrimOverallView, 'trimmed'>): boolean {
   const sent = Boolean(attempt.sentDate);
   const back = sent && Boolean(attempt.receivedDate);
   switch (view) {
-    case 'trimmed':
-      return true;
     case 'sent':
       return sent;
     case 'received':
@@ -137,21 +168,17 @@ export function trimBoardRows(records: readonly TrimBoardRecord[], view: TrimBoa
   for (const record of records) {
     const now = latest(record);
     if (!now) continue;
+    const counted = countedAttempts(record);
     if (view === null) {
       rows.push({ recordId: record.id, attemptNumber: now.attemptNumber });
+    } else if (view === 'trimmed') {
+      // The slab once (change 5), on its latest counted attempt.
+      const last = counted[counted.length - 1];
+      if (last) rows.push({ recordId: record.id, attemptNumber: last.attemptNumber });
     } else if (isOverall(view)) {
-      for (const attempt of [...record.attempts].reverse()) {
+      for (const attempt of [...counted].reverse()) {
         if (inOverallView(attempt, view)) rows.push({ recordId: record.id, attemptNumber: attempt.attemptNumber });
       }
-    } else if (view === 'available') {
-      // A row per receipt still waiting, newest attempt first.
-      for (const attempt of [...record.attempts].reverse()) {
-        if (availableAttempt(attempt)) rows.push({ recordId: record.id, attemptNumber: attempt.attemptNumber });
-      }
-    } else if (view === 'returned') {
-      // On its latest receipt (change 7).
-      const receipt = [...record.attempts].reverse().find((a) => a.sentDate && a.receivedDate);
-      if (receipt) rows.push({ recordId: record.id, attemptNumber: receipt.attemptNumber });
     } else if (inCurrentView(record, view)) {
       rows.push({ recordId: record.id, attemptNumber: now.attemptNumber });
     }
@@ -159,7 +186,7 @@ export function trimBoardRows(records: readonly TrimBoardRecord[], view: TrimBoa
   return rows;
 }
 
-/** The eight KPIs — each the number of rows its card shows (trimBoardRows). */
+/** The eight KPIs — each the number of rows its card shows (trimBoardRows), so a card and its list never disagree. */
 export function trimBoardKpis(records: readonly TrimBoardRecord[]): TrimBoardKpis {
   return Object.fromEntries(TRIM_BOARD_VIEWS.map((view) => [view, trimBoardRows(records, view).length])) as TrimBoardKpis;
 }

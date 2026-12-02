@@ -10,6 +10,8 @@ import {
   orderExportFileName,
   orderExportMatrix,
   parseOrderView,
+  PRINTING_STATUS_COLORS,
+  printingStatusLabel,
 } from '@/lib/chromia/orders';
 import { formatPlantDay, toPlantDateInput } from '@/lib/chromia/plant-time';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/tier';
@@ -72,6 +74,11 @@ export const GET = withErrorHandling(async (request: NextRequest) => {
     columns: orderExportColumns({ withCustomer }).map((label) => ({ label, group: GROUP[label], width: label === 'Remarks' ? 36 : label.length > 14 ? 22 : 16 })),
     rows: body,
     footer: total,
+    // The page's colours (2 Dec 2026, change 4): Printing Completed green, Printing NOT Completed red.
+    textColors: {
+      column: 'Printing Status',
+      colors: { [printingStatusLabel(true)]: PRINTING_STATUS_COLORS.completed, [printingStatusLabel(false)]: PRINTING_STATUS_COLORS.notCompleted },
+    },
   });
 
   return new Response(new Uint8Array(buffer), {

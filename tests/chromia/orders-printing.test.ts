@@ -44,7 +44,8 @@ describe('Orders — Total Printing Completed and Total Not Printing (change 3, 
   it('a Completed Order shows Printing Completed; a pending one shows its own choice', () => {
     expect(printingShownOf({ actualDeliveryDate: DELIVERED, printingCompleted: false })).toBe(true);
     expect(printingShownOf({ actualDeliveryDate: DELIVERED, printingCompleted: null })).toBe(true);
-    expect([true, false, null].map((p) => printingShownOf({ actualDeliveryDate: null, printingCompleted: p }))).toEqual([true, false, null]);
+    // Unset is No (2 Dec 2026, change 4): Printing NOT Completed.
+    expect([true, false, null].map((p) => printingShownOf({ actualDeliveryDate: null, printingCompleted: p }))).toEqual([true, false, false]);
   });
 
   it('the two lists are views of the page and the Excel, with their own file names', () => {
@@ -75,6 +76,30 @@ describe('Orders — Total Printing Completed and Total Not Printing (change 3, 
     const grid = page.slice(page.indexOf('Four KPIs'), page.indexOf('</SectionCard>', page.indexOf('Four KPIs')));
     expect(grid).not.toMatch(/full \?/);
     expect(read('src/app/chromia/orders/orders-table.tsx')).toMatch(/<PrintingStatus printingCompleted=\{printingShownOf\(row\)\} \/>/);
-    expect(read('src/lib/chromia/orders.ts')).toMatch(/printingStatusLabel\(printingShownOf\(row\)\) \?\? '',/);
+    expect(read('src/lib/chromia/orders.ts')).toMatch(/printingStatusLabel\(printingShownOf\(row\)\),/);
+  });
+});
+
+describe('Orders — Printing Status: No by default, green or red (change 4, 2 Dec 2026)', () => {
+  it('a new order, and one saved before a choice existed, opens on No and is saved as No', () => {
+    const form = read('src/app/chromia/orders/order-form.tsx');
+    expect(form).toMatch(/printingCompleted: 'NO',/);
+    expect(form).toMatch(/defaultValue=\{initial\.printingCompleted \|\| 'NO'\}/);
+    expect(form).not.toMatch(/<option value="">Select<\/option>\n\s+\{PRINTING_COMPLETED_OPTIONS/);
+    expect(read('src/lib/chromia/orders.ts')).toMatch(/printingCompleted: v\.printingCompleted === 'YES',/);
+  });
+
+  it('existing orders: migration 0015 sets every unset one to No and makes No the default', () => {
+    const sql = read('prisma/migrations/0015_order_printing_default_no/migration.sql');
+    expect(sql).toMatch(/ALTER TABLE "chromia_order" ALTER COLUMN "printing_completed" SET DEFAULT false;/);
+    expect(sql).toMatch(/SET "printing_completed" = false,[\s\S]*WHERE "printing_completed" IS NULL;/);
+    expect(read('prisma/schema.prisma')).toMatch(/printingCompleted\s+Boolean\?\s+@default\(false\) @map\("printing_completed"\)/);
+    expect(read('src/lib/chromia/server/audit/consistency.ts')).toMatch(/'Orders: every order has its Printing Completed\? — No by default'/);
+  });
+
+  it('the Excel colours the Printing Status the same way, green and red', () => {
+    const route = read('src/app/api/chromia/orders-export/route.ts');
+    expect(route).toMatch(/column: 'Printing Status',\n\s+colors: \{ \[printingStatusLabel\(true\)\]: PRINTING_STATUS_COLORS\.completed, \[printingStatusLabel\(false\)\]: PRINTING_STATUS_COLORS\.notCompleted \},/);
+    expect(read('src/lib/chromia/server/exports/sheet.ts')).toMatch(/if \(rgb\) cell\.s = \{ \.\.\.cell\.s, font: \{ sz: 10, bold: true, color: \{ rgb \} \} \};/);
   });
 });

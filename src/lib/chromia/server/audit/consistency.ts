@@ -360,6 +360,8 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   none('Orders: Printing Completed rows are by its rule', printedOrders.filter((o) => printingKpiOf(o) !== 'printed').map((o) => o.id));
   none('Orders: Not Printing rows are by its rule', notPrintedOrders.filter((o) => printingKpiOf(o) !== 'notPrinted').map((o) => o.id));
   none('Orders: every Completed Order is Printing Completed', completedOrders.filter((o) => printingKpiOf(o) !== 'printed').map((o) => o.id));
+  // No by default (2 Dec 2026, change 4): never left unset in the database.
+  none('Orders: every order has its Printing Completed? — No by default', allOrders.filter((o) => o.printingCompleted === null).map((o) => o.id));
 
   // Stock Date = Production Date (2 Dec 2026): every stock entry, open or released, of every slab.
   const stockDates = await prisma.chromiaStockEntry.findMany({

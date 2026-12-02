@@ -39,7 +39,8 @@ describe('Clear on every editable field of the Edit forms (change 4, 1 Dec 2026)
     ]);
     expect(clearableIds(read('src/app/chromia/orders/order-form.tsx'))).toEqual([
       'customerName', 'requestedBy', 'designName', 'baseMaterialName', 'printingFileName', 'quantity', 'thickness', 'finishing',
-      'requestedDeliveryDate', 'printingCompleted', 'actualDeliveryDate', 'personInCharge', 'remarks',
+      // Printing Completed? is Yes or No, No by default (2 Dec 2026, change 4): no Clear — choose No.
+      'requestedDeliveryDate', 'actualDeliveryDate', 'personInCharge', 'remarks',
     ]);
     expect(read('src/app/chromia/orders/order-form.tsx')).toContain('Remove Saved Photo');
   });
@@ -66,12 +67,14 @@ describe('an emptied field is saved empty — or, if required, refused', () => {
     expect(read('src/lib/chromia/server/services/slab-record-service.ts')).toContain('remarks: input.remarks ?? null');
   });
 
-  it('Orders: every field but the Customer Name may be emptied, each stored as null', () => {
+  it('Orders: every field but the Customer Name may be emptied, each stored as null — Printing Completed? as No', () => {
     const parsed = parseOrderForm({ customerName: 'C' });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      const { customerName, ...rest } = parsed.values;
+      const { customerName, printingCompleted, ...rest } = parsed.values;
       expect(customerName).toBe('C');
+      // No by default (2 Dec 2026, change 4).
+      expect(printingCompleted).toBe(false);
       expect(Object.values(rest).every((v) => v === null)).toBe(true);
     }
     expect(parseOrderForm({ customerName: '' }).ok).toBe(false);

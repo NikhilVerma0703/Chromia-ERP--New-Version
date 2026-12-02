@@ -10,6 +10,7 @@ Built on `main` at `aa894ac` (the 30 Nov round), on branch `chromia-round-02-12-
 | 1 | Stockyard: Stock Outcome on any past date up to today (IST); Stock Date = Production Date for new and existing records, and in the In Stock Excel | Done |
 | 2 | Complete editing: every outcome date (Dispatch, Approved, Sample Cutting) editable, Stock Date shown; Slab Records Edit changes any outcome of a dispatched, approved or cut slab, plus Outcome after QC | Done |
 | 3 | Orders Dashboard: Total Printing Completed and Total Not Printing, counting slabs, clickable with drill-downs and Excel, for operators and higher roles | Done |
+| 4 | Orders: Printing Completed? No by default (new and existing orders, migration 0015); Printing Status in green or red, on screen and in Excel; updated at once on Edit | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -237,3 +238,68 @@ None (computed from `chromia_order`).
 
 - Port the files above; no migration.
 - After the port, as chromia@ and as an in-charge: the Orders Dashboard shows four cards, and Total Printing Completed + Total Not Printing = the Total of Quantity of Slabs of every order.
+
+---
+
+### Change #4: Orders — Printing Status No by Default, Green or Red
+
+#### Requirement (as given)
+
+> 1. **Default:** every order row shows "Printing NOT Completed" in the Printing Status column by default.
+> 2. **Dynamic update:** when an operator edits an order, changes Printing Completed? from No to Yes and updates it, the row immediately shows "Printing Completed".
+> 3. **Colours:** Printing NOT Completed — the entire text red; Printing Completed — the entire text green.
+> 4. **Existing records:** apply this to every existing order: Yes green; No or unset "Printing NOT Completed" in red.
+>
+> Synchronised between the Edit form, the Orders table, the Dashboard KPIs and the database; not hard-coded; role-based permissions kept; working for operators and higher roles.
+
+#### What was there (analysed first)
+
+- Printing Completed? was stored as Yes (true), No (false) or **unset (null)**. The form offered "Select" for unset, and its Clear button reset it to unset.
+- The column showed "Printing Completed" in plain text, or "Printing **NOT** Completed" with only NOT in red. An unset order showed "—" (blank in Excel).
+- Since change 3, a Completed Order counts, and shows, as Printing Completed.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **No is the default, in the database too.** Printing Completed? is now always Yes or No:
+  - the form opens on No (the "Select" choice is gone), for new orders and for any order opened that has no choice;
+  - a save without Yes stores No;
+  - the column's database default is No;
+  - **migration 0015** set every existing unset order to No.
+  - So "Printing NOT Completed" is what the data says, not just a label.
+- **Colours:** the whole text, bold — "Printing Completed" green, "Printing NOT Completed" red (the status palette's done and waste) — in every Orders table and **in the Excel** too.
+- **No Clear button on Printing Completed?** It has only Yes and No now; to undo a Yes, choose No. The other order fields keep their Clear.
+- **A Completed (delivered) order stays green** ("Printing Completed"), as decided in change 3: delivered means printed, and the Printing Completed KPI counts it. Its stored Yes/No is still shown and edited on its form.
+- Nothing else changed: the KPIs read the same stored value (No and unset were already "Not Printing"), and permissions are as before.
+
+#### Implemented
+
+- `src/lib/chromia/orders.ts` — unset reads and saves as No (`printingChoiceOf`, `printingStatusLabel`, `printingShownOf`, the form parser); `PRINTING_STATUS_COLORS`.
+- `src/app/chromia/orders/orders-table.tsx` — the whole text green or red.
+- `src/app/chromia/orders/order-form.tsx` — No by default, Yes / No only.
+- `src/lib/chromia/server/exports/sheet.ts` (a column's text coloured by value) and `api/chromia/orders-export/route.ts` — the same colours in the Excel.
+- `prisma/schema.prisma` and **migration `0015_order_printing_default_no`** — default No; existing unset orders set to No.
+- `src/lib/chromia/server/audit/consistency.ts` — every order has Yes or No.
+- Tests: `orders-printing.test.ts` (3 new), plus `orders` and `field-clearing` updated to the new default. Workflow:
+  - a new order with nothing chosen → stored No, row "Printing NOT Completed", Not Printing +7 slabs;
+  - the Chromia Operator: No → Yes → stored Yes, row "Printing Completed", the KPIs move; then Yes → No;
+  - an order's optional fields emptied → Printing Completed? No.
+
+#### Database
+
+- **Migration `0015_order_printing_default_no`:** the default No on `printing_completed`, and every existing NULL set to No. Applied to the local and test databases; `prisma migrate diff` shows no drift.
+- **Backups taken first:**
+  - `db-backups/chromia_erp-before-0015-2026-12-02.dump`
+  - `db-backups/chromia_erp_test-before-0015-2026-12-02.dump`
+
+#### Verified
+
+- **Browser, tablet 768 × 1024, as the Chromia Operator (test database):**
+  - ORDERS — "Open order" (pending, had no choice) read **Printing NOT Completed** in red (rgb 220, 38, 38); "Astral Mist Veins" (completed) read **Printing Completed** in green (rgb 22, 163, 74).
+  - "Open order" → Edit: Printing Completed? opened on **No** (Yes / No only). Set to Yes → Update Delivery Status → back on Orders at once with the row **Printing Completed** in green, Total Printing Completed 2 orders, Not Printing 0. Re-opened, the form showed Yes; set back to No.
+  - Excel: the Printing Completed download carries the green font, and the Not Printing download "Printing NOT Completed" in the red font.
+- **Tests:** typecheck clean; Vitest 741 (UTC and IST); node tests 82; workflows 176 steps, the full audit after each; attendance 40; audit 125 checks (test and local databases).
+
+#### Main ERP notes
+
+- Port the files above and **run migration 0015 on the production database (backup first)**. It sets every order with no Printing Completed? choice to No.
+- After the port: every order reads green or red, and none reads "—".

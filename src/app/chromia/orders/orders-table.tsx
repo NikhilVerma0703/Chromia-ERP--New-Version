@@ -43,16 +43,15 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
 }
 
 /**
- * Printing Status (21 Nov 2026): "Printing Completed" in plain text, or
- * "Printing NOT Completed" with only NOT in red; "—" when nobody chose yet.
+ * Printing Status (21 Nov 2026; colours 2 Dec 2026, change 4): the whole text
+ * green for "Printing Completed", the whole text red for "Printing NOT
+ * Completed" — which is also every order not set to Yes (no more "—").
  */
 export function PrintingStatus({ printingCompleted }: { printingCompleted: boolean | null }) {
-  if (printingStatusLabel(printingCompleted) === null) return <span className="text-muted">—</span>;
-  if (printingCompleted) return <span className="text-foreground">Printing Completed</span>;
-  return (
-    <span className="text-foreground">
-      Printing <span className="font-semibold text-red-600">NOT</span> Completed
-    </span>
+  return printingCompleted === true ? (
+    <span className="text-status-done font-semibold" data-printing-color="green">{printingStatusLabel(true)}</span>
+  ) : (
+    <span className="text-status-waste font-semibold" data-printing-color="red">{printingStatusLabel(false)}</span>
   );
 }
 

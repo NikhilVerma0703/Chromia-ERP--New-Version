@@ -69,8 +69,9 @@ export function printingKpiOf(order: { actualDeliveryDate: Date | string | null 
  * the Printing Completed list never reads "NOT Completed". The stored choice,
  * and the form that edits it, are unchanged.
  */
-export function printingShownOf(order: { actualDeliveryDate: Date | string | null | undefined; printingCompleted: boolean | null | undefined }): boolean | null {
-  return order.actualDeliveryDate ? true : (order.printingCompleted ?? null);
+export function printingShownOf(order: { actualDeliveryDate: Date | string | null | undefined; printingCompleted: boolean | null | undefined }): boolean {
+  // Unset is No (change 4, 2 Dec 2026): "Printing NOT Completed" until Yes is chosen.
+  return order.actualDeliveryDate ? true : order.printingCompleted === true;
 }
 
 /** The view a query names, or null. */
@@ -113,15 +114,24 @@ export const PRINTING_COMPLETED_OPTIONS = [
   { value: 'NO', label: 'No' },
 ] as const;
 
-/** The form's choice for a stored value: 'YES', 'NO' or '' (not chosen). */
+/**
+ * DEFAULT NO (change 4, 2 Dec 2026, the owner): every order is "Printing NOT
+ * Completed" until Printing Completed? is set to Yes. The form opens on No for
+ * a new order and for any order saved before a choice existed; a save without
+ * Yes stores No; and migration 0015 set every existing unset order to No. So
+ * the form, the table, the Excel, the KPIs and the database say the same.
+ */
 export function printingChoiceOf(printingCompleted: boolean | null | undefined): string {
-  return printingCompleted === true ? 'YES' : printingCompleted === false ? 'NO' : '';
+  return printingCompleted === true ? 'YES' : 'NO';
 }
 
-/** The Printing Status column's words, or null when nothing was chosen. */
-export function printingStatusLabel(printingCompleted: boolean | null | undefined): string | null {
-  return printingCompleted === true ? 'Printing Completed' : printingCompleted === false ? 'Printing NOT Completed' : null;
+/** The Printing Status column's words — never blank: unset reads as No. */
+export function printingStatusLabel(printingCompleted: boolean | null | undefined): string {
+  return printingCompleted === true ? 'Printing Completed' : 'Printing NOT Completed';
 }
+
+/** Their colours (change 4): the whole text green, or the whole text red — the status palette's done / waste. */
+export const PRINTING_STATUS_COLORS = { completed: '16A34A', notCompleted: 'DC2626' } as const;
 
 export type OrderStatus = 'PENDING' | 'COMPLETED';
 
@@ -286,7 +296,8 @@ export function parseOrderForm(
       thicknessMm,
       finishingType: v.finishing === '' ? null : v.finishing === ORDER_OTHERS ? v.finishingOther : v.finishing,
       requestedDeliveryDate: day(v.requestedDeliveryDate),
-      printingCompleted: v.printingCompleted === '' ? null : v.printingCompleted === 'YES',
+      // Default No (change 4, 2 Dec 2026): nothing chosen, or cleared, is saved as No.
+      printingCompleted: v.printingCompleted === 'YES',
       actualDeliveryDate: day(v.actualDeliveryDate),
       personInCharge: orNull(v.personInCharge),
       remarks: orNull(v.remarks),
@@ -391,7 +402,7 @@ export function orderExportMatrix(
     row.thicknessMm === null ? '' : format.thickness(row.thicknessMm),
     row.finishingType ?? '',
     row.requestedDeliveryDate ? format.day(row.requestedDeliveryDate) : '',
-    printingStatusLabel(printingShownOf(row)) ?? '',
+    printingStatusLabel(printingShownOf(row)),
     row.actualDeliveryDate ? format.day(row.actualDeliveryDate) : '--',
     row.personInCharge ?? '',
     row.remarks ?? '',

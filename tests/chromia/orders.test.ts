@@ -84,7 +84,8 @@ describe('Orders — the form saves what is entered, and only the customer is re
       thicknessMm: null,
       finishingType: null,
       requestedDeliveryDate: null,
-      printingCompleted: null,
+      // No by default (2 Dec 2026, change 4): not chosen is saved as No.
+      printingCompleted: false,
       actualDeliveryDate: null,
       personInCharge: null,
       remarks: null,
@@ -353,11 +354,11 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
 });
 
 describe('Orders — Printing Completed? and Printing Status (21 Nov 2026)', () => {
-  it('Yes and No are stored as true and false; not chosen stays empty', () => {
+  it('Yes and No are stored as true and false; not chosen is No (2 Dec 2026)', () => {
     const yes = parseOrderForm({ customerName: 'Acme', printingCompleted: 'YES' });
     const no = parseOrderForm({ customerName: 'Acme', printingCompleted: 'NO' });
     const none = parseOrderForm({ customerName: 'Acme' });
-    expect([yes, no, none].map((r) => (r.ok ? r.values.printingCompleted : 'refused'))).toEqual([true, false, null]);
+    expect([yes, no, none].map((r) => (r.ok ? r.values.printingCompleted : 'refused'))).toEqual([true, false, false]);
     const bad = parseOrderForm({ customerName: 'Acme', printingCompleted: 'MAYBE' });
     expect(bad.ok).toBe(false);
   });
@@ -374,15 +375,16 @@ describe('Orders — Printing Completed? and Printing Status (21 Nov 2026)', () 
     for (const name of ['printingCompleted', 'actualDeliveryDate', 'personInCharge', 'remarks']) expect(limitedBlock).not.toContain(`name="${name}"`);
   });
 
-  it('reads back into the form, and labels the column', () => {
-    expect([true, false, null].map(printingChoiceOf)).toEqual(['YES', 'NO', '']);
-    expect([true, false, null].map(printingStatusLabel)).toEqual(['Printing Completed', 'Printing NOT Completed', null]);
+  it('reads back into the form, and labels the column — unset is No (2 Dec 2026)', () => {
+    expect([true, false, null].map(printingChoiceOf)).toEqual(['YES', 'NO', 'NO']);
+    expect([true, false, null].map(printingStatusLabel)).toEqual(['Printing Completed', 'Printing NOT Completed', 'Printing NOT Completed']);
   });
 
-  it('only the word NOT is red', () => {
+  it('the whole text is coloured: Printing Completed green, Printing NOT Completed red (2 Dec 2026)', () => {
     const table = read('src/app/chromia/orders/orders-table.tsx');
-    expect(table).toContain('Printing <span className="font-semibold text-red-600">NOT</span> Completed');
-    expect(table).toContain('<span className="text-foreground">Printing Completed</span>');
+    expect(table).toContain('<span className="text-status-done font-semibold" data-printing-color="green">{printingStatusLabel(true)}</span>');
+    expect(table).toContain('<span className="text-status-waste font-semibold" data-printing-color="red">{printingStatusLabel(false)}</span>');
+    expect(table).not.toContain('text-red-600');
   });
 
   it('the Excel keeps the table\'s order: Printing Status after Requested Delivery Date', () => {

@@ -48,7 +48,8 @@ const EMPTY: OrderFormValues = {
   finishing: '',
   finishingOther: '',
   requestedDeliveryDate: '',
-  printingCompleted: '',
+  // No by default (change 4, 2 Dec 2026).
+  printingCompleted: 'NO',
   actualDeliveryDate: '',
   personInCharge: '',
   remarks: '',
@@ -230,9 +231,9 @@ export function OrderForm({
 
         <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
           {/* First in DELIVERY STATUS (30 Nov 2026); every role's, the Chromia Operator's included. */}
-          <Field clearable label="Printing Completed?" htmlFor="printingCompleted" error={errors?.printingCompleted?.[0]}>
-            <select id="printingCompleted" name="printingCompleted" defaultValue={initial.printingCompleted} className={selectField}>
-              <option value="">Select</option>
+          {/* No by default (change 4, 2 Dec 2026): Yes or No, never blank — so no Clear; choose No to undo a Yes. */}
+          <Field label="Printing Completed?" htmlFor="printingCompleted" error={errors?.printingCompleted?.[0]} hint="No until printing is done">
+            <select id="printingCompleted" name="printingCompleted" defaultValue={initial.printingCompleted || 'NO'} className={selectField}>
               {PRINTING_COMPLETED_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}

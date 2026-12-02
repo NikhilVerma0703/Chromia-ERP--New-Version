@@ -43,6 +43,7 @@ export function writeStyledWorkbook({
   columns,
   rows,
   footer,
+  textColors,
 }: {
   sheetName: string;
   columns: ExportColumn[];
@@ -50,6 +51,8 @@ export function writeStyledWorkbook({
   rows: (string | number)[][];
   /** A last row in bold, e.g. a Total (19 Nov 2026). Left out of the filter. */
   footer?: (string | number)[];
+  /** One column's text coloured by its value (2 Dec 2026: Orders' Printing Status, green / red). */
+  textColors?: { column: string; colors: Record<string, string> };
 }): Buffer {
   const matrix = [columns.map((column) => column.label), ...rows, ...(footer ? [footer] : [])];
   const sheet = XLSX.utils.aoa_to_sheet(matrix);
@@ -64,6 +67,8 @@ export function writeStyledWorkbook({
         : isFooter
           ? { ...bodyStyle(column, false), font: { sz: 10, bold: true, color: { rgb: '101828' } }, border: { ...BORDER, top: { style: 'medium', color: { rgb: '101828' } } } }
           : bodyStyle(column, rowIndex % 2 === 0);
+      const rgb = !isFooter && rowIndex > 0 && textColors?.column === column.label ? textColors.colors[String(cell.v)] : undefined;
+      if (rgb) cell.s = { ...cell.s, font: { sz: 10, bold: true, color: { rgb } } };
       sheet[address] = cell;
     }
   });

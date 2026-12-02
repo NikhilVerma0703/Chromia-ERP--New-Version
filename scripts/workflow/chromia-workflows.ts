@@ -12,6 +12,7 @@
  * then deletes them, and checks the database is back where it started.
  */
 import { prisma } from '@/lib/chromia/db';
+import { printingShownOf, printingStatusLabel } from '@/lib/chromia/orders';
 import { toPlantDateInput } from '@/lib/chromia/plant-time';
 import { stageOf, statusLabel } from '@/lib/chromia/recalibration-flow';
 import { parseBoardFilters } from '@/lib/chromia/recalibration-board';
@@ -865,6 +866,25 @@ async function main() {
     for (const [k] of combos) await deleteOrderAction({}, form({ id: (await orderNamed(pDesign(k)))!.id }));
   }, { completed: -2, pending: -4, printed: -(1 + 30 + 5 + 6), notPrinted: -(2 + 4), printedOrders: -4, notPrintedOrders: -2 });
 
+  // ── Orders: Printing Status No by default, green / red (2 Dec 2026, change 4) ──
+  const dDesign = `WF${RUN} Default Print`;
+  const shownRow = async () => (await listOrders({ design: dDesign }))[0];
+  runAs({});
+  await printingStep('Orders (admin): a new order with no Printing Completed? chosen — saved as No, Printing NOT Completed', () =>
+    saveOrderAction({}, form({ customerName: `WF${RUN} Default Customer`, designName: dDesign, quantity: '7' })), { pending: 1, notPrinted: 7, notPrintedOrders: 1 });
+  expect('…stored No; the row reads Printing NOT Completed', [(await orderNamed(dDesign))?.printingCompleted, printingStatusLabel(printingShownOf((await shownRow())!))],
+    [false, 'Printing NOT Completed']);
+  runAs(OPERATOR);
+  await printingStep('Orders (Chromia Operator): Edit, Printing Completed? No → Yes, Update — the row reads Printing Completed at once', async () =>
+    saveOrderAction({}, form({ id: (await orderNamed(dDesign))!.id, printingCompleted: 'YES' })), { printed: 7, notPrinted: -7, printedOrders: 1, notPrintedOrders: -1 });
+  expect('…stored Yes; the row reads Printing Completed', [(await orderNamed(dDesign))?.printingCompleted, printingStatusLabel(printingShownOf((await shownRow())!))],
+    [true, 'Printing Completed']);
+  await printingStep('Orders (Chromia Operator): and back, Yes → No — Printing NOT Completed again', async () =>
+    saveOrderAction({}, form({ id: (await orderNamed(dDesign))!.id, printingCompleted: 'NO' })), { printed: -7, notPrinted: 7, printedOrders: -1, notPrintedOrders: 1 });
+  runAs({});
+  await printingStep('Orders (admin): that order deleted', async () =>
+    deleteOrderAction({}, form({ id: (await orderNamed(dDesign))!.id })), { pending: -1, notPrinted: -7, notPrintedOrders: -1 });
+
   // ── Clearing a value entered by mistake (change 4, 1 Dec 2026) ─────────
   // As the Chromia Operator: every step below is theirs to do.
   runAs(OPERATOR);
@@ -966,8 +986,9 @@ async function main() {
     const saved = await saveOrderAction({}, form({ id: order!.id, customerName: `WF${RUN} Customer C`, designName: designC }));
     expect('saved', Boolean(saved.savedAt), true);
     const after = await orderNamed(designC);
-    expect('every optional field null', [after?.requestedBy, after?.baseMaterialName, after?.printingFileName, after?.quantity, after?.thicknessMm, after?.finishingType,
-      after?.requestedDeliveryDate, after?.printingCompleted, after?.actualDeliveryDate, after?.personInCharge, after?.remarks], Array(11).fill(null));
+    // Every optional field null — Printing Completed? No, its default since 2 Dec 2026 (change 4).
+    expect('every optional field null, Printing Completed? No', [after?.requestedBy, after?.baseMaterialName, after?.printingFileName, after?.quantity, after?.thicknessMm, after?.finishingType,
+      after?.requestedDeliveryDate, after?.printingCompleted, after?.actualDeliveryDate, after?.personInCharge, after?.remarks], [...Array(7).fill(null), false, null, null, null]);
     const refused = await saveOrderAction({}, form({ id: order!.id, customerName: '', designName: designC }));
     expect('the Customer Name cleared — refused', Boolean(refused.fieldErrors?.customerName), true);
     await deleteOrderAction({}, form({ id: order!.id }));

@@ -46,6 +46,19 @@
  * always be corrected in the entry form above the QC section, whatever this
  * says.
  *
+ * ── COMPLETE EDITING (change 2, 2 Dec 2026, the owner) ─────────────────────
+ * "Edit must mean complete editing": a slab that has been dispatched, or cut
+ * for samples from the rack, can now have its QC — grade and outcome — changed
+ * on Slab Records Edit too (Dispatched → Stock, Recalibration, Trimming …).
+ * CHR-1's danger was an accidental undo: a QC re-saved UNCHANGED that wiped a
+ * real dispatch. That cannot happen any more — an unchanged grade and outcome
+ * are never re-graded (saveSlabEntryAction), and the Edit path's outcome is
+ * the QC's own decision, not "Dispatched" — so only a grade or outcome the
+ * user actually changed undoes what came after the QC: the dispatch or the
+ * cut of THIS pass goes with it (resetSlabQcForCorrection), named in the
+ * CORRECTION event, and the slab is graded afresh. Only a written-off slab
+ * stays refused: its end is the Recalibration page's, after five trips.
+ *
  * Pure and import-free (statuses as their string values) so node --test can
  * hold the rule: tests/chromiaQcCorrection.test.ts.
  */
@@ -67,8 +80,8 @@ export interface QcCorrectionState {
   hasDispatch: boolean;
 }
 
-/** Why a QC may not be redone. */
-export type QcCorrectionRefusalReason = 'WRITTEN_OFF' | 'DISPATCHED' | 'CUT_AFTER_QC';
+/** Why a QC may not be redone — only a write-off since 2 Dec 2026. */
+export type QcCorrectionRefusalReason = 'WRITTEN_OFF';
 
 export interface QcCorrectionRefusal {
   reason: QcCorrectionRefusalReason;
@@ -85,19 +98,7 @@ export function qcCorrectionRefusal(slab: QcCorrectionState): QcCorrectionRefusa
     };
   }
 
-  if (slab.status === 'DISPATCHED' || slab.hasDispatch) {
-    return {
-      reason: 'DISPATCHED',
-      message: `Slab ${slab.slabNo} has already been dispatched — it has left the plant, so its QC can no longer be redone. Its entry details can still be corrected.`,
-    };
-  }
-
-  if (slab.status === 'SAMPLE_CUT' && slab.decidedDisposition !== 'SAMPLE_CUTTING') {
-    return {
-      reason: 'CUT_AFTER_QC',
-      message: `Slab ${slab.slabNo} was cut for samples after its QC, so its QC can no longer be redone. Its entry details can still be corrected.`,
-    };
-  }
-
+  // Dispatched, or cut for samples after its QC: correctable since 2 Dec 2026
+  // (see "complete editing" above) — the dispatch or cut is undone with it.
   return null;
 }

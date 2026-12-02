@@ -13,7 +13,9 @@ import { link } from '@/lib/chromia/ui';
 import { listRecalibrationReasons } from '@/lib/chromia/server/repositories/recalibration-repository';
 import { loadSlabRecord } from '@/lib/chromia/server/repositories/slab-record-repository';
 import { loadSlabTrips } from '@/lib/chromia/server/repositories/recalibration-flow-repository';
-import { PLANT_TIME_ZONE } from '@/lib/chromia/plant-time';
+import { PLANT_TIME_ZONE, formatPlantDay, toPlantDateInput } from '@/lib/chromia/plant-time';
+import { OUTCOME_DATE_LABELS, stockyardToday } from '@/lib/chromia/constants/stock-outcomes';
+import { loadOutcomeDate, loadStockyardPlace } from '@/lib/chromia/server/services/stockyard-edit-service';
 import {
   loadBaseMaterialNames,
   loadDesignFileNames,
@@ -104,10 +106,15 @@ export default async function OperatorPage({
 
   /* What was saved, for the Edit path to pre-fill or show (28 Oct 2026):
      grade, outcome and, for a slab sent to recalibration, the newest reason. */
+  /* A slab that has left the rack — dispatched, approved, cut (2 Dec 2026):
+     its QC Report is the QC's own decision (the latest pass's outcome), not
+     where it went after, so the Edit path shows what the QC said and a QC
+     re-saved unchanged stays unchanged. */
+  const movedOn = selected !== null && ['DISPATCHED', 'APPROVED', 'SAMPLE_CUT'].includes(selected.status);
   const saved = selected
     ? {
         grade: selected.currentGrade ?? '',
-        disposition: selected.currentDisposition ?? '',
+        disposition: (movedOn ? selected.decidedDisposition : null) ?? selected.currentDisposition ?? '',
         reason:
           selected.currentDisposition === 'RECALIBRATION' || trips.length > 0
             ? ([...trips].reverse().find((t) => t.reason)?.reason?.name ?? '')
@@ -149,6 +156,36 @@ export default async function OperatorPage({
      (editSlabQcAction → restartForQcCorrection). The rejection stays in its
      history. */
   const rejected = selected?.status === 'GRADED' && selected.currentDisposition === 'REJECTED';
+
+  /* COMPLETE EDITING (change 2, 2 Dec 2026). On Slab Records Edit, a slab on
+     the Stock path or one that has left shows where it went after its QC, to
+     correct too: the Stockyard's own Stock Outcome and date when it left
+     through stock ('stock'), or just its Dispatch / Approved / Sample Cutting
+     Date when it did not ('date'). And the QC Report says what changing the QC
+     would undo. */
+  const afterQc =
+    editMode && selected && (movedOn || selected.status === 'IN_STOCK')
+      ? await (async () => {
+          const [{ entry, place }, dated] = await Promise.all([loadStockyardPlace(selected.id), loadOutcomeDate(selected.id)]);
+          if (place) {
+            return {
+              mode: 'stock' as const,
+              outcome: place,
+              date: place !== 'IN_STOCK' && entry?.releasedAt ? toPlantDateInput(entry.releasedAt) : '',
+              kind: dated.kind ?? '',
+            };
+          }
+          return dated.kind
+            ? { mode: 'date' as const, outcome: dated.kind, date: dated.date ? toPlantDateInput(dated.date) : '', kind: dated.kind }
+            : null;
+        })()
+      : null;
+  const nowNote =
+    movedOn && afterQc?.kind
+      ? `Now ${selected?.status === 'DISPATCHED' ? 'Dispatched' : selected?.status === 'APPROVED' ? 'Approved' : 'cut for samples'}${
+          afterQc.date ? ` — ${OUTCOME_DATE_LABELS[afterQc.kind as keyof typeof OUTCOME_DATE_LABELS]} ${formatPlantDay(afterQc.date)}` : ''
+        }. Changing the grade or outcome below undoes that and records the new outcome; the change is kept in the slab's history.`
+      : undefined;
   const qc: QcReport = !selected
     ? { mode: 'grade', recalibrationReasons }
     : editMode
@@ -158,6 +195,7 @@ export default async function OperatorPage({
             mode: 'correct',
             recalibrationReasons,
             initial: rejected ? undefined : saved,
+            now: nowNote,
           }
       : qcOpen
         ? { mode: 'grade', recalibrationReasons }
@@ -223,6 +261,7 @@ export default async function OperatorPage({
         // its recalibration history or earlier outcome (21 Nov 2026).
         qc={{ ...qc, allowTrimming: true }}
         back={back}
+        afterQc={afterQc ? { ...afterQc, today: stockyardToday() } : undefined}
         editing={
           selected
             ? {

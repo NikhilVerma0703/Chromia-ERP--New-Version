@@ -32,3 +32,13 @@ export function stockyardToday(now: Date = new Date()): string {
 export function stockedOnDay(stockDate: Date | null | undefined): string | null {
   return stockDate ? toPlantDateInput(stockDate) : null;
 }
+
+/**
+ * The date each outcome carries, by name (change 2, 2 Dec 2026): what the Edit
+ * forms call the date a dispatched, approved or cut slab can have corrected.
+ */
+export const OUTCOME_DATE_LABELS: Record<StockOutcomeValue, string> = {
+  DISPATCH: 'Dispatch Date',
+  APPROVED: 'Approved Date',
+  SAMPLE_CUTTING: 'Sample Cutting Date',
+};

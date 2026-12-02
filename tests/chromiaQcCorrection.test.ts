@@ -27,19 +27,28 @@ const slab = (over: Partial<QcCorrectionState>): QcCorrectionState => ({
   ...over,
 });
 
-test("the review's slab: graded A → Dispatch, then sent from the Dispatch page — its QC is not redone", () => {
-  const sent = slab({ status: "DISPATCHED", hasDispatch: true });
-  const refusal = qcCorrectionRefusal(sent);
-  assert.equal(refusal?.reason, "DISPATCHED");
-  assert.match(refusal?.message ?? "", /^Slab 154321 has already been dispatched — it has left the plant/);
-  // A dispatch row alone is enough, whatever the status says; so is the status alone.
-  assert.equal(qcCorrectionRefusal(slab({ status: "GRADED", hasDispatch: true }))?.reason, "DISPATCHED");
-  assert.equal(qcCorrectionRefusal(slab({ status: "DISPATCHED", hasDispatch: false }))?.reason, "DISPATCHED");
+// COMPLETE EDITING (2 Dec 2026, the owner): a dispatched slab's QC CAN now be
+// changed on Slab Records Edit — Dispatched → Stock, Recalibration, Trimming.
+// CHR-1's danger, a QC re-saved UNCHANGED wiping a real dispatch, is closed in
+// the save itself: an unchanged grade and outcome is never re-graded, and the
+// Edit path's outcome is the QC's own decision (see the tests below).
+test("the review's slab: graded A → Dispatch, then sent — its QC may now be changed on purpose (2 Dec 2026)", () => {
+  assert.equal(qcCorrectionRefusal(slab({ status: "DISPATCHED", hasDispatch: true })), null);
+  assert.equal(qcCorrectionRefusal(slab({ status: "GRADED", hasDispatch: true })), null);
+  assert.equal(qcCorrectionRefusal(slab({ status: "DISPATCHED", hasDispatch: false })), null);
 });
 
-test("stocked at QC, then dispatched from the Stockyard: refused the same way", () => {
+test("stocked at QC, then dispatched from the Stockyard: correctable the same way", () => {
   const fromRack = slab({ status: "DISPATCHED", currentDisposition: "DISPATCH", decidedDisposition: "STOCK", hasDispatch: true });
-  assert.equal(qcCorrectionRefusal(fromRack)?.reason, "DISPATCHED");
+  assert.equal(qcCorrectionRefusal(fromRack), null);
+});
+
+test("no accidental undo: a QC re-saved as it was is never a regrade, and a slab that has left shows its QC's own outcome", () => {
+  const action = read("src/lib/chromia/server/actions/operator.ts");
+  assert.match(action, /initialAllowed\.length === 1 && !initialAllowed\.includes\(savedDisposition\) \? initialAllowed\[0\] : savedDisposition;/);
+  assert.match(action, /parsed\.data\.disposition === initialDisposition &&/);
+  const page = read("src/app/chromia/operator/page.tsx");
+  assert.match(page, /disposition: \(movedOn \? selected\.decidedDisposition : null\) \?\? selected\.currentDisposition \?\? '',/);
 });
 
 test("still where its QC put it: queued for dispatch, or on the rack — correctable, as the Edit path was built for", () => {
@@ -52,10 +61,9 @@ test("cut for samples BY its QC stays correctable; cut after a different QC does
   // B → Sample Cutting records the cut at the QC save itself: correcting the
   // decision is correcting the cut.
   assert.equal(qcCorrectionRefusal(slab({ status: "SAMPLE_CUT", currentDisposition: "SAMPLE_CUTTING", decidedDisposition: "SAMPLE_CUTTING" })), null);
-  // Stocked at QC, cut from the rack later: a later event, not the QC's.
-  const cutLater = qcCorrectionRefusal(slab({ status: "SAMPLE_CUT", currentDisposition: "SAMPLE_CUTTING", decidedDisposition: "STOCK" }));
-  assert.equal(cutLater?.reason, "CUT_AFTER_QC");
-  assert.equal(qcCorrectionRefusal(slab({ status: "SAMPLE_CUT", currentDisposition: "SAMPLE_CUTTING", decidedDisposition: null }))?.reason, "CUT_AFTER_QC");
+  // Stocked at QC, cut from the rack later: correctable too since 2 Dec 2026 — the cut is undone with it.
+  assert.equal(qcCorrectionRefusal(slab({ status: "SAMPLE_CUT", currentDisposition: "SAMPLE_CUTTING", decidedDisposition: "STOCK" })), null);
+  assert.equal(qcCorrectionRefusal(slab({ status: "SAMPLE_CUT", currentDisposition: "SAMPLE_CUTTING", decidedDisposition: null })), null);
 });
 
 test("written off: refused — QC never decides waste on this line", () => {
@@ -98,12 +106,15 @@ test("a recalibration trip not yet back is undone with the QC; one already back 
   assert.ok(edit.indexOf("restartForQcCorrection(") < edit.indexOf("resetSlabQcForCorrection("), "a slab back is restarted, then graded");
 });
 
-test("only this pass's records are cleared, and no dispatch is ever deleted", () => {
+test("only this pass's records are cleared — its dispatch too since 2 Dec 2026, never an earlier pass's", () => {
   assert.match(RESET, /const thisPass = \{ slabId: slab\.id, createdAt: \{ gte: cycle\.createdAt \} \};/);
   assert.match(RESET, /tx\.chromiaStockEntry\.deleteMany\(\{ where: thisPass \}\)/);
   assert.match(RESET, /tx\.chromiaSampleCutting\.deleteMany\(\{ where: thisPass \}\)/);
   assert.match(RESET, /tx\.chromiaWasteRecord\.deleteMany\(\{ where: thisPass \}\)/);
-  assert.doesNotMatch(RESET, /chromiaDispatch\.delete/, "a dispatch is refused, never unwound");
+  // A dispatch on this pass goes with the QC it came after, named in the CORRECTION event.
+  assert.match(RESET, /tx\.chromiaDispatch\.deleteMany\(\{ where: thisPass \}\)/);
+  assert.match(RESET, /dispatch of \$\{toPlantDateInput\(d\.dispatchDate\)\} undone/);
+  assert.doesNotMatch(RESET, /chromiaDispatch\.delete\(/, "never one dispatch by id — only this pass's");
   // No outcome table is cleared by slab id alone any more — that is what took
   // earlier cycles' stock history with it.
   assert.doesNotMatch(RESET, /deleteMany\(\{ where: \{ slabId: slab\.id \} \}\)/);

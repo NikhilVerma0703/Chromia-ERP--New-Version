@@ -8,7 +8,7 @@ import {
   loadDesignFileNames,
   loadRecentBatchNos,
 } from '@/lib/chromia/server/services/operator-service';
-import { loadStockyardPlace } from '@/lib/chromia/server/services/stockyard-edit-service';
+import { loadOutcomeDate, loadStockyardPlace } from '@/lib/chromia/server/services/stockyard-edit-service';
 import { prisma } from '@/lib/chromia/db';
 
 /**
@@ -24,7 +24,7 @@ export async function loadSlabEditProps(slabId: string) {
     loadRecentBatchNos(),
   ]);
   if (!record) return null;
-  const { entry, place } = await loadStockyardPlace(slabId);
+  const [{ entry, place }, outcomeDated] = await Promise.all([loadStockyardPlace(slabId), loadOutcomeDate(slabId)]);
   // The latest dispatch, while the slab is dispatched: the earliest date
   // Alter From Dispatched may carry (change 12). None once it has moved.
   const dispatch = await prisma.chromiaDispatch.findFirst({
@@ -55,6 +55,12 @@ export async function loadSlabEditProps(slabId: string) {
       outcome: place ?? '',
       outcomeDate: place && place !== 'IN_STOCK' && entry?.releasedAt ? toPlantDateInput(entry.releasedAt) : '',
       stockedOn: stockedOnDay(entry?.stockDate) ?? '',
+      // Complete editing (2 Dec 2026): the outcome date a dispatched, approved
+      // or cut slab carries — editable whether or not it went through stock.
+      eventKind: outcomeDated.kind ?? '',
+      eventDate: outcomeDated.date ? toPlantDateInput(outcomeDated.date) : '',
+      // The Stock Date is the Production Date (2 Dec 2026): shown, changed with it.
+      stockDate: entry ? toDateInput(entry.stockDate) : '',
       dispatchedOn: dispatch ? toPlantDateInput(dispatch.dispatchDate) : '',
       today: stockyardToday(),
       baseMaterials,

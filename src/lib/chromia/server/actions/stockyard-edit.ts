@@ -13,6 +13,7 @@ import { updateSlabRecord } from '@/lib/chromia/server/services/slab-record-serv
 import { ALTER_DESTINATIONS, type AlterDestination } from '@/lib/chromia/constants/alter-destinations';
 import { alterFromDispatched } from '@/lib/chromia/server/services/dispatched-alter-service';
 import {
+  correctOutcomeDate,
   correctStockGrade,
   correctStockOutcome,
   loadStockyardPlace,
@@ -41,6 +42,9 @@ const PLACES: readonly StockyardPlace[] = ['IN_STOCK', 'DISPATCH', 'APPROVED', '
  *   QC Report      the grade, A or B, corrected in place (correctStockGrade);
  *   Stock Outcome  Stockyard only: the outcome and its date, or Back in Stock
  *                  (correctStockOutcome);
+ *   Outcome Date   (2 Dec 2026) the Dispatch / Approved / Sample Cutting Date
+ *                  of a slab that has one, through stock or not
+ *                  (correctOutcomeDate);
  *   Alter From     Dispatched only (change 12): In Stock or Recalibration and
  *   Dispatched     the date — saved last, by alterFromDispatched.
  *
@@ -126,6 +130,18 @@ export async function updateStockyardSlabAction(
     }
   }
 
+  // ── Outcome Date (2 Dec 2026): Dispatch / Approved / Sample Cutting Date ──
+  // Sent by the forms that show it; any dispatched, approved or cut slab, through stock or not.
+  const eventDay = get('eventDate');
+  const eventChanged = formData.has('eventDate') && eventDay !== get('initialEventDate');
+  let eventDate: Date | null = null;
+  if (eventChanged) {
+    eventDate = /^\d{4}-\d{2}-\d{2}$/.test(eventDay) ? registerDay(eventDay) : null;
+    if (!eventDate) fail('eventDate', 'Enter the date — it cannot be left empty');
+    else if (eventDay > stockyardToday()) fail('eventDate', 'The date cannot be in the future');
+    else if (eventDay < details.productionDate) fail('eventDate', 'The date cannot be before the slab’s Production Date');
+  }
+
   // ── Alter From Dispatched ─────────────────────────────────────────────
   const destination = get('form') === 'dispatched' ? (get('destination') as AlterDestination | '') : '';
   let alterDate: Date | null = null;
@@ -138,7 +154,7 @@ export async function updateStockyardSlabAction(
   }
 
   if (Object.keys(errors).length) return { fieldErrors: errors };
-  if (!correction && !gradeChanged && !outcomeChanged && !destination) {
+  if (!correction && !gradeChanged && !outcomeChanged && !eventChanged && !destination) {
     return { error: 'Nothing was changed — correct a field, then Update Slab.' };
   }
 
@@ -156,6 +172,10 @@ export async function updateStockyardSlabAction(
     if (outcomeChanged) {
       await correctStockOutcome({ slabId, outcome, date }, user.id);
       saved.push('Stock Outcome');
+    }
+    if (eventChanged && eventDate) {
+      await correctOutcomeDate({ slabId, date: eventDate }, user.id);
+      saved.push('outcome date');
     }
     if (destination && alterDate) {
       await alterFromDispatched({ slabId, destination, date: alterDate }, user.id);

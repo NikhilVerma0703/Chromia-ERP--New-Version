@@ -504,10 +504,9 @@ async function main() {
   // Waiting for its 2nd send: a new record, but not "Ready" (first send only).
   await step('Edit: Trimming → Recalibration on its 2nd pass — the 2nd attempt waits', () => correct(e, 'C', 'RECALIBRATION', 'Pinholes'), { trimming: -1, recalibration: 1, recalibrated: 1 });
   expect('2nd attempt waiting', (await trips(e)).map((t) => [t.attemptNumber, Boolean(t.sentDate)]), [[1, true], [2, false]]);
-  await step('Edit: a dispatched slab keeps its QC — refused, nothing changed', async () => {
-    const refused = await correct(n('6'), 'B', 'STOCK');
-    expect('refused', Boolean(refused.error), true);
-  });
+  // Complete editing (2 Dec 2026): a slab that has left can have its QC changed on purpose — what came after is undone.
+  await step('Edit: a slab cut for samples from the rack — its QC changed on purpose, B → Stock: the cut undone, back in stock', () => correct(n('6'), 'B', 'STOCK'),
+    { stock: 1, sampleCutting: -1 });
 
   // ── Trimming Dashboard: a slab trimmed twice (21 Nov 2026) ─────────────
   const trimKpis = async () => (await loadTrimmingBoard(parseTrimFilters({}))).kpis;
@@ -1004,6 +1003,101 @@ async function main() {
   await step('Stock Date: another slab produced on 12 Feb 2026, in stock', () => produceOn(feb2, '2026-02-12'), { produced: 1, stock: 1 });
   await step('…its Production Date corrected on Stockyard Edit to 11 Feb — the Stock Date moves with it', () => stockyardEdit(feb2, { productionDate: '2026-02-11' }));
   expect('…Stock Date 11 Feb 2026', await stockDayOf(feb2), '2026-02-11');
+  // ── Complete editing: Stockyard outcome dates and Slab Records outcomes (2 Dec 2026) ──
+  const produceAs = async (slabNo: string, day: string, grade: string, disposition: string) => {
+    const result = await saveSlabEntryAction({}, form({
+      qcMode: 'grade', entryDate: day, inTime: '09:30', batchNo: BATCH, slabNo, baseMaterial: MATERIAL, fileName: DESIGN,
+      thicknessCm: '2', slabRemarks: '', grade, disposition,
+    }));
+    if (result.savedSlabId) created.push({ id: result.savedSlabId, slabNo });
+    return result;
+  };
+  /** Slab Records Edit as its page fills it: the QC's own grade and outcome, unchanged, with `patch` typed over it. */
+  const recordsEdit = async (slabNo: string, day: string, patch: Record<string, string>) => {
+    const id = await slabId(slabNo);
+    const now = await prisma.chromiaSlab.findUniqueOrThrow({
+      where: { id }, select: { currentGrade: true, cycles: { orderBy: { cycleNumber: 'desc' }, take: 1, select: { disposition: true } } },
+    });
+    const decided = now.cycles[0]?.disposition ?? '';
+    return saveSlabEntryAction({}, form({
+      qcMode: 'correct', slabId: id, receivedDate: day, inTime: '09:30', batchNo: BATCH, slabNo, baseMaterial: MATERIAL, fileName: DESIGN,
+      thicknessCm: '2', slabRemarks: '', grade: now.currentGrade ?? '', disposition: decided, recalibrationReason: '',
+      initialGrade: now.currentGrade ?? '', initialDisposition: decided, initialReason: '',
+      ...patch,
+    }));
+  };
+  const dayOf = (date: Date | null | undefined) => (date ? toPlantDateInput(date) : null);
+
+  // The owner's example: recorded as dispatched on 7 March, really dispatched on 1 March.
+  const cd = n('92');
+  await step('Complete editing: a slab produced 1 Mar 2026, A → Stock', () => produceAs(cd, '2026-03-01', 'A', 'STOCK'), { produced: 1, stock: 1 });
+  await step('…dispatched from the Stockyard, recorded as 7 Mar 2026', async () =>
+    sendFromStockAction({}, form({ slabId: await slabId(cd), outcome: 'DISPATCH', date: '2026-03-07' })), { stock: -1, dispatched: 1 });
+  await step('Dispatched → Edit: Dispatch Date corrected 7 Mar → 1 Mar 2026 — nothing else moves', () =>
+    stockyardEdit(cd, { form: 'dispatched', outcome: '', initialOutcome: '', eventDate: '2026-03-01', initialEventDate: '2026-03-07' }));
+  const ceDates = async () => {
+    const slab = await prisma.chromiaSlab.findUniqueOrThrow({
+      where: { slabNo: cd },
+      select: { dispatches: { select: { dispatchDate: true } }, stockEntries: { select: { releasedAt: true, releaseOutcome: true } } },
+    });
+    return [slab.dispatches.map((d) => dayOf(d.dispatchDate)), slab.stockEntries.map((e) => [dayOf(e.releasedAt), e.releaseOutcome])];
+  };
+  expect('…the dispatch and the stock release both read 1 Mar 2026', await ceDates(), [['2026-03-01'], [['2026-03-01', 'DISPATCH']]]);
+  await step('…a Dispatch Date before the Production Date, or empty — refused, nothing moves', async () => {
+    const early = await stockyardEdit(cd, { form: 'dispatched', outcome: '', initialOutcome: '', eventDate: '2026-02-28', initialEventDate: '2026-03-01' });
+    expect('before production refused', /Production Date/.test(JSON.stringify(early.fieldErrors?.eventDate)), true);
+    const empty = await stockyardEdit(cd, { form: 'dispatched', outcome: '', initialOutcome: '', eventDate: '', initialEventDate: '2026-03-01' });
+    expect('empty refused', Boolean(empty.fieldErrors?.eventDate), true);
+  });
+  await step('Slab Records Edit of the dispatched slab, QC re-saved as it was with its thickness — the dispatch stays', () =>
+    recordsEdit(cd, '2026-03-01', { thicknessCm: '1.8' }));
+  expect('…still dispatched on 1 Mar', [(await statusOf(cd)).status, (await ceDates())[0]], ['DISPATCHED', ['2026-03-01']]);
+  await step('…and an old-style saved outcome (A → Dispatch) re-saved as shown (Stock) is no change either', () =>
+    recordsEdit(cd, '2026-03-01', { thicknessCm: '1.8', disposition: 'STOCK', initialDisposition: 'DISPATCH' }));
+  expect('…still dispatched', (await statusOf(cd)).status, 'DISPATCHED');
+  await step('Slab Records Edit: Dispatched → Trimming (Grade C) on purpose — Dispatched −1, Trimming +1', () => recordsEdit(cd, '2026-03-01', { grade: 'C', disposition: 'TRIMMING' }),
+    { dispatched: -1, trimming: 1 });
+  const ceEvent = await prisma.chromiaSlabEvent.findFirst({ where: { slab: { slabNo: cd }, eventType: 'CORRECTION', note: { contains: 'dispatch of' } }, select: { note: true } });
+  expect('…in Trimming, the undone dispatch named in its history', [(await statusOf(cd)).status, (await ceDates())[0], /dispatch of 2026-03-01 undone/.test(ceEvent?.note ?? '')],
+    ['GRADED', [], true]);
+
+  const cs = n('93');
+  await step('Complete editing: another slab, 2 Mar 2026, A → Stock, dispatched 4 Mar', async () => {
+    await produceAs(cs, '2026-03-02', 'A', 'STOCK');
+    return sendFromStockAction({}, form({ slabId: await slabId(cs), outcome: 'DISPATCH', date: '2026-03-04' }));
+  }, { produced: 1, dispatched: 1 });
+  await step('Slab Records Edit: Dispatched → Stock (Grade B) — back on the rack, Dispatched −1, Stock +1', () => recordsEdit(cs, '2026-03-02', { grade: 'B', disposition: 'STOCK' }),
+    { dispatched: -1, stock: 1 });
+  await step('Slab Records Edit → Outcome after QC: In Stock → Approved on 10 Mar 2026', () =>
+    recordsEdit(cs, '2026-03-02', { afterMode: 'stock', initialAfterOutcome: 'IN_STOCK', initialAfterDate: '', afterOutcome: 'APPROVED', afterDate: '2026-03-10' }),
+    { stock: -1, approved: 1 });
+  await step('…its Approved Date corrected 10 → 9 Mar 2026', () =>
+    recordsEdit(cs, '2026-03-02', { afterMode: 'stock', initialAfterOutcome: 'APPROVED', initialAfterDate: '2026-03-10', afterOutcome: 'APPROVED', afterDate: '2026-03-09' }));
+  const csReleased = async () => {
+    const entry = await prisma.chromiaStockEntry.findFirst({ where: { slab: { slabNo: cs } }, orderBy: { createdAt: 'desc' }, select: { releasedAt: true, releaseOutcome: true } });
+    return [dayOf(entry?.releasedAt), entry?.releaseOutcome];
+  };
+  expect('…approved on 9 Mar', await csReleased(), ['2026-03-09', 'APPROVED']);
+  await step('…QC and Outcome after QC changed in one save — refused, nothing moves', async () => {
+    const both = await recordsEdit(cs, '2026-03-02', { grade: 'A', afterMode: 'stock', initialAfterOutcome: 'APPROVED', initialAfterDate: '2026-03-09', afterOutcome: 'IN_STOCK', afterDate: '' });
+    expect('refused under Outcome after QC', Boolean(both.fieldErrors?.afterOutcome), true);
+  });
+  await step('Approved Slabs → Edit: Approved Date corrected 9 → 8 Mar 2026', () =>
+    stockyardEdit(cs, { form: 'approved', outcome: '', initialOutcome: '', eventDate: '2026-03-08', initialEventDate: '2026-03-09' }));
+  expect('…approved on 8 Mar', await csReleased(), ['2026-03-08', 'APPROVED']);
+
+  // Cut for samples AT QC (never on the rack): its Sample Cutting Date, from Slab Records.
+  const cc = n('94');
+  await step('Complete editing: a slab, 3 Mar 2026, B → Sample Cutting at QC', () => produceAs(cc, '2026-03-03', 'B', 'SAMPLE_CUTTING'), { produced: 1, sampleCutting: 1 });
+  const ccCut = async () => dayOf((await prisma.chromiaSampleCutting.findFirst({ where: { slab: { slabNo: cc } }, select: { cutDate: true } }))?.cutDate);
+  const cutBefore = (await ccCut()) as string;
+  await step('Slab Records Edit → Outcome after QC: its Sample Cutting Date set to 5 Mar 2026', () =>
+    recordsEdit(cc, '2026-03-03', { afterMode: 'date', initialAfterOutcome: 'SAMPLE_CUTTING', afterOutcome: 'SAMPLE_CUTTING', initialAfterDate: cutBefore, afterDate: '2026-03-05' }));
+  expect('…cut on 5 Mar', await ccCut(), '2026-03-05');
+  await step('…a date before its Production Date — refused, nothing moves', async () => {
+    const early = await recordsEdit(cc, '2026-03-03', { afterMode: 'date', initialAfterOutcome: 'SAMPLE_CUTTING', afterOutcome: 'SAMPLE_CUTTING', initialAfterDate: '2026-03-05', afterDate: '2026-03-02' });
+    expect('refused', /Production Date/.test(JSON.stringify(early.fieldErrors?.afterDate)), true);
+  });
 
   // ── Clean up: the database is back where it started ────────────────────
   for (const slab of [...created].reverse()) {

@@ -1,7 +1,7 @@
 import { ChromiaDisposition as Disposition, ChromiaSlabEventType as SlabEventType, ChromiaSlabStatus as SlabStatus } from '@prisma/client';
 import { prisma } from '@/lib/chromia/db';
 import { BusinessRuleViolationError, NotFoundError } from '@/lib/chromia/errors';
-import { stockedOnDay, type StockOutcomeValue } from '@/lib/chromia/constants/stock-outcomes';
+import { OUTCOME_DATE_LABELS, stockedOnDay, type StockOutcomeValue } from '@/lib/chromia/constants/stock-outcomes';
 import { createLogger } from '@/lib/chromia/logger';
 import { formatPlantDay, toPlantDateInput } from '@/lib/chromia/plant-time';
 import { claimSlab } from '@/lib/chromia/server/services/disposition-service';
@@ -94,41 +94,8 @@ export async function correctStockOutcome(
 
   if (input.outcome === place) {
     if (place === 'IN_STOCK') return { changed: false };
-    const date = input.date as Date;
-    if (entry.releasedAt && toPlantDateInput(entry.releasedAt) === toPlantDateInput(date)) return { changed: false };
-
-    await prisma.$transaction(async (tx) => {
-      await tx.chromiaStockEntry.update({ where: { id: entry.id }, data: { releasedAt: date } });
-      if (place === 'DISPATCH') {
-        const last = await tx.chromiaDispatch.findFirst({
-          where: { slabId: slab.id },
-          orderBy: [{ dispatchDate: 'desc' }, { createdAt: 'desc' }],
-          select: { id: true },
-        });
-        if (last) await tx.chromiaDispatch.update({ where: { id: last.id }, data: { dispatchDate: date } });
-      }
-      if (place === 'SAMPLE_CUTTING') {
-        const last = await tx.chromiaSampleCutting.findFirst({
-          where: { slabId: slab.id },
-          orderBy: [{ cutDate: 'desc' }, { createdAt: 'desc' }],
-          select: { id: true },
-        });
-        if (last) await tx.chromiaSampleCutting.update({ where: { id: last.id }, data: { cutDate: date } });
-      }
-      await tx.chromiaSlabEvent.create({
-        data: {
-          slabId: slab.id,
-          eventType: SlabEventType.STATUS_CHANGED,
-          fromStatus: slab.status,
-          toStatus: slab.status,
-          userId,
-          occurredAt: new Date(),
-          note: `Stock Outcome date corrected to ${formatPlantDay(toPlantDateInput(date))}`,
-        },
-      });
-    });
-    log.info({ slabNo: slab.slabNo, outcome: place }, 'Stock Outcome date corrected');
-    return { changed: true };
+    // The same outcome on another day: the date is moved on every record (2 Dec 2026, one way for every slab).
+    return correctOutcomeDate({ slabId: slab.id, date: input.date as Date }, userId);
   }
 
   // Undo what was recorded: the slab goes back on the rack.
@@ -221,3 +188,91 @@ export async function correctStockGrade(slabId: string, grade: 'A' | 'B', userId
   log.info({ slabNo: slab.slabNo, grade }, 'Grade corrected in place');
   return { changed: true };
 }
+
+/**
+ * The outcome date a slab carries now (change 2, 2 Dec 2026): its Dispatch
+ * Date, Approved Date or Sample Cutting Date — whichever its status is — read
+ * from the record that holds it. Null for a slab that is not dispatched,
+ * approved or cut. Unlike loadStockyardPlace, a slab dispatched or cut WITHOUT
+ * going through stock (from the Dispatch queue, at QC, by the register import)
+ * has one too.
+ */
+export async function loadOutcomeDate(slabId: string) {
+  const slab = await prisma.chromiaSlab.findFirst({
+    where: { id: slabId, deletedAt: null },
+    select: {
+      id: true,
+      slabNo: true,
+      status: true,
+      receivedDate: true,
+      dispatches: { orderBy: [{ dispatchDate: 'desc' }, { createdAt: 'desc' }], take: 1, select: { id: true, dispatchDate: true } },
+      sampleCuttings: { orderBy: [{ cutDate: 'desc' }, { createdAt: 'desc' }], take: 1, select: { id: true, cutDate: true } },
+      stockEntries: {
+        where: { releasedAt: { not: null } },
+        orderBy: [{ releasedAt: 'desc' }, { updatedAt: 'desc' }],
+        take: 1,
+        select: { id: true, releasedAt: true, releaseOutcome: true },
+      },
+    },
+  });
+  if (!slab) throw new NotFoundError('Slab');
+  const kind = PLACE_OF_STATUS[slab.status];
+  if (!kind || kind === 'IN_STOCK') return { slab, kind: null, date: null };
+  const released = slab.stockEntries[0]?.releaseOutcome === kind ? slab.stockEntries[0] : null;
+  const date =
+    kind === 'DISPATCH'
+      ? (slab.dispatches[0]?.dispatchDate ?? released?.releasedAt ?? null)
+      : kind === 'SAMPLE_CUTTING'
+        ? (slab.sampleCuttings[0]?.cutDate ?? released?.releasedAt ?? null)
+        : (released?.releasedAt ?? null);
+  return { slab, kind, date, released };
+}
+
+/**
+ * Correct a dispatched, approved or cut slab's outcome date (change 2, 2 Dec
+ * 2026) — e.g. recorded as dispatched on 7 March, really dispatched on 1 March.
+ * The date is moved on every record that carries it: the dispatch or the
+ * sample cut, and the stock entry it was released from, if any. Not before the
+ * slab's Production Date, not after today (IST). History keeps the change.
+ */
+export async function correctOutcomeDate(input: { slabId: string; date: Date }, userId: string) {
+  const { slab, kind, date: before, released } = await loadOutcomeDate(input.slabId);
+  if (!kind) {
+    throw new BusinessRuleViolationError(`Slab ${slab.slabNo} is not dispatched, approved or cut for samples, so it has no outcome date to correct`);
+  }
+  const label = OUTCOME_DATE_LABELS[kind];
+  const on = toPlantDateInput(input.date);
+  const producedOn = stockedOnDay(slab.receivedDate) as string;
+  if (on < producedOn) {
+    throw new BusinessRuleViolationError(`The ${label} cannot be before slab ${slab.slabNo}’s Production Date (${formatPlantDay(producedOn)})`);
+  }
+  if (on > toPlantDateInput(new Date())) throw new BusinessRuleViolationError(`The ${label} cannot be in the future`);
+  if (before && toPlantDateInput(before) === on) return { changed: false };
+  if (kind === 'APPROVED' && !released) {
+    throw new BusinessRuleViolationError(`Slab ${slab.slabNo} has no Approved record to date`);
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (kind === 'DISPATCH' && slab.dispatches[0]) {
+      await tx.chromiaDispatch.update({ where: { id: slab.dispatches[0].id }, data: { dispatchDate: input.date } });
+    }
+    if (kind === 'SAMPLE_CUTTING' && slab.sampleCuttings[0]) {
+      await tx.chromiaSampleCutting.update({ where: { id: slab.sampleCuttings[0].id }, data: { cutDate: input.date } });
+    }
+    if (released) await tx.chromiaStockEntry.update({ where: { id: released.id }, data: { releasedAt: input.date } });
+    await tx.chromiaSlabEvent.create({
+      data: {
+        slabId: slab.id,
+        eventType: SlabEventType.CORRECTION,
+        fromStatus: slab.status,
+        toStatus: slab.status,
+        userId,
+        occurredAt: new Date(),
+        note: `${label} corrected from ${before ? formatPlantDay(toPlantDateInput(before)) : '—'} to ${formatPlantDay(on)}`,
+      },
+    });
+  });
+  log.info({ slabNo: slab.slabNo, kind, on }, 'Outcome date corrected');
+  return { changed: true };
+}
+

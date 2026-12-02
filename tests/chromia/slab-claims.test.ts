@@ -66,6 +66,8 @@ const db = vi.hoisted(() => {
       const row = sortBy(tables[name].filter((r) => matches(r, where)), orderBy)[0];
       return row ? structuredClone(row) : null;
     },
+    findMany: async ({ where, orderBy }: { where?: Row; orderBy?: Row } = {}) =>
+      sortBy(tables[name].filter((r) => matches(r, where)), orderBy).map((r) => structuredClone(r)),
     create: async ({ data }: { data: Row }) => {
       const row = { id: `${name}-${++state.seq}`, createdAt: new Date(), ...data };
       tables[name].push(row);

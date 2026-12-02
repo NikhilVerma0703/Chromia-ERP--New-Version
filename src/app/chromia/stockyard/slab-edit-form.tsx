@@ -10,7 +10,7 @@ import { field, FieldGrid, SectionCard, selectField } from '@/components/chromia
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { TimeInput } from '@/components/chromia/ui/time-input';
 import { ALTER_DESTINATION_LABELS, ALTER_DESTINATIONS } from '@/lib/chromia/constants/alter-destinations';
-import { STOCK_OUTCOME_LABELS } from '@/lib/chromia/constants/stock-outcomes';
+import { OUTCOME_DATE_LABELS, STOCK_OUTCOME_LABELS, type StockOutcomeValue } from '@/lib/chromia/constants/stock-outcomes';
 import { updateStockyardSlabAction, type StockyardEditFormState } from '@/lib/chromia/server/actions/stockyard-edit';
 
 export interface EditDetails {
@@ -41,6 +41,12 @@ interface Props {
   stockedOn: string;
   /** The plant day it was dispatched, while it is: the earliest Alter From Dispatched date. */
   dispatchedOn: string;
+  /** DISPATCH, APPROVED or SAMPLE_CUTTING — the outcome date it carries (2 Dec 2026), or ''. */
+  eventKind: string;
+  /** That date, `yyyy-mm-dd`, or ''. */
+  eventDate: string;
+  /** Its Stock Date, `yyyy-mm-dd` — always the Production Date — or '' when never stocked. */
+  stockDate: string;
   today: string;
   baseMaterials: string[];
   fileNames: string[];
@@ -103,6 +109,7 @@ export function StockyardSlabEditForm(props: Props) {
       <input type="hidden" name="initialOutcome" value={props.outcome} />
       <input type="hidden" name="initialOutcomeDate" value={props.outcomeDate} />
       <input type="hidden" name="stockedOn" value={props.stockedOn} />
+      <input type="hidden" name="initialEventDate" value={props.eventDate} />
 
       {/* ───────────────────────────────────────────────────── New Entry */}
       <SectionCard title="New Entry" accent="active">
@@ -133,6 +140,12 @@ export function StockyardSlabEditForm(props: Props) {
           <Field clearable label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
             <TimeInput id="inTime" name="inTime" value={inTime} onChange={setInTime} placeholder="10:30" className={field} />
           </Field>
+          {props.stockDate ? (
+            // Stock Date = Production Date (2 Dec 2026): shown here, corrected by correcting the Production Date.
+            <Field label="Stock Date" htmlFor="shown-stockDate" hint="Always the Production Date — change the Production Date to change it">
+              <input id="shown-stockDate" type="date" readOnly value={props.stockDate} className={`${field} cursor-default bg-[var(--surface-muted)]`} />
+            </Field>
+          ) : null}
         </FieldGrid>
       </SectionCard>
 
@@ -171,6 +184,31 @@ export function StockyardSlabEditForm(props: Props) {
           ) : null}
         </div>
       </SectionCard>
+
+      {/* ────────────── Outcome Date: Dispatch / Approved / Sample Cutting (2 Dec 2026) */}
+      {props.eventKind && !(props.form === 'stockyard' && props.editable) ? (
+        <SectionCard title={OUTCOME_DATE_LABELS[props.eventKind as StockOutcomeValue]} accent="brand">
+          <FieldGrid>
+            <Field
+              label={`${OUTCOME_DATE_LABELS[props.eventKind as StockOutcomeValue]} *`}
+              htmlFor="eventDate"
+              error={errors?.eventDate?.[0]}
+              hint="Correct the day it really happened — from its Production Date up to today"
+            >
+              <input
+                id="eventDate"
+                name="eventDate"
+                type="date"
+                required
+                min={d.productionDate || undefined}
+                max={props.today}
+                defaultValue={props.eventDate}
+                className={field}
+              />
+            </Field>
+          </FieldGrid>
+        </SectionCard>
+      ) : null}
 
       {/* ───────────────────────────── Alter From Dispatched (Dispatched) */}
       {props.form === 'dispatched' ? (

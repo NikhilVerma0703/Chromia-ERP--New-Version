@@ -10,6 +10,7 @@ import { field, FieldGrid, SectionCard, selectField } from '@/components/chromia
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { TimeInput } from '@/components/chromia/ui/time-input';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { OUTCOME_DATE_LABELS, STOCK_OUTCOME_LABELS, type StockOutcomeValue } from '@/lib/chromia/constants/stock-outcomes';
 import { DUPLICATE_SLAB_NO_MESSAGE } from '@/lib/chromia/slab-record';
 import { SLAB_SECTION_MESSAGES, type SlabSection } from '@/lib/chromia/slab-section';
 import { saveSlabEntryAction, type OperatorFormState } from '@/lib/chromia/server/actions/operator';
@@ -49,7 +50,29 @@ export interface QcReport {
   message?: ReactNode;
   /** Grade C may go to Trimming — false for a slab with a recalibration record (7 Nov 2026). */
   allowTrimming?: boolean;
+  /** Where a slab that has left went, and what changing its QC undoes (2 Dec 2026). */
+  now?: string;
 }
+
+/**
+ * Outcome after QC (change 2, 2 Dec 2026) — Slab Records Edit of a slab on the
+ * Stock path or one that has left: 'stock', its Stock Outcome and date as the
+ * Stockyard has them; 'date', just its Dispatch / Approved / Sample Cutting
+ * Date when it did not leave through stock.
+ */
+export interface AfterQc {
+  mode: 'stock' | 'date';
+  /** IN_STOCK, DISPATCH, APPROVED or SAMPLE_CUTTING. */
+  outcome: string;
+  /** `yyyy-mm-dd`, or '' on the rack. */
+  date: string;
+  /** The outcome whose date it is, or ''. */
+  kind: string;
+  /** Today (IST), the latest date. */
+  today: string;
+}
+
+const AFTER_LABELS: Record<string, string> = { IN_STOCK: 'In Stock (on the rack)', ...STOCK_OUTCOME_LABELS, DISPATCH: 'Dispatched' };
 
 interface Props {
   /** `yyyy-mm-dd` the blank form starts on. */
@@ -64,6 +87,8 @@ interface Props {
   qc: QcReport;
   /** Where to return after saving an opened slab (see the page's `back`). */
   back?: string;
+  /** Slab Records Edit only: the Outcome after QC part (2 Dec 2026). */
+  afterQc?: AfterQc;
 }
 
 /** Only an in-app Chromia path is ever navigated to. */
@@ -80,6 +105,7 @@ export function EntryForm({
   editing,
   qc,
   back,
+  afterQc,
 }: Props) {
   const isEditing = editing !== undefined;
   const router = useRouter();
@@ -121,6 +147,7 @@ export function EntryForm({
    * next Save would write them onto it.
    */
   const [productionDate, setProductionDate] = useState(editing?.receivedDate ?? entryDate);
+  const [afterOutcome, setAfterOutcome] = useState(afterQc?.outcome ?? '');
 
   // Batch, material, artwork and thickness stay put between rows — an operator
   // books a whole run of the same thing. Slab no. clears every time.
@@ -220,7 +247,7 @@ export function EntryForm({
   /* An error under a field this form does not render has nowhere to appear, and
      the screen would simply sit still on Save — which is exactly what a missing
      `remarks` field did. Anything unplaced is said in the banner instead. */
-  const shown = new Set(['entryDate', 'receivedDate', 'batchNo', 'slabNo', 'baseMaterial', 'fileName', 'thicknessCm', 'inTime', 'remarks', 'grade', 'disposition', 'recalibrationReason', 'slabRemarks']);
+  const shown = new Set(['entryDate', 'receivedDate', 'batchNo', 'slabNo', 'baseMaterial', 'fileName', 'thicknessCm', 'inTime', 'remarks', 'grade', 'disposition', 'recalibrationReason', 'slabRemarks', 'afterOutcome', 'afterDate']);
   // The entry's own remark error belongs under the QC Report's field.
   const qcErrors = errors?.remarks ? { ...errors, slabRemarks: errors.remarks } : errors;
   const unplaced = Object.entries(errors ?? {})
@@ -422,6 +449,10 @@ export function EntryForm({
             </FieldGrid>
           </div>
         ) : (
+          <>
+          {qc.now ? (
+            <p className="border-status-hold/40 bg-status-hold/10 mb-4 rounded-lg border px-4 py-3 text-sm">{qc.now}</p>
+          ) : null}
           <QcSection
             key={qcKey}
             // The Edit path may clear a grade entered by mistake (change 4): "Not graded yet" is offered there too.
@@ -437,8 +468,54 @@ export function EntryForm({
               slabRemarks: editing?.remarks ?? '',
             }}
           />
+          </>
         )}
       </SectionCard>
+
+      {/* Outcome after QC (2 Dec 2026, complete editing): Slab Records Edit only. */}
+      {isEditing && afterQc ? (
+        <SectionCard title="Outcome after QC" accent="brand">
+          <input type="hidden" name="afterMode" value={afterQc.mode} />
+          <input type="hidden" name="initialAfterOutcome" value={afterQc.outcome} />
+          <input type="hidden" name="initialAfterDate" value={afterQc.date} />
+          <FieldGrid>
+            {afterQc.mode === 'stock' ? (
+              <Field label="Stock Outcome" htmlFor="afterOutcome" error={errors?.afterOutcome?.[0]} hint="Where the slab went from the rack — or back on it">
+                <select id="afterOutcome" name="afterOutcome" value={afterOutcome} onChange={(e) => setAfterOutcome(e.target.value)} className={selectField}>
+                  {Object.entries(AFTER_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : (
+              <Field label="Outcome" htmlFor="shown-afterOutcome" error={errors?.afterOutcome?.[0]} hint="Change the QC Report above to move it">
+                <input type="hidden" name="afterOutcome" value={afterQc.outcome} />
+                <input id="shown-afterOutcome" readOnly value={AFTER_LABELS[afterQc.outcome] ?? afterQc.outcome} className={`${field} cursor-default bg-[var(--surface-muted)]`} />
+              </Field>
+            )}
+            <Field
+              label={afterOutcome === 'IN_STOCK' ? 'Date' : `${OUTCOME_DATE_LABELS[afterOutcome as StockOutcomeValue] ?? 'Date'} *`}
+              htmlFor="afterDate"
+              error={errors?.afterDate?.[0]}
+              hint={afterOutcome === 'IN_STOCK' ? 'On the racks — no outcome date' : 'From its Production Date up to today'}
+            >
+              <input
+                id="afterDate"
+                name="afterDate"
+                type="date"
+                min={productionDate || undefined}
+                max={afterQc.today}
+                defaultValue={afterQc.date || afterQc.today}
+                disabled={afterOutcome === 'IN_STOCK'}
+                required={afterOutcome !== 'IN_STOCK'}
+                className={field}
+              />
+            </Field>
+          </FieldGrid>
+        </SectionCard>
+      ) : null}
 
       <div className="flex flex-col gap-4">
           <FormError message={state.error ?? (unplaced || undefined)} />

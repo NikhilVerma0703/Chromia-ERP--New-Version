@@ -4,6 +4,12 @@ import { revalidatePath } from 'next/cache';
 
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { returnAfterSave } from '@/lib/chromia/return-to';
+import { stockyardToday } from '@/lib/chromia/constants/stock-outcomes';
+import { registerDay } from '@/lib/chromia/operator-register';
+import { correctOutcomeDate, correctStockOutcome, type StockyardPlace } from '@/lib/chromia/server/services/stockyard-edit-service';
+
+/** Where the Outcome after QC can put a slab on the Stock path (2 Dec 2026). */
+const STOCKYARD_PLACES = ['IN_STOCK', 'DISPATCH', 'APPROVED', 'SAMPLE_CUTTING'] as const;
 import { DISPOSITION_LABELS, GRADE_ALLOWED_DISPOSITIONS } from '@/lib/chromia/constants/process-stages';
 import { requireActingUser } from '@/lib/chromia/current-user';
 import { isAppError } from '@/lib/chromia/errors';
@@ -160,10 +166,21 @@ export async function saveSlabEntryAction(
     // On the Edit path an unchanged grade and outcome is not a regrade: the
     // QC (and the stock or sample-cutting record it opened) is left alone, and
     // only the entry fields and the remark are saved.
+    //
+    // NO ACCIDENTAL UNDO (2 Dec 2026). Since a dispatched or cut slab's QC can
+    // be changed (complete editing), a QC re-saved as it was must never count
+    // as a change: a saved outcome this grade's list cannot show (an old
+    // A → Dispatch, whose only choice now is Stock) is compared as the one the
+    // list does show — so correcting a thickness never undoes a dispatch.
+    const initialGrade = text(formData, 'initialGrade');
+    const initialAllowed = (GRADE_ALLOWED_DISPOSITIONS[initialGrade as keyof typeof GRADE_ALLOWED_DISPOSITIONS] ?? []) as readonly string[];
+    const savedDisposition = text(formData, 'initialDisposition');
+    const initialDisposition =
+      initialAllowed.length === 1 && !initialAllowed.includes(savedDisposition) ? initialAllowed[0] : savedDisposition;
     const unchanged =
       qcMode === 'correct' &&
-      grade === text(formData, 'initialGrade') &&
-      parsed.data.disposition === text(formData, 'initialDisposition') &&
+      grade === initialGrade &&
+      parsed.data.disposition === initialDisposition &&
       (parsed.data.recalibrationReason ?? '') === text(formData, 'initialReason');
 
     if (!unchanged) {
@@ -172,6 +189,40 @@ export async function saveSlabEntryAction(
       qc.set('disposition', parsed.data.disposition);
       qc.set('slabRemarks', remarks);
       if (parsed.data.recalibrationReason) qc.set('recalibrationReason', parsed.data.recalibrationReason);
+    }
+  }
+
+  // ── Outcome after QC (2 Dec 2026, complete editing) ─────────────────────
+  // Slab Records Edit of a slab on the Stock path or one that has left:
+  //   'stock' — the Stockyard's own Stock Outcome (Back in Stock, Dispatch,
+  //             Approved, Sample Cutting) and its date (correctStockOutcome);
+  //   'date'  — the Dispatch / Approved / Sample Cutting Date of a slab that
+  //             did not leave through stock (correctOutcomeDate).
+  // Checked here, before anything is written.
+  const afterMode = text(formData, 'afterMode');
+  const afterOutcome = text(formData, 'afterOutcome');
+  const afterDay = text(formData, 'afterDate');
+  const afterChanged =
+    slabId !== '' &&
+    (afterMode === 'stock' || afterMode === 'date') &&
+    (afterOutcome !== text(formData, 'initialAfterOutcome') || (afterOutcome !== 'IN_STOCK' && afterDay !== text(formData, 'initialAfterDate')));
+  let afterDate: Date | null = null;
+  if (afterChanged) {
+    const productionDay = text(formData, 'receivedDate') || text(formData, 'entryDate');
+    if (qc || clearQc) {
+      return { fieldErrors: { afterOutcome: ['Change the QC Report or the Outcome after QC — one of them per save. Save the QC first.'] } };
+    }
+    if (afterMode === 'date' && afterOutcome !== text(formData, 'initialAfterOutcome')) {
+      return { fieldErrors: { afterOutcome: ['Only its date can be corrected here — change the QC Report to move it.'] } };
+    }
+    if (afterMode === 'stock' && !(STOCKYARD_PLACES as readonly string[]).includes(afterOutcome)) {
+      return { fieldErrors: { afterOutcome: ['Choose Back in Stock, Dispatch, Approved or Sample Cutting'] } };
+    }
+    if (afterOutcome !== 'IN_STOCK') {
+      afterDate = /^\d{4}-\d{2}-\d{2}$/.test(afterDay) ? registerDay(afterDay) : null;
+      if (!afterDate) return { fieldErrors: { afterDate: ['Enter the date — it cannot be left empty'] } };
+      if (afterDay > stockyardToday()) return { fieldErrors: { afterDate: ['The date cannot be in the future'] } };
+      if (productionDay && afterDay < productionDay) return { fieldErrors: { afterDate: ['The date cannot be before the slab’s Production Date'] } };
     }
   }
 
@@ -206,6 +257,22 @@ export async function saveSlabEntryAction(
     }
     returnAfterSave(formData);
     return { savedSlabNo, savedSlabId, savedAt: Date.now() };
+  }
+  if (afterChanged) {
+    try {
+      const user = await requireActingUser();
+      if (afterMode === 'stock') {
+        await correctStockOutcome({ slabId, outcome: afterOutcome as StockyardPlace, date: afterDate }, user.id);
+      } else {
+        await correctOutcomeDate({ slabId, date: afterDate as Date }, user.id);
+      }
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      return { error: `Slab ${savedSlabNo} was saved, but its Outcome after QC was not: ${error.message}`, savedSlabNo, savedSlabId };
+    }
+    for (const route of [APP_ROUTES.slabs, APP_ROUTES.dashboard, APP_ROUTES.stockyard, APP_ROUTES.dispatch, APP_ROUTES.approved, APP_ROUTES.reports, APP_ROUTES.downloads]) {
+      revalidatePath(route);
+    }
   }
   if (!qc || !savedSlabId) {
     returnAfterSave(formData);

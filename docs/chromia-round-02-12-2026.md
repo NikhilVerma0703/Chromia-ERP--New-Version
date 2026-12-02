@@ -1,13 +1,14 @@
 # Chromia ERP — change round of 02 Dec 2026
 
 The running record of this round's changes, in the order they were asked for.
-Built on `main` at `aa894ac` (the 30 Nov round), on branch `chromia-round-02-12-2026`.
+Built on `main` at `aa894ac` (the 30 Nov round), on branch `chromia-round-02-12-2026`; pushed straight to `main`.
 
 ## Status
 
 | # | Change | State |
 |---|--------|-------|
 | 1 | Stockyard: Stock Outcome on any past date up to today (IST); Stock Date = Production Date for new and existing records, and in the In Stock Excel | Done |
+| 2 | Complete editing: every outcome date (Dispatch, Approved, Sample Cutting) editable, Stock Date shown; Slab Records Edit changes any outcome of a dispatched, approved or cut slab, plus Outcome after QC | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -72,3 +73,95 @@ Each change has the same headings as the earlier rounds' notes.
 
 - Port the files above and **run migration 0014 on the production database (backup first)**. It corrects every stock entry there.
 - After the port, on the Stockyard, a slab produced months ago must offer every day from its Production Date to today, and the In Stock Excel's Stock Date must equal Production Date on every row.
+
+---
+
+### Change #2: Complete Editing Across Stockyard and Slab Records
+
+#### Requirement (as given)
+
+> **Complete date editing in Stockyard outcomes.** Edit on slabs under Stock, Dispatched, Sample Cutting, Approved Slabs, etc. must offer every corresponding date — Stock Date, Dispatched Date, Sample Cutting Date, Approved Date and the other outcome dates. Example: dispatched on 1 March 2026 but recorded as 7 March 2026 — the operator corrects it.
+>
+> **Complete outcome editing in Slab Records.** Edit from Slab Records must change the slab's whole workflow outcome, not just basic details — e.g. a slab now Dispatched (after Stock) changed to Stock, Recalibration, Trimming (Grade C) or any other valid outcome.
+>
+> Every field, date, dropdown and outcome; corrections write the real records and synchronise across Stockyard, Slab Records, dashboards, KPIs, reports and Excel; counts and Current Status recalculated; full history and integrity preserved; for authorised operators and tablet-friendly. **Edit must mean complete editing** — audit the existing Edit and add what is missing without breaking workflows or permissions.
+
+#### What was there (audited first)
+
+| Where | Could edit | Missing |
+|---|---|---|
+| Stockyard → Edit (In Stock, Sent From Stock) | Entry fields, Grade A/B, Stock Outcome and its date | Only while the slab left **through its own stock entry**; otherwise "no longer the Stockyard's" |
+| Dispatched → Edit | Entry fields, Alter From Dispatched (In Stock / Recalibration + date) | **No Dispatch Date at all** — the owner's example could not be corrected |
+| Approved Slabs → Edit | Entry fields, grade | **No Approved Date** |
+| Slab cut for samples at QC (B → Sample Cutting) | — | **Its Sample Cutting Date nowhere** |
+| Slab Records → Edit | Entry fields; QC grade and outcome of a slab still where its QC put it | **Refused** for a dispatched slab ("it has left the plant") and a slab cut from the rack (CHR-1, 20 Oct) |
+| Stock Date | — | Is the Production Date since change 1 of this round; not shown on Edit |
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **Every outcome date is editable**, whether or not the slab left through stock:
+  - Dispatched → Edit: **Dispatch Date**;
+  - Approved Slabs → Edit: **Approved Date**;
+  - Slab Records → Edit: **Sample Cutting Date** (and the others).
+  - The date is moved on every record that carries it: the dispatch or cut, and the stock release.
+  - It must be **from the Production Date to today (IST)**; empty is refused.
+  - The slab's history gets "Dispatch Date corrected from 07 Mar 2026 to 01 Mar 2026".
+- **Stock Date** is shown on the Edit forms, read-only, as "always the Production Date — change the Production Date to change it" (change 1's rule). Correcting the Production Date moves it.
+- **Slab Records Edit changes any outcome:**
+  - A dispatched, approved or cut slab's **QC grade and outcome can be changed** — Dispatched → Stock, Recalibration, Trimming (Grade C), Sample Cutting. What came after this pass's QC (the dispatch, the stock release, the cut) is undone first, and named in the slab's history ("…; dispatch of 2026-03-01 undone"). Then the slab is graded afresh, and every count, Current Status, report and Excel follows from the records.
+  - **Only a written-off slab stays refused**: its end belongs to the Recalibration page, after five trips.
+- **New "Outcome after QC" part on Slab Records Edit** (slabs in stock or that have left):
+  - through stock: **Stock Outcome** (In Stock / Dispatched / Approved / Sample Cutting) **and its date** — the Stockyard's own correction;
+  - not through stock: **its date** only. To move it elsewhere, change the QC Report.
+  - **One of QC Report or Outcome after QC per save**, so the two can never contradict each other.
+- **No accidental undo (CHR-1 kept closed).** A QC re-saved unchanged is never a re-grade:
+  - the Edit path shows the QC's **own** outcome (e.g. Grade A → Stock) for a slab that has left, not "Dispatched";
+  - an old saved outcome the grade's list cannot show (A → Dispatch) is compared as the one it does show.
+  - So correcting a thickness never undoes a dispatch.
+  - When the QC can be changed, the Edit page says what a change would undo ("Now Dispatched — Dispatch Date 01 Mar 2026. Changing the grade or outcome below undoes that…").
+- **Permissions unchanged.** The Chromia Operator has the same Edit buttons and now the complete editing behind them. Delete stays as before (hidden for the operator).
+
+#### Implemented
+
+- `src/lib/chromia/server/services/stockyard-edit-service.ts` — `loadOutcomeDate`, `correctOutcomeDate`; the Stockyard's same-outcome date change now uses it.
+- `src/lib/chromia/constants/stock-outcomes.ts` — `OUTCOME_DATE_LABELS`.
+- `src/app/chromia/stockyard/edit-props.ts`, `slab-edit-form.tsx`, `server/actions/stockyard-edit.ts` — the outcome date (Dispatched / Approved / Stockyard) and the Stock Date display.
+- `src/lib/chromia/qc-correction.ts` — only a write-off refused.
+- `src/lib/chromia/server/services/intake-outcome-service.ts` — the reset undoes this pass's dispatch and names what it undid.
+- `src/app/chromia/operator/page.tsx`, `entry-form.tsx`, `server/actions/operator.ts`:
+  - the QC's own outcome on the Edit path, and the "Now …" note;
+  - Outcome after QC;
+  - no-accidental-undo comparison;
+  - one change per save, checked before anything is written.
+- Tests:
+  - `tests/chromia/complete-editing.test.ts` (new, 7 tests);
+  - `tests/chromiaQcCorrection.test.ts` updated from "refused" to the new rule;
+  - `slab-claims.test.ts` (the fake database gains `findMany`).
+- Workflow: 16 new or changed steps:
+  - your example (7 Mar → 1 Mar, on the dispatch and the stock release);
+  - before-Production-Date and empty dates refused;
+  - a thickness corrected on a dispatched slab, and an old A → Dispatch re-saved as shown — the dispatch stays;
+  - Dispatched → Trimming (Grade C) and Dispatched → Stock (Grade B), with the undone dispatch in the history;
+  - Outcome after QC In Stock → Approved (10 Mar), then its date 10 → 9 Mar from Slab Records and 9 → 8 Mar from Approved Slabs Edit;
+  - QC and outcome changed together refused;
+  - a slab cut at QC: Sample Cutting Date set to 5 Mar, and an earlier date refused;
+  - a slab cut from the rack: QC changed on purpose (B → Stock), the cut undone.
+
+#### Database
+
+None (no schema change, no migration). Corrections write the existing dispatch, sample-cutting, stock-entry, grade and event records.
+
+#### Verified
+
+- **Browser, tablet 768 × 1024, logged in as the Chromia Operator (test database; demo slabs removed afterwards):**
+  - Dispatched → Edit of 770301 (produced 1 Mar, recorded dispatched 7 Mar): Stock Date shown 01-03-2026 (read-only); the Dispatch Date part limited to 2026-03-01 … 2026-12-02. Changed to 1 Mar → Update Slab → Dispatched shows 01 Mar 2026. No Delete in the row (operator).
+  - Slab Records → Edit of 770301: "Now Dispatched — Dispatch Date 01 Mar 2026…" note; QC shown as Grade A → Stock; Outcome after QC Dispatched / 01-03-2026. Grade C → Trimming → Save Entry → Slab Records: Grade C · Trimming · "Ready for Trimming"; gone from Dispatched; on Trimming.
+  - Slab Records → Edit of 770303 (cut at QC): Outcome after QC shows its Sample Cutting Date only. Set to 5 Mar → Downloads → Sample Cutting shows 05 Mar 2026.
+- **Tests:** typecheck clean; Vitest 727 (UTC and IST); node tests 82; workflows 164 steps, the full audit after each; attendance 40; audit 114 checks (test and local databases).
+
+#### Main ERP notes
+
+- Port the files above; no migration.
+- After the port, as chromia@:
+  - Dispatched → Edit → correct a Dispatch Date;
+  - Slab Records → Edit on a dispatched slab → Grade C → Trimming. Dispatched drops by one and Trimming rises by one.

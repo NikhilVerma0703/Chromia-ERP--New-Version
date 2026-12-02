@@ -151,8 +151,9 @@ export async function applyIntakeGrade(
  *     says why. The Edit screen asks the same rule, so it does not offer a QC
  *     section the save would refuse.
  *   • What is cleared is only what THIS pass's QC produced: rows written since
- *     the current cycle was opened. A dispatch is never among them — any
- *     dispatch is refused above — so no dispatch row is deleted here at all.
+ *     the current cycle was opened. Since 2 Dec 2026 (complete editing) that
+ *     includes this pass's dispatch, when the QC a dispatched slab came from
+ *     is changed on purpose; an earlier pass's records are never touched.
  *
  * ── NOR IS IT PULLED BACK MID-SAVE (CHR-1 and CHR-6; the review of this fix) ─
  * The refusal above reads the slab, and the reset then wrote it back
@@ -277,6 +278,13 @@ export async function resetSlabQcForCorrection(
 
     if (openTrip) await tx.chromiaRecalibrationCycle.delete({ where: { id: openTrip.id } });
 
+    /* A dispatch on this pass (2 Dec 2026, complete editing): the QC it came
+       after is being changed, so the dispatch goes with it — named in the
+       CORRECTION event below, so the history keeps the day it was recorded. */
+    const dispatchesUndone = await tx.chromiaDispatch.findMany({ where: thisPass, select: { dispatchDate: true } });
+    await tx.chromiaDispatch.deleteMany({ where: thisPass });
+    const cutsUndone = await tx.chromiaSampleCutting.findMany({ where: thisPass, select: { cutDate: true } });
+
     await tx.chromiaStockEntry.deleteMany({ where: thisPass });
     await tx.chromiaSampleCutting.deleteMany({ where: thisPass });
     await tx.chromiaWasteRecord.deleteMany({ where: thisPass });
@@ -306,6 +314,8 @@ export async function resetSlabQcForCorrection(
                 openTrip.sentDate ? `sent ${toPlantDateInput(openTrip.sentDate)}` : 'not yet sent'
               })`
             : ''
+        }${dispatchesUndone.map((d) => `; dispatch of ${toPlantDateInput(d.dispatchDate)} undone`).join('')}${
+          slab.status === SlabStatus.SAMPLE_CUT ? cutsUndone.map((c) => `; sample cutting of ${toPlantDateInput(c.cutDate)} undone`).join('') : ''
         }`,
       },
     });

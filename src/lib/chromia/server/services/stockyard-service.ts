@@ -212,7 +212,7 @@ export async function sendFromStock(input: StockOutcomeInput, userId: string) {
   const sentOn = toPlantDateInput(input.date);
   if (stockedOn && sentOn < stockedOn) {
     throw new BusinessRuleViolationError(
-      `The date cannot be before slab ${slab.slabNo} was stocked (${formatPlantDay(stockedOn)})`,
+      `The date cannot be before slab ${slab.slabNo}’s Production Date (${formatPlantDay(stockedOn)})`,
     );
   }
 

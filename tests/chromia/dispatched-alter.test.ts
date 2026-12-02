@@ -32,7 +32,8 @@ describe('Dispatched → Alter From Dispatched (change 12, 8 Nov 2026)', () => {
 
   it('In Stock: a new stock entry on the date; Recalibration: the waiting record, never a write-off', () => {
     expect(service).toMatch(/status: SlabStatus\.IN_STOCK,\n\s+currentDisposition: Disposition\.STOCK/);
-    expect(service).toMatch(/tx\.chromiaStockEntry\.create\(\{\n\s+data: \{ slabId: slab\.id, stockDate: input\.date/);
+    // Stock Date = Production Date (2 Dec 2026), not the alteration's date.
+    expect(service).toMatch(/tx\.chromiaStockEntry\.create\(\{\n[^\n]*\n\s+data: \{ slabId: slab\.id, stockDate: slab\.receivedDate/);
     expect(service).toMatch(/status: SlabStatus\.GRADED,\n\s+currentDisposition: Disposition\.RECALIBRATION/);
     expect(service).toMatch(/markAwaitingRecalibration\(slab\.id, undefined, userId, tx\)/);
     expect(service).toMatch(/isWriteOff\(slab\.recalibrations\)/);

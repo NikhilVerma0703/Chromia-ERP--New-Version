@@ -38,9 +38,9 @@ describe('Downloads — the columns of each report, exactly as asked (change 12)
     expect(['S.No.', ...[...head.matchAll(/>([^<>{}]+)<\/th>/g)].map((m) => m[1]).filter((l) => l !== 'Action')]).toEqual(labels('PRODUCTION'));
   });
 
-  it('In Stock', () => {
+  it('In Stock — with its Stock Date beside the Production Date (2 Dec 2026)', () => {
     expect(labels('STOCK')).toEqual([
-      'S.No.', 'Production Date', 'Batch No.', 'Slab No.', 'Base Material / Slab Name', 'File Name / Planned Design',
+      'S.No.', 'Production Date', 'Stock Date', 'Batch No.', 'Slab No.', 'Base Material / Slab Name', 'File Name / Planned Design',
       'Thickness (cm)', 'In-Time', 'Grade', 'QC Outcome', 'Current Status', 'Slab Remarks',
     ]);
   });
@@ -79,8 +79,8 @@ describe('Downloads — oldest first, S.No. 1…n', () => {
   });
 
   it('writes the values the pages show', () => {
-    const [row] = buildReport('STOCK', [record('900009', '2026-10-01')]).rows;
-    expect(row).toEqual([1, '01 Oct 2026', '1300', '900009', 'Astral Mist', 'AlmondMist1', 2, '01 Oct, 09:30', 'Grade A', 'Stock', 'In Stock', '—']);
+    const [row] = buildReport('STOCK', [{ ...record('900009', '2026-10-01'), stockDate: new Date('2026-10-01T00:00:00Z') }]).rows;
+    expect(row).toEqual([1, '01 Oct 2026', '01 Oct 2026', '1300', '900009', 'Astral Mist', 'AlmondMist1', 2, '01 Oct, 09:30', 'Grade A', 'Stock', 'In Stock', '—']);
     expect(formatSlabInTime(null)).toBe('—');
   });
 });

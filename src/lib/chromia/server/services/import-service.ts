@@ -318,7 +318,8 @@ async function writePreparedRows(
     await tx.chromiaStockEntry.createMany({
       data: stocked.map(({ row, slabId }) => ({
         slabId,
-        stockDate: outcomeDate(row),
+        // Stock Date = Production Date (2 Dec 2026), whatever date the row's outcome column holds.
+        stockDate: row.receivedDate,
         notes: row.remark,
         createdById: userId,
       })),

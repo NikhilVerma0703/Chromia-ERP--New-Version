@@ -118,7 +118,16 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   for (const report of [dlProduction!, dlStock!, dlDispatch!, dlApproved!, dlCut!, dlRecal!, dlTrim!]) {
     same(`Downloads ${report.kind}: S.No. runs 1…n`, report.rows.map((_, i) => i + 1).join(','), report.rows.map((r) => r[0]).join(','));
   }
-  none('Downloads In Stock: every Current Status is In Stock', dlStock!.rows.filter((r) => r[10] !== 'In Stock').map((r) => String(r[3])));
+  // Columns found by their label (2 Dec 2026: In Stock gained a Stock Date column, so positions moved).
+  const stockCol = (label: string) => dlStock!.columns.findIndex((c) => c.label === label);
+  none(
+    'Downloads In Stock: every Current Status is In Stock',
+    dlStock!.rows.filter((r) => r[stockCol('Current Status')] !== 'In Stock').map((r) => String(r[stockCol('Slab No.')])),
+  );
+  none(
+    'Downloads In Stock: every Stock Date is the Production Date',
+    dlStock!.rows.filter((r) => r[stockCol('Stock Date')] !== r[stockCol('Production Date')]).map((r) => String(r[stockCol('Slab No.')])),
+  );
 
   // ── Current Stock ─────────────────────────────────────────────────────
   same('Stockyard Current Stock = In Stock Records rows', yard.currentStock, inStock.length);
@@ -328,6 +337,15 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
         return !slab || !slab.stockEntries.some((e) => e.releaseOutcome === outcome);
       })
       .map((s) => s.slabNo),
+  );
+
+  // Stock Date = Production Date (2 Dec 2026): every stock entry, open or released, of every slab.
+  const stockDates = await prisma.chromiaStockEntry.findMany({
+    select: { stockDate: true, slab: { select: { slabNo: true, receivedDate: true } } },
+  });
+  none(
+    'Every Stock Date is its slab’s Production Date',
+    stockDates.filter((e) => e.stockDate.getTime() !== e.slab.receivedDate.getTime()).map((e) => e.slab.slabNo),
   );
 
   return checks;

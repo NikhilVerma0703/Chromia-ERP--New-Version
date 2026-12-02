@@ -972,6 +972,39 @@ async function main() {
     expect('refused, says why', /later than today/.test(JSON.stringify(refused.fieldErrors?.sentDate)), true);
   });
 
+  // ── Stockyard: Stock Date = Production Date, past Stock Outcome dates (2 Dec 2026) ──
+  const produceOn = async (slabNo: string, day: string) => {
+    const result = await saveSlabEntryAction({}, form({
+      qcMode: 'grade', entryDate: day, inTime: '09:30', batchNo: BATCH, slabNo, baseMaterial: MATERIAL, fileName: DESIGN,
+      thicknessCm: '2', slabRemarks: '', grade: 'A', disposition: 'STOCK',
+    }));
+    if (result.savedSlabId) created.push({ id: result.savedSlabId, slabNo });
+    return result;
+  };
+  const stockDayOf = async (slabNo: string) => {
+    const entry = await prisma.chromiaStockEntry.findFirst({ where: { slab: { slabNo } }, orderBy: { createdAt: 'desc' }, select: { stockDate: true } });
+    return entry ? toPlantDateInput(entry.stockDate) : null;
+  };
+  const feb = n('90');
+  await step('Stock Date: a slab produced on 10 Feb 2026, graded A → Stock today', () => produceOn(feb, '2026-02-10'), { produced: 1, stock: 1 });
+  expect('…its Stock Date is its Production Date, not today', await stockDayOf(feb), '2026-02-10');
+  await step('Stock Outcome: before the Production Date, or after today (IST) — refused, nothing moves', async () => {
+    const id = await slabId(feb);
+    const before = await sendFromStockAction({}, form({ slabId: id, outcome: 'DISPATCH', date: '2026-02-09' }));
+    expect('before its Production Date refused', /Production Date/.test(String(before.error)), true);
+    const tomorrow = toPlantDateInput(new Date(Date.now() + 86_400_000));
+    const future = await sendFromStockAction({}, form({ slabId: id, outcome: 'DISPATCH', date: tomorrow }));
+    expect('tomorrow refused', /future/.test(JSON.stringify(future)), true);
+  });
+  await step('Stock Outcome: dispatched with its real past date, 15 Feb 2026', async () =>
+    sendFromStockAction({}, form({ slabId: await slabId(feb), outcome: 'DISPATCH', date: '2026-02-15' })), { stock: -1, dispatched: 1 });
+  const febDispatch = await prisma.chromiaDispatch.findFirst({ where: { slab: { slabNo: feb } }, select: { dispatchDate: true } });
+  expect('…its Dispatch Date is 15 Feb 2026', febDispatch ? toPlantDateInput(febDispatch.dispatchDate) : null, '2026-02-15');
+  const feb2 = n('91');
+  await step('Stock Date: another slab produced on 12 Feb 2026, in stock', () => produceOn(feb2, '2026-02-12'), { produced: 1, stock: 1 });
+  await step('…its Production Date corrected on Stockyard Edit to 11 Feb — the Stock Date moves with it', () => stockyardEdit(feb2, { productionDate: '2026-02-11' }));
+  expect('…Stock Date 11 Feb 2026', await stockDayOf(feb2), '2026-02-11');
+
   // ── Clean up: the database is back where it started ────────────────────
   for (const slab of [...created].reverse()) {
     await deleteSlabRecordAction({}, form({ slabId: slab.id, slabNo: slab.slabNo }));

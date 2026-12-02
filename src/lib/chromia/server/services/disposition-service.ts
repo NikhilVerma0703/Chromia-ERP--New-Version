@@ -44,6 +44,7 @@ async function loadSlab(slabId: string, db: ChromiaDb = prisma) {
       currentLocationId: true,
       currentCycleNumber: true,
       recalibrationCount: true,
+      receivedDate: true,
     },
   });
 
@@ -210,7 +211,13 @@ export async function recordStock(input: StockInput, userId: string, inTx?: Chro
     throw new BusinessRuleViolationError(`Slab ${slab.slabNo} is already in stock`);
   }
 
-  const stockDate = input.stockDate ?? new Date();
+  /* STOCK DATE = PRODUCTION DATE (2 Dec 2026). A slab graded into stock is
+     stocked on the day it was produced: the Stock Date written is the slab's
+     Production Date, never the moment of the QC save (which could be days
+     later, or the day a register was imported). The event and the movement
+     keep the moment it was actually recorded. */
+  const stockDate = slab.receivedDate;
+  const recordedAt = input.stockDate ?? new Date();
 
   const locationId = (input.locationId || (await activeLocationId('STOCK_RACK', db))) ?? slab.currentLocationId ?? null;
 
@@ -239,7 +246,7 @@ export async function recordStock(input: StockInput, userId: string, inTx?: Chro
         toStatus: SlabStatus.IN_STOCK,
         locationId,
         userId,
-        occurredAt: stockDate,
+        occurredAt: recordedAt,
         note: 'Placed in finished stock',
       },
     });
@@ -252,7 +259,7 @@ export async function recordStock(input: StockInput, userId: string, inTx?: Chro
           toLocationId: locationId,
           reason: MovementReason.STOCK_PUTAWAY,
           movedById: userId,
-          movedAt: stockDate,
+          movedAt: recordedAt,
         },
       });
     }

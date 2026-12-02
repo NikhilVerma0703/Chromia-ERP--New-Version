@@ -23,6 +23,11 @@ export function stockyardToday(now: Date = new Date()): string {
  * The plant day (IST, `yyyy-mm-dd`) a slab went into stock — the EARLIEST
  * date its Stock Outcome may carry: a slab cannot leave the rack before it was
  * put there. Null when the slab has no open stock entry to date it by.
+ *
+ * Since 2 Dec 2026 the Stock Date IS the slab's Production Date, so this is
+ * its Production Date: any day from then up to today (IST) can be picked — a
+ * slab produced in February and dispatched long ago can be recorded today
+ * with its real dispatch date.
  */
 export function stockedOnDay(stockDate: Date | null | undefined): string | null {
   return stockDate ? toPlantDateInput(stockDate) : null;

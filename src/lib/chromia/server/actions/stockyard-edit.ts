@@ -122,7 +122,7 @@ export async function updateStockyardSlabAction(
       date = /^\d{4}-\d{2}-\d{2}$/.test(outcomeDate) ? registerDay(outcomeDate) : null;
       if (!date) fail('outcomeDate', 'Enter the date of the Stock Outcome');
       else if (outcomeDate > stockyardToday()) fail('outcomeDate', 'The date cannot be in the future');
-      else if (outcomeDate < get('stockedOn')) fail('outcomeDate', 'The date cannot be before the slab was stocked');
+      else if (outcomeDate < get('stockedOn')) fail('outcomeDate', 'The date cannot be before the slab’s Production Date');
     }
   }
 

@@ -53,6 +53,7 @@ export async function alterFromDispatched(
       status: true,
       currentDisposition: true,
       currentLocationId: true,
+      receivedDate: true,
       dispatches: { orderBy: [{ dispatchDate: 'desc' }, { createdAt: 'desc' }], select: { id: true, dispatchDate: true } },
       recalibrations: { select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true } },
     },
@@ -94,7 +95,8 @@ export async function alterFromDispatched(
       });
       await tx.chromiaDispatch.deleteMany({ where: { slabId: slab.id } });
       await tx.chromiaStockEntry.create({
-        data: { slabId: slab.id, stockDate: input.date, locationId, notes: 'Altered from Dispatched', createdById: userId },
+        // Stock Date = Production Date (2 Dec 2026); the alteration's own date is on its event.
+        data: { slabId: slab.id, stockDate: slab.receivedDate, locationId, notes: 'Altered from Dispatched', createdById: userId },
       });
       await tx.chromiaSlabEvent.create({
         data: {

@@ -87,7 +87,7 @@ export async function correctStockOutcome(
     const on = toPlantDateInput(input.date);
     const stockedOn = stockedOnDay(entry.stockDate);
     if (stockedOn && on < stockedOn) {
-      throw new BusinessRuleViolationError(`The date cannot be before slab ${slab.slabNo} was stocked (${formatPlantDay(stockedOn)})`);
+      throw new BusinessRuleViolationError(`The date cannot be before slab ${slab.slabNo}’s Production Date (${formatPlantDay(stockedOn)})`);
     }
     if (on > toPlantDateInput(new Date())) throw new BusinessRuleViolationError('The date cannot be in the future');
   }

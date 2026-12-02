@@ -54,11 +54,11 @@ const SLAB_FIELDS = {
   },
   dispatches: { orderBy: [{ dispatchDate: 'desc' }, { createdAt: 'desc' }], take: 1, select: { dispatchDate: true } },
   sampleCuttings: { orderBy: [{ cutDate: 'desc' }, { createdAt: 'desc' }], take: 1, select: { cutDate: true } },
+  // Every stock entry, latest first: the Approved report's date (an APPROVED
+  // release) and the In Stock report's Stock Date (the open entry).
   stockEntries: {
-    where: { releaseOutcome: StockOutcome.APPROVED },
-    orderBy: [{ releasedAt: 'desc' }, { updatedAt: 'desc' }],
-    take: 1,
-    select: { releasedAt: true },
+    orderBy: [{ releasedAt: { sort: 'desc', nulls: 'first' } }, { updatedAt: 'desc' }],
+    select: { stockDate: true, releasedAt: true, releaseOutcome: true },
   },
   // The Trimming Slabs report (change 8): its Trimming record.
   trimming: {
@@ -87,7 +87,7 @@ function eventDateOf(kind: ReportKind, slab: Slab): Date | null {
     case 'DISPATCH':
       return slab.dispatches[0]?.dispatchDate ?? null;
     case 'APPROVED':
-      return slab.stockEntries[0]?.releasedAt ?? null;
+      return slab.stockEntries.find((e) => e.releaseOutcome === StockOutcome.APPROVED)?.releasedAt ?? null;
     case 'SAMPLE_CUTTING':
       return slab.sampleCuttings[0]?.cutDate ?? null;
     default:
@@ -115,6 +115,10 @@ function recordOf(kind: ReportKind, slab: Slab, eventDate: Date): ReportRecord {
     // One Current Status for every report (change 5): the slab's latest state, its trimming included.
     currentStatus: currentStatusOf(slab, trips, trimmingStateOf(slab.trimming)).label,
   };
+  if (kind === 'STOCK') {
+    // The open stock entry's Stock Date (2 Dec 2026) — its Production Date by rule.
+    return { ...base, stockDate: slab.stockEntries.find((e) => e.releasedAt === null)?.stockDate ?? null };
+  }
   if (kind === 'TRIMMING') {
     // The Trimming page's row: From → To, Sent, Received, and its status.
     const t = slab.trimming;

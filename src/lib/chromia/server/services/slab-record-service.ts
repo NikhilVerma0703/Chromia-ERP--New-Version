@@ -145,6 +145,14 @@ export async function updateSlabRecord(input: SlabRecordEditInput, userId: strin
       },
     });
 
+    // STOCK DATE = PRODUCTION DATE (2 Dec 2026): the slab's stock entries are
+    // dated on its Production Date, so a corrected Production Date moves them
+    // with it — on the Stockyard, its Days in Stock and the Excel alike.
+    await tx.chromiaStockEntry.updateMany({
+      where: { slabId: record.id, NOT: { stockDate: receivedDate } },
+      data: { stockDate: receivedDate },
+    });
+
     if (record.cycleId) {
       await tx.chromiaProcessCycle.update({
         where: { id: record.cycleId },

@@ -69,6 +69,8 @@ export interface ReportRecord {
   remarks: string | null;
   // Trimming only: "3 cm → 2 cm (30 mm → 20 mm)", or "" when not chosen yet.
   trim?: string;
+  // In Stock only (2 Dec 2026): the stock entry's Stock Date — the slab's Production Date.
+  stockDate?: Date | null;
   // Recalibration only.
   reason?: string | null;
   attemptNumber?: number | null;
@@ -101,6 +103,7 @@ const col = (label: string, group: ColumnGroup, width: number, value: ReportColu
 
 const C = {
   productionDate: col('Production Date', 'identity', 16, (r) => day(r.productionDate)),
+  stockDate: col('Stock Date', 'identity', 16, (r) => day(r.stockDate ?? null)),
   batchNo: col('Batch No.', 'identity', 14, (r) => r.batchNo),
   slabNo: col('Slab No.', 'identity', 14, (r) => r.slabNo),
   baseMaterial: col('Base Material / Slab Name', 'product', 24, (r) => r.baseMaterial),
@@ -128,7 +131,8 @@ const SNO: ExportColumn = { label: 'S.No.', group: 'identity', width: 7 };
 export const REPORT_COLUMNS: Record<ReportKind, ReportColumn[]> = {
   // Slab Records' own columns (its Action column aside), in its order.
   PRODUCTION: [C.productionDate, C.batchNo, C.slabNo, C.baseMaterial, C.design, C.thickness, C.inTime, C.grade, C.qcOutcome, C.currentStatus, C.remarks],
-  STOCK: [C.productionDate, C.batchNo, C.slabNo, C.baseMaterial, C.design, C.thickness, C.inTime, C.grade, C.qcOutcome, C.currentStatus, C.remarks],
+  // Stock Date beside Production Date (2 Dec 2026): read from the stock entry, the same day by rule.
+  STOCK: [C.productionDate, C.stockDate, C.batchNo, C.slabNo, C.baseMaterial, C.design, C.thickness, C.inTime, C.grade, C.qcOutcome, C.currentStatus, C.remarks],
   DISPATCH: [C.event('Dispatch Date'), C.productionDate, C.batchNo, C.slabNo, C.baseMaterial, C.design, C.thickness, C.grade, C.remarks],
   APPROVED: [C.event('Approved Date'), C.productionDate, C.batchNo, C.slabNo, C.baseMaterial, C.design, C.thickness, C.grade, C.remarks],
   SAMPLE_CUTTING: [C.event('Sample Cutting Date'), C.productionDate, C.batchNo, C.slabNo, C.baseMaterial, C.design, C.thickness, C.grade, C.remarks],

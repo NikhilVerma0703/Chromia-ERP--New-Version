@@ -20,8 +20,9 @@ const INITIAL_STATE: StockyardFormState = {};
  * Once sent, the slab is no longer IN_STOCK and the page drops its row.
  *
  * The calendar also starts at `stockedOn`, the plant day the slab went into
- * stock: it cannot leave the rack before it was put there. The action refuses
- * an earlier date too.
+ * stock — its Production Date since 2 Dec 2026 — so any past day from then up
+ * to today can be picked: a slab produced in February and dispatched long ago
+ * is recorded today with its real date. The action refuses an earlier date too.
  */
 export function StockOutcomeForm({
   slabId,

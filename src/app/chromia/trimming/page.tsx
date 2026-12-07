@@ -72,8 +72,8 @@ const CARD_HINT: Record<TrimBoardView, string> = {
   pending: 'sends not yet received (Sent − Received)',
   ready: 'slabs marked for Trimming, not yet sent',
   out: 'slabs out now, awaiting receipt',
-  returned: 'back from trimming, QC after trimming not done yet',
-  available: 'received slabs not yet reprinted (reprinted and graded in one QC save)',
+  returned: 'back from trimming, QC not done yet — reprinted (QC Awaiting) or not (Reprinting Awaiting)',
+  available: 'received slabs awaiting reprinting — Received − reprinted',
 };
 
 /**

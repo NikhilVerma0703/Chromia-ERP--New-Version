@@ -188,6 +188,18 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   same('Recalibration Available = Received − received slabs reprinted', board.kpis.available, board.kpis.returned - reprintedAwaitingQc.length);
   const receivedIds = new Set(boardRows(board.states, 'returned').map((r) => r.slabId));
   none('Recalibration Available slabs are all in Received', boardRows(board.states, 'available').map((r) => r.slabId).filter((id) => !receivedIds.has(id)));
+  // Their Current Status (the owner, 7 Dec 2026): Available reads Reprinting
+  // Awaiting; the rest of Received — reprinted, QC not done — QC Awaiting.
+  const recalLabel = new Map(board.rows.map((r) => [r.slabId, r.current.label]));
+  const recalAvailable = new Set(boardRows(board.states, 'available').map((r) => r.slabId));
+  none(
+    'Recalibration Available rows read Reprinting Awaiting',
+    [...recalAvailable].filter((id) => !/Recalibration — Reprinting Awaiting$/.test(recalLabel.get(id) ?? '')).map((id) => `${id}: ${recalLabel.get(id)}`),
+  );
+  none(
+    'Recalibration Received rows already reprinted read QC Awaiting',
+    [...receivedIds].filter((id) => !recalAvailable.has(id) && !/Recalibration — QC Awaiting$/.test(recalLabel.get(id) ?? '')).map((id) => `${id}: ${recalLabel.get(id)}`),
+  );
   // Rejected Slabs: the Dashboard's Rejected place, slab for slab.
   same('Recalibration Rejected Slabs = Dashboard Rejected place', overall.places.REJECTED, board.kpis.rejected);
   // A slab out now has exactly one attempt out: Sent for Recalibration (slabs) = Pending (sends).
@@ -233,7 +245,24 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   const trimCurrent = (['ready', 'out', 'returned'] as const).flatMap((view) => trimBoardRows(trimmingRows, view).map((r) => r.recordId));
   none('Trimming Current Status counts each slab once', trimCurrent.filter((id, i) => trimCurrent.indexOf(id) !== i));
   same('Trimming Received = back and QC after trimming not done', trimKpis.returned, trimmingRows.filter((r) => !movedOn(r) && (() => { const a = r.attempts[r.attempts.length - 1]; return Boolean(a?.sentDate && a.receivedDate && !a.qcAt); })()).length);
-  same('Trimming Available = Received (reprinted and graded in one QC save)', trimKpis.available, trimKpis.returned);
+  // Available = Received − reprinted (the owner, 7 Dec 2026): a slab from the
+  // line carries its print; one without design printing once its reprint is
+  // recorded (reprinted_at).
+  const trimById = new Map(trimmingRows.map((r) => [r.id, r]));
+  const trimReprinted = [...trimReceived].filter((id) => {
+    const record = trimById.get(id)!;
+    return record.slabId !== null || record.reprintedAt !== null;
+  });
+  same('Trimming Available = Received − reprinted', trimKpis.available, trimKpis.returned - trimReprinted.length);
+  const trimAvailable = new Set(trimBoardRows(trimmingRows, 'available').map((r) => r.recordId));
+  none(
+    'Trimming Available rows read Reprinting Awaiting',
+    [...trimAvailable].filter((id) => !/^Received from Trimming.* — Reprinting Awaiting$/.test(trimById.get(id)?.status ?? '')).map((id) => `${trimById.get(id)?.slabNo}: ${trimById.get(id)?.status}`),
+  );
+  none(
+    'Trimming Received rows already reprinted read QC Awaiting',
+    [...trimReceived].filter((id) => !trimAvailable.has(id) && !/^Received from Trimming.* — QC Awaiting$/.test(trimById.get(id)?.status ?? '')).map((id) => `${trimById.get(id)?.slabNo}: ${trimById.get(id)?.status}`),
+  );
   none('No slab that left Trimming is in a Trimming Current Status card', trimCurrent.filter((id) => movedOn(trimmingRows.find((r) => r.id === id)!)));
 
   // ── One Current Status on every page (change 5): the same words for the same slab ──

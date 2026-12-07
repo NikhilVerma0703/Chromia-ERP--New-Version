@@ -24,7 +24,7 @@ describe('Slab Records → Current Status (28 Oct 2026)', () => {
       currentStatusOf(slab('GRADED', 'RECALIBRATION', 'C'), [trip(1, '2026-09-01', '2026-09-05', '2026-09-06'), trip(2)]).label,
     ).toBe('Need 2nd Time Recalibration');
     expect(currentStatusOf(slab('IN_PROCESS', null, null), [trip(1, '2026-09-01', '2026-09-05', '2026-09-06')]).label).toBe(
-      '1st Recalibration Completed — QC Awaiting',
+      'Received from the 1st Time Recalibration — QC Awaiting',
     );
     // A condemned slab with no waiting record yet still reads as the board's.
     expect(currentStatusOf(slab('GRADED', 'RECALIBRATION', 'C'), []).label).toBe('Ready for Recalibration');

@@ -294,7 +294,7 @@ async function main() {
     // Reprinted: off "Available after Recalibration", but still in "Received"
     // until its QC (2 Dec 2026, change 5).
     await step(`Attempt ${attempt}: back on the line`, () => recalibrationForm(n('5'), { inTime: '11:00' }), { recalibration: -1, inProcessing: 1, available: -1 });
-    expect(`attempt ${attempt} in processing`, (await statusOf(n('5'))).label, `${ord} Recalibration Completed — QC Awaiting`);
+    expect(`attempt ${attempt} in processing`, (await statusOf(n('5'))).label, `Received from the ${ord} Time Recalibration — QC Awaiting`);
     if (attempt < 5) {
       await step(`Attempt ${attempt}: QC Grade C again — Need the next`, () => recalibrationForm(n('5'), { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' }), { recalibration: 1, inProcessing: -1, returned: -1, ready: 1 });
       expect(`after attempt ${attempt}`, (await statusOf(n('5'))).label, `Need ${['2nd', '3rd', '4th', '5th'][attempt - 1]} Time Recalibration`);
@@ -526,10 +526,13 @@ async function main() {
     { trimmed: 1, ready: 1 }, { produced: 1, trimming: 1, todayProduced: 1 });
   await trimStep('…3 cm → 2 cm, sent', () => trimForm(tw, { trimChoice: '30-20', sentDate: TODAY }),
     { sent: 1, pending: 1, ready: -1, out: 1 });
-  await trimStep('…received — back, and available (no QC yet)', () => trimForm(tw, { receivedDate: TODAY }),
-    { received: 1, pending: -1, out: -1, returned: 1, available: 1 });
-  await trimStep('…QC Grade A → Stock — QC done: out of Received and Available; the trimming stays counted', () => trimForm(tw, { grade: 'A' }),
-    { returned: -1, available: -1 }, { trimming: -1, stock: 1 });
+  // A slab from the line carries its print (7 Dec 2026): back, it is in
+  // Received with QC Awaiting — not in Available, which waits for a reprint.
+  await trimStep('…received — back, in Received (QC Awaiting); not Available: a slab from the line carries its print', () => trimForm(tw, { receivedDate: TODAY }),
+    { received: 1, pending: -1, out: -1, returned: 1 });
+  expect('…reads QC Awaiting', (await trimRow(tw))?.status, 'Received from Trimming (3 cm → 2 cm) — QC Awaiting');
+  await trimStep('…QC Grade A → Stock — QC done: out of Received; the trimming stays counted', () => trimForm(tw, { grade: 'A' }),
+    { returned: -1 }, { trimming: -1, stock: 1 });
   // Total Trimming counts the slab once (2 Dec 2026, change 5): a 2nd trimming does not add to it.
   await trimStep('Edit: Stock → Trimming again (Grade C) — a 2nd trimming; the 1st is kept', () => correct(tw, 'C', 'TRIMMING'),
     { ready: 1 }, { stock: -1, trimming: 1 });
@@ -547,6 +550,73 @@ async function main() {
     (await loadTrimmingBoard(parseTrimFilters({ slabNo: tw, view: 'trimmed' }))).rows.map((r) => [r.attemptNumber, r.status]),
   ], [[tw], [[2, 'Sent for Trimming (2 cm → 1.2 cm)']]]);
   expect('Find a Slab: a slab number that is not there finds nothing', (await loadTrimmingBoard(parseTrimFilters({ slabNo: `${tw}-none` }))).rows.length, 0);
+
+  // ── Available after Trimming = Received − reprinted (the owner, 7 Dec 2026) ──
+  // A slab without design printing, back from trimming: Reprinting Awaiting, in
+  // Received and Available. Reprinted (its print recorded): still in Received,
+  // QC Awaiting, out of Available. Its QC: out of Received.
+  const trimList = async (view: string, slabNo: string) => (await loadTrimmingBoard(parseTrimFilters({ view, slabSearch: slabNo }))).rows.filter((r) => r.slabNo === slabNo);
+  const np = n('23');
+  await trimStep('Reprint after Trimming: a slab without design printing added — Ready', () =>
+    addTrimmingWithoutPrintingAction({}, form({ batchNo: BATCH, slabNo: np, baseMaterial: MATERIAL, thicknessCm: '3' })), { trimmed: 1, ready: 1 });
+  await trimStep('…3 cm → 2 cm, sent and received — in Received and in Available', () => trimForm(np, { trimChoice: '30-20', sentDate: TODAY, receivedDate: TODAY }),
+    { sent: 1, received: 1, ready: -1, returned: 1, available: 1 });
+  expect('…reads Reprinting Awaiting, in both lists', [
+    (await trimRow(np))?.status,
+    (await trimList('returned', np)).map((r) => r.status),
+    (await trimList('available', np)).map((r) => r.status),
+  ], [
+    'Received from Trimming (3 cm → 2 cm) — Reprinting Awaiting',
+    ['Received from Trimming (3 cm → 2 cm) — Reprinting Awaiting'],
+    ['Received from Trimming (3 cm → 2 cm) — Reprinting Awaiting'],
+  ]);
+  await step('…Reprinted = Yes without the Production Date and File Name of its print — refused, nothing moves', async () => {
+    const refused = await trimForm(np, { reprinted: 'YES' });
+    expect('both asked for', [Boolean(refused.fieldErrors?.productionDate), Boolean(refused.fieldErrors?.fileName)], [true, true]);
+  });
+  await trimStep('…reprinted: its Production Date and File Name, Reprinted = Yes — still in Received, out of Available', () =>
+    trimForm(np, { productionDate: TODAY, fileName: DESIGN, reprinted: 'YES' }), { available: -1 });
+  expect('…reads QC Awaiting, in Received only', [
+    (await trimRow(np))?.status,
+    Boolean((await trimRow(np))?.reprintedAt),
+    (await trimList('returned', np)).map((r) => r.status),
+    (await trimList('available', np)).length,
+  ], ['Received from Trimming (3 cm → 2 cm) — QC Awaiting', true, ['Received from Trimming (3 cm → 2 cm) — QC Awaiting'], 0]);
+  await trimStep('…its QC: Grade A → Stock — out of Received; it becomes a Chromia slab', () => trimForm(np, { grade: 'A' }),
+    { returned: -1 }, { produced: 1, stock: 1, todayProduced: 1 });
+  const npSlab = await prisma.chromiaSlab.findUnique({ where: { slabNo: np }, select: { id: true, status: true } });
+  expect('…in stock', npSlab?.status, 'IN_STOCK');
+  if (npSlab) created.push({ id: npSlab.id, slabNo: np });
+
+  // Reprinted and graded in one save: the QC Report records the reprint.
+  const nq = n('24');
+  await trimStep('Reprint after Trimming: another without design printing, sent and received — Available', async () => {
+    await addTrimmingWithoutPrintingAction({}, form({ batchNo: BATCH, slabNo: nq, baseMaterial: MATERIAL, thicknessCm: '2' }));
+    return trimForm(nq, { trimChoice: '20-12', sentDate: TODAY, receivedDate: TODAY });
+  }, { trimmed: 1, sent: 1, received: 1, returned: 1, available: 1 });
+  await trimStep('…reprinted and graded in one save (QC Grade B → Sample Cutting) — out of Received and Available', () =>
+    trimForm(nq, { productionDate: TODAY, fileName: DESIGN, grade: 'B', disposition: 'SAMPLE_CUTTING' }),
+    { returned: -1, available: -1 }, { produced: 1, sampleCutting: 1, todayProduced: 1 });
+  expect('…its reprint recorded with the QC', Boolean((await trimRow(nq))?.reprintedAt), true);
+  const nqSlab = await prisma.chromiaSlab.findUnique({ where: { slabNo: nq }, select: { id: true } });
+  if (nqSlab) created.push({ id: nqSlab.id, slabNo: nq });
+
+  // The Received Date cleared (typed by mistake): out again, the reprint with it.
+  const nr = n('25');
+  await trimStep('Reprint after Trimming: a third, sent and received, then reprinted — Received, not Available', async () => {
+    await addTrimmingWithoutPrintingAction({}, form({ batchNo: BATCH, slabNo: nr, baseMaterial: MATERIAL, thicknessCm: '3' }));
+    await trimForm(nr, { trimChoice: '30-20', sentDate: TODAY, receivedDate: TODAY });
+    return trimForm(nr, { productionDate: TODAY, fileName: DESIGN, reprinted: 'YES' });
+  }, { trimmed: 1, sent: 1, received: 1, returned: 1 });
+  await trimStep('…its Received Date cleared — out at trimming again, its reprint cleared too', () => trimForm(nr, { receivedDate: '' }),
+    { received: -1, pending: 1, out: 1, returned: -1 });
+  expect('…Sent for Trimming, no reprint', [(await trimRow(nr))?.status, (await trimRow(nr))?.reprintedAt], ['Sent for Trimming (3 cm → 2 cm)', null]);
+  await trimStep('…received again — Reprinting Awaiting: Received and Available', () => trimForm(nr, { receivedDate: TODAY }),
+    { received: 1, pending: -1, out: -1, returned: 1, available: 1 });
+  await step('…deleted', async () => {
+    const record = await prisma.chromiaTrimming.findUniqueOrThrow({ where: { slabNo: nr } });
+    return deleteTrimmingAction({}, form({ id: record.id }));
+  });
 
   // ── Search by Slab Number in a Current Status card's list (30 Nov 2026) ─
   const rs = n('31');
@@ -1026,14 +1096,14 @@ async function main() {
     (await inList('returned')).length,
     (await inList('available')).includes(once[0]),
     (await statusOf(once[0])).label,
-  ], ['1st Recalibration Completed — QC Awaiting', 5, false, '1st Recalibration Completed — QC Awaiting']);
+  ], ['Received from the 1st Time Recalibration — QC Awaiting', 5, false, 'Received from the 1st Time Recalibration — QC Awaiting']);
   // Its QC done, it leaves Received (2 Dec 2026, change 5): Received 4, Available 4.
   await step('Received vs Available: its QC from the Received list, Grade A → Stock — out of Received', () => recalibrationForm(once[0], { grade: 'A' }),
     { inProcessing: -1, stock: 1, returned: -1 });
   expect('…gone from Received, in stock', [(await recalView('returned', once[0])).length, (await inList('returned')).length, (await inList('available')).length, (await statusOf(once[0])).status], [0, 4, 4, 'IN_STOCK']);
   await step('Received vs Available: a 2nd-trip slab reprinted — Available 3, Received 4', () => recalibrationForm(twice[0], { inTime: '11:00' }),
     { recalibration: -1, inProcessing: 1, available: -1 });
-  expect('…reads 2nd Recalibration Completed — QC Awaiting, in Received', (await recalView('returned', twice[0]))[0]?.current.label, '2nd Recalibration Completed — QC Awaiting');
+  expect('…reads Received from the 2nd Time Recalibration — QC Awaiting, in Received', (await recalView('returned', twice[0]))[0]?.current.label, 'Received from the 2nd Time Recalibration — QC Awaiting');
   await step('Received vs Available: that slab condemned again, C → Recalibration — out of Received, into Ready for its 3rd attempt', () =>
     recalibrationForm(twice[0], { grade: 'C', disposition: 'RECALIBRATION', recalibrationReason: 'Pinholes' }), { recalibration: 1, inProcessing: -1, returned: -1, ready: 1 });
   expect('…Need 3rd Time Recalibration, in Ready', [(await statusOf(twice[0])).label, (await recalView('ready', twice[0])).map((r) => r.slabNo)], ['Need 3rd Time Recalibration', [twice[0]]]);

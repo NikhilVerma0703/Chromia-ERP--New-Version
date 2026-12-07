@@ -40,11 +40,12 @@ export async function openTrimmingRecord(tx: ChromiaTx, slabId: string, userId: 
       qcGrade: existing.qcGrade,
       qcDisposition: existing.qcDisposition,
       qcAt: existing.qcAt,
+      reprintedAt: existing.reprintedAt,
     },
   });
   await tx.chromiaTrimming.update({
     where: { id: existing.id },
-    data: { trimFromMm: null, trimToMm: null, sentDate: null, receivedDate: null, qcGrade: null, qcDisposition: null, qcAt: null, updatedById: userId },
+    data: { trimFromMm: null, trimToMm: null, sentDate: null, receivedDate: null, qcGrade: null, qcDisposition: null, qcAt: null, reprintedAt: null, updatedById: userId },
   });
   await tx.chromiaSlabEvent.create({
     data: {

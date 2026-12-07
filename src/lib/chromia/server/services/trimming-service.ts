@@ -120,6 +120,8 @@ export async function setTrimmingDates(id: string, sent: Date | null, received: 
       data: {
         sentDate: sent,
         receivedDate: received,
+        // A reprint follows the receipt it came after (7 Dec 2026): cleared with it.
+        ...(receiptCleared ? { reprintedAt: null } : {}),
         ...(receivedNow && toMm !== null && !record.slabId ? { thicknessMm: toMm } : {}),
         ...(!record.slabId && restore(numOrNull(record.thicknessMm)) ? { thicknessMm: fromMm } : {}),
         updatedById: userId,
@@ -190,6 +192,32 @@ export async function setTrimmingRemarks(id: string, remarks: string, userId: st
   await prisma.chromiaTrimming.update({ where: { id }, data: { remarks: remarks || null, updatedById: userId } });
 }
 
+/* ── Reprinted after trimming (7 Dec 2026) ─────────────────────────────── */
+
+/**
+ * A slab trimmed without design printing, back from trimming, is reprinted:
+ * its print is recorded — the Production Date and File Name / Planned Design
+ * of the print saved in C. Update Slab Details after the receipt, as the
+ * Recalibration page reprints a slab back from its trip. It leaves Available
+ * Slabs after Trimming ("Reprinting Awaiting") and stays in Received from
+ * Trimming as "QC Awaiting" until its QC Report after trimming.
+ *
+ * Claimed as read (updateMany on the state it must be in), so a QC Report or a
+ * cleared receipt saved on another tablet a moment earlier refuses this
+ * instead of being overwritten. A slab from the line never needs it: it comes
+ * back carrying its print.
+ */
+export async function recordReprintAfterTrimming(id: string, userId: string) {
+  const claimed = await prisma.chromiaTrimming.updateMany({
+    where: { id, slabId: null, sentDate: { not: null }, receivedDate: { not: null }, qcAt: null, reprintedAt: null },
+    data: { reprintedAt: new Date(), updatedById: userId },
+  });
+  if (claimed.count === 0) {
+    throw new ConflictError('This slab is no longer waiting for its reprint — it was reprinted, graded or its receipt cleared a moment ago. Reload the page.');
+  }
+  log.info({ id }, 'Reprinted after trimming');
+}
+
 /* ── D. QC Report after trimming ───────────────────────────────────────── */
 
 export interface TrimmingQcInput {
@@ -258,7 +286,15 @@ export async function gradeTrimming(id: string, qc: TrimmingQcInput, userId: str
 
     await tx.chromiaTrimming.update({
       where: { id },
-      data: { slabId: target, qcGrade: qc.grade, qcDisposition: qc.disposition, qcAt: new Date(), updatedById: userId },
+      data: {
+        slabId: target,
+        qcGrade: qc.grade,
+        qcDisposition: qc.disposition,
+        qcAt: new Date(),
+        // Without design printing and not reprinted before (7 Dec 2026): printed and graded in this one save.
+        ...(record.slabId || record.reprintedAt ? {} : { reprintedAt: new Date() }),
+        updatedById: userId,
+      },
     });
     return target;
   }, TRIM_QC_TX);
@@ -375,7 +411,7 @@ export async function deleteTrimming(id: string, userId: string): Promise<'delet
   await prisma.$transaction(async (tx) => {
     await tx.chromiaTrimming.update({
       where: { id },
-      data: { trimFromMm: null, trimToMm: null, sentDate: null, receivedDate: null, qcGrade: null, qcDisposition: null, qcAt: null, updatedById: userId },
+      data: { trimFromMm: null, trimToMm: null, sentDate: null, receivedDate: null, qcGrade: null, qcDisposition: null, qcAt: null, reprintedAt: null, updatedById: userId },
     });
     await tx.chromiaSlabEvent.create({
       data: {

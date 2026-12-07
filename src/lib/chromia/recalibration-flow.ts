@@ -119,7 +119,13 @@ const CLEARED_OUTCOME: Record<string, string> = {
  *   Sent for 1st Time Recalibration             attempt 1 sent, not received
  *   Received from the 1st Time Recalibration — Reprinting Awaiting
  *                                               attempt 1 received, not yet reprinted
- *   1st Recalibration Completed — QC Awaiting   reprinted (details updated), waiting for QC
+ *                                               (Available Slabs after Recalibration)
+ *   Received from the 1st Time Recalibration — QC Awaiting
+ *                                               reprinted after that receipt (details
+ *                                               updated), waiting for QC — still in
+ *                                               Received from Recalibration (7 Dec 2026)
+ *   1st Recalibration Completed — QC Awaiting   reprinted, waiting for QC, after a trip it
+ *                                               left on (a Rejected Slab reprinted later)
  *   Cleared — Grade A: Stock                    QC passed it (B: Stock / B: Sample Cutting …)
  *   Written Off / Waste                         every attempt used and condemned again
  *
@@ -140,11 +146,18 @@ export function statusLabel(state: SlabRecalState, grade?: string | null): strin
       return `Sent for ${ordinal(openTrip(state.trips)?.attemptNumber ?? used)} Time Recalibration`;
     case 'RETURNED':
       return `Received from the ${ordinal(latestTrip(state.trips)?.attemptNumber ?? used)} Time Recalibration — Reprinting Awaiting`;
-    case 'IN_PRODUCTION':
-      // Reprinted after its latest trip, the new pass not yet graded (change 5, 1 Dec 2026).
+    case 'IN_PRODUCTION': {
+      // Reprinted after its latest receipt, the new pass not yet graded: still
+      // Received from Recalibration, waiting for its QC (the owner, 7 Dec 2026).
+      const last = latestTrip(state.trips);
+      if (last?.sentDate && last.receivedDate && last.restartedAt && !last.sentTo) {
+        return `Received from the ${ordinal(last.attemptNumber)} Time Recalibration — QC Awaiting`;
+      }
+      // Reprinted after a trip it left on (a Rejected Slab reprinted, change 5, 1 Dec 2026).
       return used > 0
         ? `${ordinal(latestTrip(state.trips.filter((t) => t.sentDate !== null))?.attemptNumber ?? used)} Recalibration Completed — QC Awaiting`
         : 'In-Processing — QC Awaiting';
+    }
     case 'CLEARED': {
       if (state.disposition === 'TRIMMING') return `Moved to Trimming${grade ? ` — Grade ${grade}` : ''}`;
       const outcome = state.disposition ? CLEARED_OUTCOME[state.disposition] : undefined;

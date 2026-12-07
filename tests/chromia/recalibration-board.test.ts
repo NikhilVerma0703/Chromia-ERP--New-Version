@@ -218,7 +218,7 @@ describe('Recalibration board — the statuses, derived from the saved dates and
     expect(label('ready')).toBe('Ready for Recalibration');
     expect(label('out1')).toBe('Sent for 1st Time Recalibration');
     expect(label('back1')).toBe('Received from the 1st Time Recalibration — Reprinting Awaiting');
-    expect(label('inprod')).toBe('1st Recalibration Completed — QC Awaiting');
+    expect(label('inprod')).toBe('Received from the 1st Time Recalibration — QC Awaiting');
     expect(label('need2')).toBe('Need 2nd Time Recalibration');
     expect(label('out2')).toBe('Sent for 2nd Time Recalibration');
     expect(label('clearedA', 'A')).toBe('Cleared — Grade A: Stock');

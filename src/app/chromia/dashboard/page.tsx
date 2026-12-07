@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { QC_AWAITING } from '@/lib/chromia/current-status';
+import { currentStatusOf } from '@/lib/chromia/current-status';
 
 import { PlacePalette } from '@/components/chromia/charts/place-palette';
 import { EmptyState, PageHeader, Stat } from '@/components/chromia/ui';
@@ -9,7 +9,6 @@ import { GradeBadge, StatusBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { PLANT_TIME_ZONE, formatPlantDay } from '@/lib/chromia/plant-time';
 import { parseDashboardView, type DashboardView, type ProcessingView } from '@/lib/chromia/production-overview';
-import { ordinal } from '@/lib/chromia/recalibration-flow';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 import { loadProductionDashboard, type ProcessingRow } from '@/lib/chromia/server/repositories/dashboard-repository';
 import { requirePageUser } from '@/lib/pageUser';
@@ -139,8 +138,10 @@ function KpiLink({
 /** Where QC has got with a slab still on the line. */
 function qcStatus(row: ProcessingRow): string {
   if (row.status === 'GRADED' || row.status === 'ON_HOLD') return 'QC recorded — not yet placed';
-  // Current Status's words (change 5).
-  return row.afterAttempt ? `${ordinal(row.afterAttempt)} Recalibration Completed — QC Awaiting` : QC_AWAITING;
+  // The one Current Status (change 5): "Received from the 1st Time Recalibration —
+  // QC Awaiting" for a slab reprinted after its receipt (7 Dec 2026), else
+  // "In-Processing — QC Awaiting".
+  return currentStatusOf(row, row.trips).label;
 }
 
 function ProcessingTable({ view, rows }: { view: ProcessingView; rows: ProcessingRow[] }) {

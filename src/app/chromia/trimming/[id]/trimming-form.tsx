@@ -37,6 +37,11 @@ interface Props {
   qc: { grade: string; disposition: string; remarks: string };
   /** The QC Report after trimming is saved. */
   graded: boolean;
+  /**
+   * Reprinted after trimming (7 Dec 2026): a slab without design printing,
+   * once its print is recorded (C) — Reprinting Awaiting → QC Awaiting.
+   */
+  reprinted: boolean;
   recalibrationReasons: Option[];
   baseMaterials: string[];
   fileNames: string[];
@@ -54,7 +59,10 @@ interface Props {
  *   A  Trimmed From → To — the slab's current thickness, and 3 cm → 2 cm,
  *      2 cm → 1.2 cm or Others (From and To typed, in cm or mm).
  *   B  Send & Receive — the Sent Date and the Received Date, nothing else.
- *   C  Update Slab Details — the Slab Entry fields, pre-filled.
+ *   C  Update Slab Details — the Slab Entry fields, pre-filled. A slab
+ *      without design printing, back from trimming: Reprinted after Trimming
+ *      Yes, with the Production Date and File Name of its print, moves it
+ *      from Reprinting Awaiting to QC Awaiting (7 Dec 2026).
  *   D  QC Report — once the slab is back: A → Stock, B → Stock or Sample
  *      Cutting, C → Recalibration.
  *
@@ -69,7 +77,10 @@ export function TrimmingSlabForm(props: Props) {
   const [received, setReceived] = useState(props.dates.received);
   const [inTime, setInTime] = useState(props.details.inTime);
   const [baseMaterial, setBaseMaterial] = useState(props.details.baseMaterial);
+  const [productionDate, setProductionDate] = useState(props.details.productionDate);
   const [fileName, setFileName] = useState(props.details.fileName);
+  const [reprinted, setReprinted] = useState('');
+  const autoMarked = useRef(false);
   const [remarks, setRemarks] = useState(props.qc.remarks);
 
   useEffect(() => {
@@ -87,6 +98,16 @@ export function TrimmingSlabForm(props: Props) {
   const d = props.details;
   // A slab without design printing has no line details of its own yet.
   const req = props.linked ? ' *' : '';
+  // Reprinted after trimming (7 Dec 2026): a slab without design printing,
+  // back from trimming (Received Date saved or entered now), not reprinted yet.
+  const canReprint = !props.linked && !props.graded && !props.reprinted && received !== '';
+  // Its print entered (Production Date and File Name, both, the first time):
+  // Reprinted after Trimming turns to Yes — the operator can set it back.
+  const printEntered = (date: string, file: string) => {
+    if (autoMarked.current || !date || !file) return;
+    autoMarked.current = true;
+    setReprinted('YES');
+  };
 
   return (
     <form action={formAction} onSubmit={guard} className="flex flex-col gap-6">
@@ -171,7 +192,18 @@ export function TrimmingSlabForm(props: Props) {
       <SectionCard title="C. Update Slab Details" accent="active">
         <FieldGrid columns={3}>
           <Field clearable label={`Production Date${req}`} htmlFor="productionDate" error={errors?.productionDate?.[0]}>
-            <input id="productionDate" name="productionDate" type="date" required={props.linked} defaultValue={d.productionDate} className={field} />
+            <input
+              id="productionDate"
+              name="productionDate"
+              type="date"
+              required={props.linked}
+              value={productionDate}
+              onChange={(e) => {
+                setProductionDate(e.target.value);
+                printEntered(e.target.value, fileName);
+              }}
+              className={field}
+            />
           </Field>
           <Field clearable label="Batch No. *" htmlFor="batchNo" error={errors?.batchNo?.[0]}>
             <input id="batchNo" name="batchNo" required list="trim-batches" defaultValue={d.batchNo} className={`${field} font-mono`} />
@@ -188,7 +220,18 @@ export function TrimmingSlabForm(props: Props) {
             <ComboInput id="baseMaterial" name="baseMaterial" options={props.baseMaterials} value={baseMaterial} onChange={setBaseMaterial} required className={selectField} />
           </Field>
           <Field clearable label={`File Name / Planned Design${req}`} htmlFor="fileName" error={errors?.fileName?.[0]}>
-            <ComboInput id="fileName" name="fileName" options={props.fileNames} value={fileName} onChange={setFileName} required={props.linked} className={selectField} />
+            <ComboInput
+              id="fileName"
+              name="fileName"
+              options={props.fileNames}
+              value={fileName}
+              onChange={(value) => {
+                setFileName(value);
+                printEntered(productionDate, value);
+              }}
+              required={props.linked}
+              className={selectField}
+            />
           </Field>
           <Field clearable label="Thickness of Slab (cm)" htmlFor="thicknessCm" error={errors?.thicknessCm?.[0]}>
             <input id="thicknessCm" name="thicknessCm" inputMode="decimal" defaultValue={d.thicknessCm} className={field} />
@@ -196,7 +239,29 @@ export function TrimmingSlabForm(props: Props) {
           <Field clearable label="In-time" htmlFor="inTime" error={errors?.inTime?.[0]}>
             <TimeInput id="inTime" name="inTime" value={inTime} onChange={setInTime} placeholder="10:30" className={field} />
           </Field>
+          {canReprint ? (
+            <Field
+              label="Reprinted after Trimming"
+              htmlFor="reprinted"
+              error={errors?.reprinted?.[0]}
+              hint="Yes once it is reprinted — with its Production Date and File Name / Planned Design"
+            >
+              <select id="reprinted" name="reprinted" value={reprinted} onChange={(e) => setReprinted(e.target.value)} className={selectField}>
+                <option value="">No — Reprinting Awaiting</option>
+                <option value="YES">Yes — reprinted, QC Awaiting</option>
+              </select>
+            </Field>
+          ) : null}
         </FieldGrid>
+        {!props.linked && !props.graded ? (
+          <p className="text-muted mt-4 text-xs">
+            {props.reprinted
+              ? 'Reprinted after trimming — QC Awaiting: save its QC Report in D.'
+              : canReprint
+                ? 'Back from trimming — Reprinting Awaiting. Once it is reprinted, enter its Production Date and File Name / Planned Design and Update Slab: it moves to QC Awaiting. A QC Report saved in D records the reprint too.'
+                : 'Without design printing: it is reprinted once it is back from trimming.'}
+          </p>
+        ) : null}
       </SectionCard>
 
       {/* ──────────────────────────────────────────────────── D. QC Report */}

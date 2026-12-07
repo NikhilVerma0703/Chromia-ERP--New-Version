@@ -6,6 +6,7 @@ import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-sl
 import { currentStatusOf } from '@/lib/chromia/current-status';
 import { trimmingStage, trimmingStatus, type TrimmingStage } from '@/lib/chromia/trimming';
 import {
+  awaitingReprint,
   matchesTrimFilters,
   trimBoardKpis,
   trimBoardRows,
@@ -72,6 +73,7 @@ const RECORD_FIELDS = {
   qcGrade: true,
   qcDisposition: true,
   qcAt: true,
+  reprintedAt: true,
   createdAt: true,
   slab: { select: SLAB_FIELDS },
   // Earlier trimmings of the slab (0011), for the Dashboard's attempt counts.
@@ -86,6 +88,7 @@ const RECORD_FIELDS = {
       qcGrade: true,
       qcDisposition: true,
       qcAt: true,
+      reprintedAt: true,
     },
   },
 } satisfies Prisma.ChromiaTrimmingSelect;
@@ -127,6 +130,10 @@ export interface TrimmingRow {
   receivedDate: Date | null;
   qcGrade: string | null;
   qcDisposition: string | null;
+  /** Reprinted after this trimming — a slab without design printing (7 Dec 2026, 0016). */
+  reprintedAt: Date | null;
+  /** Back and not reprinted yet — Available Slabs after Trimming, "Reprinting Awaiting" (7 Dec 2026). */
+  awaitingReprint: boolean;
   /** Where the slab is now — the slab's own status, for one already graded. */
   slabStatus: SlabStatus | null;
   slabDisposition: string | null;
@@ -148,11 +155,14 @@ export interface TrimmingAttemptRow extends TrimAttempt {
   qcGrade: string | null;
   qcDisposition: string | null;
   qcAt: Date | null;
+  reprintedAt: Date | null;
 }
 
 function shape(record: StoredRecord): TrimmingRow {
   const slab = record.slab && !record.slab.deletedAt ? record.slab : null;
   const cycle = slab?.cycles[0];
+  // Back and not reprinted yet (7 Dec 2026): only a slab trimmed without design printing.
+  const waiting = awaitingReprint({ slabId: slab?.id ?? null }, record);
   const state = {
     trimFromMm: mm(record.trimFromMm),
     trimToMm: mm(record.trimToMm),
@@ -160,6 +170,7 @@ function shape(record: StoredRecord): TrimmingRow {
     receivedDate: record.receivedDate,
     qcGrade: record.qcGrade,
     qcDisposition: record.qcDisposition,
+    awaitingReprint: waiting,
   };
   const earlier: TrimmingAttemptRow[] = record.attempts.map((a) => ({
     attemptNumber: a.attemptNumber,
@@ -170,6 +181,7 @@ function shape(record: StoredRecord): TrimmingRow {
     qcGrade: a.qcGrade,
     qcDisposition: a.qcDisposition,
     qcAt: a.qcAt,
+    reprintedAt: a.reprintedAt,
   }));
   const attemptNumber = (earlier[earlier.length - 1]?.attemptNumber ?? 0) + 1;
   return {
@@ -186,6 +198,7 @@ function shape(record: StoredRecord): TrimmingRow {
     inTime: slab ? (cycle?.inTime ?? null) : record.inTime,
     remarks: slab ? slab.remarks : record.remarks,
     ...state,
+    reprintedAt: record.reprintedAt,
     slabStatus: slab?.status ?? null,
     slabDisposition: slab?.currentDisposition ?? null,
     stage: trimmingStage(state),
@@ -195,7 +208,7 @@ function shape(record: StoredRecord): TrimmingRow {
     status: slab ? currentStatusOf(slab, slab.recalibrations, state).label : trimmingStatus(state),
     createdAt: record.createdAt,
     attemptNumber,
-    attempts: [...earlier, { attemptNumber, ...state, qcAt: record.qcAt }],
+    attempts: [...earlier, { attemptNumber, ...state, qcAt: record.qcAt, reprintedAt: record.reprintedAt }],
   };
 }
 
@@ -243,9 +256,18 @@ export function rowForAttempt(row: TrimmingRow, attemptNumber: number): Trimming
     receivedDate: attempt.receivedDate,
     qcGrade: attempt.qcGrade,
     qcDisposition: attempt.qcDisposition,
+    // An earlier attempt is finished (its QC is saved), so it waits for nothing.
+    awaitingReprint: false,
   };
   // An earlier attempt's row keeps the slab's Current Status — one slab, one status (change 5).
-  return { ...row, ...state, attemptNumber, stage: trimmingStage(state), status: row.slabId ? row.status : trimmingStatus(state) };
+  return {
+    ...row,
+    ...state,
+    reprintedAt: attempt.reprintedAt,
+    attemptNumber,
+    stage: trimmingStage(state),
+    status: row.slabId ? row.status : trimmingStatus(state),
+  };
 }
 
 /**

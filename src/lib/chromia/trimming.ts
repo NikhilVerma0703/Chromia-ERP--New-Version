@@ -60,6 +60,13 @@ export interface TrimmingState {
   receivedDate: Date | string | null;
   qcGrade: string | null;
   qcDisposition: string | null;
+  /**
+   * Back from trimming and still waiting to be reprinted (7 Dec 2026) — only
+   * ever true for a slab trimmed without design printing whose print is not
+   * recorded yet (trimming-board.ts awaitingReprint). A slab from the line
+   * comes back carrying its print, so it is QC Awaiting at once. Left out: false.
+   */
+  awaitingReprint?: boolean;
 }
 
 export type TrimmingStage = 'READY' | 'PLANNED' | 'SENT' | 'RECEIVED' | 'DONE';
@@ -87,7 +94,14 @@ export function trimmingStage(state: TrimmingState): TrimmingStage {
  *   Ready for Trimming                         nothing saved yet
  *   Ready for Trimming — 3 cm → 2 cm           From → To chosen, not sent
  *   Sent for Trimming                          Sent Date saved
- *   Received from Trimming — QC Awaiting       Received Date saved
+ *   Received from Trimming (3 cm → 2 cm) — Reprinting Awaiting
+ *                                              back, not reprinted yet — a slab
+ *                                              trimmed without design printing
+ *                                              (Available Slabs after Trimming)
+ *   Received from Trimming (3 cm → 2 cm) — QC Awaiting
+ *                                              back and reprinted — a slab from
+ *                                              the line always is — QC Report
+ *                                              not saved yet (7 Dec 2026)
  *   Trimmed — Grade A: Stock                   QC Report saved after trimming
  */
 export function trimmingStatus(state: TrimmingState): string {
@@ -99,8 +113,11 @@ export function trimmingStatus(state: TrimmingState): string {
       const outcome = state.qcDisposition ? OUTCOME_LABEL[state.qcDisposition] : undefined;
       return `Trimmed — Grade ${state.qcGrade}${outcome ? `: ${outcome}` : ''}`;
     }
-    case 'RECEIVED':
-      return trim ? `Received from Trimming (${trim}) — QC Awaiting` : 'Received from Trimming — QC Awaiting';
+    case 'RECEIVED': {
+      // What it waits for now (7 Dec 2026): its reprint, or — reprinted — its QC Report.
+      const waiting = state.awaitingReprint ? 'Reprinting Awaiting' : 'QC Awaiting';
+      return trim ? `Received from Trimming (${trim}) — ${waiting}` : `Received from Trimming — ${waiting}`;
+    }
     case 'SENT':
       return trim ? `Sent for Trimming (${trim})` : 'Sent for Trimming';
     case 'PLANNED':

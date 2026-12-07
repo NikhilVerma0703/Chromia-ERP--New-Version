@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
+  awaitingReprint,
   buildTrimQuery,
   hasTrimFilters,
   inCurrentView,
@@ -69,7 +70,7 @@ describe('Trimming Dashboard — eight KPIs (21 Nov 2026)', () => {
     expect(k.out).toBe(2); // "out" and "twice" (its 2nd trimming)
     // Received: back and its QC after trimming not done — "back" only; "clearedA" (QC done) and "twice" (out again) are not.
     expect(k.returned).toBe(1);
-    // Available: received and not reprinted — the QC after trimming reprints and grades in one save, so the same slab.
+    // Available: received and not reprinted — "back" has no slab (without design printing) and no reprint yet.
     expect(k.available).toBe(1);
     expect(inCurrentView(board[3], 'returned')).toBe(false);
     const ids = (['ready', 'out', 'returned'] as const).flatMap((v) => trimBoardRows(board, v).map((r) => r.recordId));
@@ -85,6 +86,29 @@ describe('Trimming Dashboard — eight KPIs (21 Nov 2026)', () => {
     ];
     expect([trimBoardKpis(records).returned, trimBoardKpis(records).available, trimBoardKpis(records).out]).toEqual([1, 1, 1]);
     expect(trimBoardRows(records, 'available')).toEqual([{ recordId: 'y', attemptNumber: 2 }]);
+  });
+
+  it('Available = Received − reprinted: the owner’s 23 received, 12 reprinted, 11 available (7 Dec 2026)', () => {
+    const at = (reprinted?: string) => ({ ...attempt(1, '2026-11-01', '2026-11-03'), reprintedAt: reprinted ? d(reprinted) : null });
+    const records: TrimBoardRecord[] = [
+      // 12 from the line — they carry their print: QC Awaiting, not available.
+      ...Array.from({ length: 12 }, (_, i) => ({ id: `line${i}`, slabId: `slab${i}`, attempts: [at()] })),
+      // 11 without design printing, back and not reprinted: Reprinting Awaiting.
+      ...Array.from({ length: 11 }, (_, i) => ({ id: `plain${i}`, slabId: null, attempts: [at()] })),
+    ];
+    const k = trimBoardKpis(records);
+    expect([k.received, k.returned, k.available]).toEqual([23, 23, 11]);
+    expect(trimBoardRows(records, 'available').every((r) => r.recordId.startsWith('plain'))).toBe(true);
+    // One of them reprinted: still in Received (QC Awaiting), out of Available.
+    const reprinted = records.map((r) => (r.id === 'plain0' ? { ...r, attempts: [at('2026-11-04')] } : r));
+    expect([trimBoardKpis(reprinted).returned, trimBoardKpis(reprinted).available]).toEqual([23, 10]);
+    // Its QC done: out of both.
+    const graded = records.map((r) => (r.id === 'plain0' ? { ...r, attempts: [{ ...at('2026-11-04'), qcAt: d('2026-11-05') }] } : r));
+    expect([trimBoardKpis(graded).returned, trimBoardKpis(graded).available]).toEqual([22, 10]);
+    expect(awaitingReprint({ slabId: null }, at())).toBe(true);
+    expect(awaitingReprint({ slabId: 'slab' }, at())).toBe(false);
+    expect(awaitingReprint({ slabId: null }, at('2026-11-04'))).toBe(false);
+    expect(awaitingReprint({ slabId: null }, attempt(1, '2026-11-01'))).toBe(false);
   });
 
   it('a slab whose Trimming was corrected away: none of the Current cards; a trimming never sent counts nowhere (2 Dec 2026)', () => {

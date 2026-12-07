@@ -93,7 +93,7 @@ describe('the status wording the in-charge reads', () => {
   it('shows the slab back on the line, waiting for QC', () => {
     const state: SlabRecalState = { disposition: null, writtenOff: false, trips: [completed(1)] };
     expect(stageOf(state)).toBe('IN_PRODUCTION');
-    expect(statusLabel(state)).toBe('1st Recalibration Completed — QC Awaiting');
+    expect(statusLabel(state)).toBe('Received from the 1st Time Recalibration — QC Awaiting');
   });
 
   it('ends the journey when QC finally passes the slab', () => {

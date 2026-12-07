@@ -31,14 +31,21 @@
  *                              Without Design Printing;
  *     Sent for Trimming        out at trimming, until its receipt is saved;
  *     Received from Trimming   back, and its QC Report after trimming not
- *                              saved yet. That QC — which opens the slab's next
- *                              pass (reprints it) AND grades it, in one save —
- *                              takes it out, to Stock, Sample Cutting, Ready
- *                              for Recalibration or Ready for Trimming again;
- *     Available after Trimming received and not reprinted yet. Trimming has no
- *                              reprint apart from that QC (gradeTrimming), so a
- *                              slab is never "reprinted, QC awaiting" here, and
- *                              Available is the same slabs as Received.
+ *                              saved yet — reprinted or not. That QC takes it
+ *                              out, to Stock, Sample Cutting, Ready for
+ *                              Recalibration or Ready for Trimming again;
+ *     Available after Trimming received and NOT reprinted yet — Received minus
+ *                              the received slabs already reprinted (the
+ *                              owner, 7 Dec 2026). A slab from the line (graded
+ *                              C → Trimming) comes back carrying its print: it
+ *                              is reprinted, "QC Awaiting", in Received only. A
+ *                              slab trimmed WITHOUT design printing comes back
+ *                              unprinted: "Reprinting Awaiting", in Received
+ *                              and Available, until its print is recorded
+ *                              (chromia_trimming.reprinted_at, 0016).
+ *                              (2 Dec 2026, change 5 read Available as equal to
+ *                              Received; the owner's 23 received / 12 reprinted
+ *                              / 11 available replaced that.)
  */
 import { parseSlabSearch } from '@/lib/chromia/kpi-slab-search';
 import { isPlantDayKey, plantDayRange } from '@/lib/chromia/plant-time';
@@ -70,6 +77,8 @@ export interface TrimAttempt {
   sentDate: Date | string | null;
   receivedDate: Date | string | null;
   qcAt: Date | string | null;
+  /** Reprinted after this trimming — a slab without design printing (7 Dec 2026, 0016). */
+  reprintedAt?: Date | string | null;
 }
 
 export interface TrimBoardRecord {
@@ -131,15 +140,31 @@ export function inCurrentView(record: TrimBoardRecord, view: TrimCurrentView): b
     case 'out':
       return sent && !back;
     case 'returned':
+      // Back, and its QC after trimming not saved yet (change 5) — reprinted or not.
+      return receivedAwaitingQc(now);
     case 'available':
-      // Back, and its QC after trimming not saved yet (change 5): that QC reprints and grades it in one save.
-      return availableAttempt(now);
+      // …and not reprinted yet (7 Dec 2026).
+      return awaitingReprint(record, now);
   }
 }
 
-/** Available after Trimming (21 Nov 2026): this trimming came back and nothing was done after it yet. */
-export function availableAttempt(attempt: TrimAttempt): boolean {
+/** Received from Trimming (change 5): this trimming came back and its QC Report after trimming is not saved yet. */
+export function receivedAwaitingQc(attempt: Pick<TrimAttempt, 'sentDate' | 'receivedDate' | 'qcAt'>): boolean {
   return Boolean(attempt.sentDate && attempt.receivedDate && !attempt.qcAt);
+}
+
+/**
+ * Available after Trimming (7 Dec 2026): back, QC not done, and NOT reprinted
+ * yet. Only a slab trimmed without design printing waits for a reprint — no
+ * Chromia slab behind its record yet, and no reprint recorded. A record with a
+ * slab is a slab printed on the line (graded C → Trimming, or a slab without
+ * printing graded since and trimmed again): it comes back carrying its print.
+ */
+export function awaitingReprint(
+  record: { slabId?: string | null },
+  attempt: Pick<TrimAttempt, 'sentDate' | 'receivedDate' | 'qcAt' | 'reprintedAt'>,
+): boolean {
+  return receivedAwaitingQc(attempt) && !record.slabId && !attempt.reprintedAt;
 }
 
 /** Does this attempt belong in an OVERALL transaction view (Sent, Received, Pending)? */

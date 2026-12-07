@@ -18,10 +18,14 @@ import { trimmingStatus, type TrimmingState } from '@/lib/chromia/trimming';
  *   Ready for Recalibration                              graded C → Recalibration, never sent
  *   Need 2nd Time Recalibration                          condemned again after attempt 1
  *   Sent for 1st Time Recalibration                      out at the facility
- *   Received from the 1st Time Recalibration — Reprinting Awaiting
- *   1st Recalibration Completed — QC Awaiting            reprinted, its new pass not yet graded
+ *   Received from the 1st Time Recalibration — Reprinting Awaiting   back, not reprinted (Available)
+ *   Received from the 1st Time Recalibration — QC Awaiting           reprinted, its new pass not yet
+ *                                                                    graded (Received, 7 Dec 2026)
+ *   1st Recalibration Completed — QC Awaiting            a Rejected Slab reprinted, not yet graded
  *   Rejected Slab                                        SENT TO → Reject
- *   Ready for Trimming (— 3 cm → 2 cm) · Sent for Trimming · Received from Trimming — QC Awaiting
+ *   Ready for Trimming (— 3 cm → 2 cm) · Sent for Trimming · Received from Trimming (3 cm → 2 cm) —
+ *   QC Awaiting (a slab from the line comes back printed; one trimmed without design printing reads
+ *   "— Reprinting Awaiting" on the Trimming page until its reprint, and has no slab record yet)
  *   In Stock · Dispatched · Approved · Sample Cutting    where QC (or later) put it
  *   In-Processing — QC Awaiting                          entered, not yet graded
  *

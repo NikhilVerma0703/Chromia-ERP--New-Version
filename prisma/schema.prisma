@@ -1287,6 +1287,15 @@ model ChromiaTrimming {
   qcDisposition ChromiaDisposition? @map("qc_disposition")
   qcAt          DateTime?           @map("qc_at")
 
+  /// Reprinted after this trimming (7 Dec 2026, migration 0016): a slab
+  /// trimmed WITHOUT design printing, back from trimming, once its print is
+  /// recorded (its Production Date and File Name / Planned Design saved after
+  /// the receipt) — or with its QC Report, when it is printed and graded in one
+  /// save. Until then it is "Reprinting Awaiting" and in Available Slabs after
+  /// Trimming. A slab from the line (graded C → Trimming) comes back carrying
+  /// its print, so it is never waiting and this stays null for it.
+  reprintedAt DateTime? @map("reprinted_at")
+
   createdById String?  @map("created_by_id") // -> users.id (no hard FK)
   updatedById String?  @map("updated_by_id") // -> users.id (no hard FK)
   createdAt   DateTime @default(now()) @map("created_at")
@@ -1318,6 +1327,8 @@ model ChromiaTrimmingAttempt {
   qcGrade       ChromiaSlabGrade?   @map("qc_grade")
   qcDisposition ChromiaDisposition? @map("qc_disposition")
   qcAt          DateTime?           @map("qc_at")
+  /// The record's reprintedAt when this trimming was kept (7 Dec 2026, 0016).
+  reprintedAt   DateTime?           @map("reprinted_at")
   createdAt     DateTime            @default(now()) @map("created_at")
 
   @@unique([trimmingId, attemptNumber])

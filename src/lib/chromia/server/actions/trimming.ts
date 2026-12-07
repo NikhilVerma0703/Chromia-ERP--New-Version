@@ -22,6 +22,7 @@ import {
   addTrimmingWithoutPrinting,
   deleteTrimming,
   gradeTrimming,
+  recordReprintAfterTrimming,
   setTrimmingDates,
   setTrimmingRemarks,
   setTrim,
@@ -103,6 +104,9 @@ const DETAIL_KEYS = ['productionDate', 'batchNo', 'slabNo', 'baseMaterial', 'fil
  *      thickness to the To value.
  *   C  Update Slab Details: the slab's own record (as Slab Records → Edit);
  *      for a slab without design printing not yet graded, the record's own.
+ *      Once that slab is back from trimming, Reprinted after Trimming = Yes,
+ *      with the Production Date and File Name / Planned Design of its print,
+ *      records its REPRINT (7 Dec 2026): Reprinting Awaiting → QC Awaiting.
  *   D  QC Report, once the slab is back (Received Date saved or entered now):
  *      A → Stock, B → Stock or Sample Cutting, C → Recalibration.
  */
@@ -222,8 +226,22 @@ export async function updateTrimmingSlabAction(_previous: TrimmingFormState, for
   }
   const remarksOnly = !qc && !slabCorrection && remarksChanged && !record.slabId;
 
+  // Reprinted after trimming (7 Dec 2026): a slab without design printing,
+  // back from trimming (its Received Date saved, or entered now — not being
+  // cleared) and not reprinted yet, marked Reprinted after Trimming = Yes in C,
+  // with the Production Date and File Name / Planned Design of its print — as
+  // the Recalibration page reprints a slab back from its trip. A QC Report in
+  // this same save records the reprint itself (printed and graded in one save).
+  const backAfterSave = dates ? Boolean(dates.received) : Boolean(record.receivedDate);
+  const reprint = get('reprinted') === 'YES' && !qc && !record.slabId && !record.qcGrade && !record.reprintedAt;
+  if (reprint) {
+    if (!backAfterSave) fail('reprinted', 'A slab is reprinted once it is back from trimming — enter its Received Date first.');
+    if (!details.productionDate) fail('productionDate', 'Enter the Production Date of its print');
+    if (!details.fileName) fail('fileName', 'Enter the File Name / Planned Design it is printed with');
+  }
+
   if (Object.keys(errors).length) return { fieldErrors: errors };
-  if (!trim && !dates && !slabCorrection && !ownDetails && !qc && !remarksOnly) {
+  if (!trim && !dates && !slabCorrection && !ownDetails && !reprint && !qc && !remarksOnly) {
     return { error: 'Nothing was changed — enter a From → To, a date, a slab detail or a QC result, then Update Slab.' };
   }
 
@@ -246,6 +264,10 @@ export async function updateTrimmingSlabAction(_previous: TrimmingFormState, for
     if (ownDetails) {
       await updateTrimmingDetails(record.id, ownDetails, user.id);
       saved.push('slab details');
+    }
+    if (reprint) {
+      await recordReprintAfterTrimming(record.id, user.id);
+      saved.push('reprinted — QC Awaiting');
     }
     if (remarksOnly) {
       await setTrimmingRemarks(record.id, remarks, user.id);

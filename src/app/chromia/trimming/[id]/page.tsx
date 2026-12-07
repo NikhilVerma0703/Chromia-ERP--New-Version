@@ -88,6 +88,7 @@ export default async function TrimmingSlabPage({ params }: { params: Promise<{ i
           remarks: manualRemark(record.remarks, record.slabDisposition) ?? '',
         }}
         graded={graded}
+        reprinted={record.reprintedAt !== null}
         recalibrationReasons={reasons}
         baseMaterials={baseMaterials}
         fileNames={fileNames}

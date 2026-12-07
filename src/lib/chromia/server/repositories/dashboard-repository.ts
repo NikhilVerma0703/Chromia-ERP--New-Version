@@ -103,11 +103,10 @@ async function loadProcessingRows(ids: string[]) {
       baseMaterial: { select: { name: true } },
       plannedDesign: { select: { name: true, fileName: true } },
       cycles: { orderBy: { cycleNumber: 'desc' }, take: 1, select: { inTime: true } },
+      // Every trip, for its QC Status — the one Current Status (7 Dec 2026).
       recalibrations: {
-        where: { receivedDate: { not: null } },
         orderBy: { attemptNumber: 'desc' },
-        take: 1,
-        select: { attemptNumber: true },
+        select: { attemptNumber: true, sentDate: true, receivedDate: true, restartedAt: true, sentTo: true },
       },
     },
   });
@@ -121,7 +120,8 @@ async function loadProcessingRows(ids: string[]) {
       thicknessCm: currentThicknessMm === null ? null : Number(currentThicknessMm) / 10,
       designFileName: plannedDesign?.fileName ?? plannedDesign?.name ?? null,
       /** The last recalibration trip it came back from, or null if never sent. */
-      afterAttempt: recalibrations[0]?.attemptNumber ?? null,
+      afterAttempt: recalibrations.find((trip) => trip.receivedDate !== null)?.attemptNumber ?? null,
+      trips: recalibrations,
     }));
 }
 

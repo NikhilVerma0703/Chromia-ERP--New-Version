@@ -38,11 +38,11 @@ describe('Current Status — the slab’s latest valid workflow state (change 5,
       'Received from the 1st Time Recalibration — Reprinting Awaiting',
     );
     // The example asked for: back from the 1st, reprinted, its QC not yet given.
-    expect(label(slab('IN_PROCESS'), [trip(1, '2026-11-01', '2026-11-05', '2026-11-06')])).toBe('1st Recalibration Completed — QC Awaiting');
+    expect(label(slab('IN_PROCESS'), [trip(1, '2026-11-01', '2026-11-05', '2026-11-06')])).toBe('Received from the 1st Time Recalibration — QC Awaiting');
     expect(label(slab('GRADED', 'RECALIBRATION', 'C'), [trip(1, '2026-11-01', '2026-11-05', '2026-11-06'), trip(2)])).toBe('Need 2nd Time Recalibration');
     const four = [1, 2, 3, 4].map((n) => trip(n, `2026-10-0${n}`, `2026-10-1${n}`, `2026-10-2${n}`));
     expect(label(slab('OUT_FOR_RECALIBRATION', 'RECALIBRATION', 'C'), [...four, trip(5, '2026-11-01')])).toBe('Sent for 5th Time Recalibration');
-    expect(label(slab('IN_PROCESS'), [...four, trip(5, '2026-11-01', '2026-11-05', '2026-11-06')])).toBe('5th Recalibration Completed — QC Awaiting');
+    expect(label(slab('IN_PROCESS'), [...four, trip(5, '2026-11-01', '2026-11-05', '2026-11-06')])).toBe('Received from the 5th Time Recalibration — QC Awaiting');
     expect(label(slab('WASTE', 'RECALIBRATION', 'C'), [...four, trip(5, '2026-11-01', '2026-11-05', '2026-11-06')])).toBe('Written Off / Waste');
   });
 
@@ -86,6 +86,6 @@ describe('one rule, every page (change 5)', () => {
     const exports = read('src/lib/chromia/server/repositories/export-repository.ts');
     expect(exports).toContain('currentStatus: currentStatusOf(slab, trips, trimmingStateOf(slab.trimming)).label');
     expect(exports.match(/currentStatus:/g)).toHaveLength(1);
-    expect(read('src/app/chromia/dashboard/page.tsx')).toContain('Recalibration Completed — QC Awaiting` : QC_AWAITING');
+    expect(read('src/app/chromia/dashboard/page.tsx')).toContain('return currentStatusOf(row, row.trips).label;');
   });
 });

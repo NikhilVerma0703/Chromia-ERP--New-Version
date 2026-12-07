@@ -291,8 +291,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           accent="brand"
           padded={false}
           actions={
-            <span className="text-muted text-xs font-medium">
-              {ordersDesign ? `${orders.length} of ${total} ${total === 1 ? 'order' : 'orders'}` : `All ${total} ${total === 1 ? 'order' : 'orders'}`}
+            <span className="flex flex-wrap items-center gap-3">
+              <span className="text-muted text-xs font-medium">
+                {ordersDesign ? `${orders.length} of ${total} ${total === 1 ? 'order' : 'orders'}` : `All ${total} ${total === 1 ? 'order' : 'orders'}`}
+              </span>
+              {/* Arrange Orders (7 Dec 2026, change 3): the existing orders put in their Customer → PI → S.No. places, many at once. */}
+              {full && total > 0 ? (
+                <Link
+                  href={APP_ROUTES.ordersArrange}
+                  data-orders-arrange=""
+                  title={withoutPi.completed + withoutPi.pending ? `${withoutPi.completed + withoutPi.pending} ${withoutPi.completed + withoutPi.pending === 1 ? 'order has' : 'orders have'} no ${PI_LABEL} yet` : 'Correct customers, PIs and S.No.s of many orders at once'}
+                  className="bg-brand-600 hover:bg-brand-700 inline-flex h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold text-white"
+                >
+                  Arrange Orders (PI-wise)
+                </Link>
+              ) : null}
             </span>
           }
         >

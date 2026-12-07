@@ -237,6 +237,9 @@ describe('Orders — kept apart from every slab workflow', () => {
     'src/lib/chromia/orders.ts',
     'src/lib/chromia/server/actions/orders.ts',
     'src/lib/chromia/server/repositories/order-repository.ts',
+    // Arrange Orders (7 Dec 2026, change 3): the existing orders put in their PI places.
+    'src/lib/chromia/order-arrange.ts',
+    'src/lib/chromia/server/actions/order-arrange.ts',
     // The KPI lists' Excel (19 Nov 2026) reads orders and nothing else.
     'src/app/api/chromia/orders-export/route.ts',
   ];

@@ -12,6 +12,7 @@ one commit per change.
 | 2 | Orders: PI/Reference Number first (searchable, reusable), automatic S.No. per PI, ORDERS grouped Customer → PI → designs, Total Completed / Pending Orders counted per Customer + PI | Done |
 | Fix | Trimming: a slab first trimmed without design printing and later sent to Trimming again is counted in the Downloads Trimming Slabs KPI, and leaves the Current Status cards when its QC is corrected away | Done |
 | 2 · note | Orders: S.No. in ORDERS numbers the customers — once, on the customer's row, not on every design; the Excel the same | Done |
+| 3 | Orders: **Arrange Orders (PI-wise)** — the existing orders given their Customer → PI/Reference Number → S.No. many at once (bulk Customer, bulk PI, Remove PI, S.No. typed or numbered 1, 2, 3 …), checked, saved in one go; ORDERS and the PI KPIs follow | Done |
 | 4 | Orders: the ORDERS table ruled like a spreadsheet — every row and column bordered, grey header, tinted Customer and PI rows, striped designs, borders kept while scrolling sideways | Done |
 
 Each change has the same headings as the earlier rounds' notes.
@@ -268,6 +269,54 @@ Each change has the same headings as the earlier rounds' notes.
 #### Main ERP notes
 
 - Port the two files; no migration. On production, `npm run audit:chromia` should pass; any slab in the same situation is counted in Downloads → Trimming Slabs from then on.
+
+---
+
+### Change #3: Arrange Orders — the existing orders put in their PI places, many at once
+
+#### Requirement (as given, condensed)
+
+> About 30+ existing design-wise orders belonging to 10–12 PIs. A proper editing option to update them to the Customer → PI/Reference Number → S.No. → Design structure and the latest Order Entry form logic: edit existing records, assign/correct Customer Names and PI/Reference Numbers, update S.No. values, rearrange designs under their PIs — without duplicate orders or lost data. All changes reflected in the grouped ORDERS table and the PI-based KPIs. Preserve all existing order details and functionality.
+
+#### What was there
+
+- Every order entered before change 2 has no PI. Its Edit (the Order Entry form, one order at a time) could add a PI — the order then took that PI's next S.No. — but S.No. itself could not be set, two orders could not swap numbers, and 30 orders meant 30 forms.
+- Customer Names typed loosely (case, spaces) were already one customer in ORDERS (change 2), but stayed stored as typed.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **A screen of its own, "Arrange Orders (PI-wise)"** — a button on the ORDERS card (In-Charge and admins; only when there are orders). Every order in one list: Design Name (quantity · due date), Customer Name, PI/Reference Number, S.No., Status — the last three editable on the row, with the stored customers and PIs offered as you type.
+- **Many at once:** tick orders, then set one **Customer Name** for all (each keeps its PI number, in the new customer's PI), one **PI/Reference Number** for all (those not in it yet take its next S.No.s in the list's order; those already in it keep theirs), or **Remove PI** (no PI, no S.No. — counted on its own again). Find by design, customer or PI; show "Orders that had no PI" (as they were when the page was opened) or "Orders changed here"; "Sort as ORDERS will show".
+- **S.No. is typed** (a whole number 1–9999) or set with **"Number 1, 2, 3 …"** on a PI whose numbers have gaps or repeats (in its present order). A changed customer or PI gives the next free number there; a typed number is kept as typed.
+- **Checked before saving, and again on the server:** a customer name is required; an order in a PI needs its S.No.; one S.No. twice in one PI is marked in red on both rows and Save stays off until fixed. Two orders can swap numbers in one save.
+- **"How ORDERS will look"** — a preview of the grouping (Customer → PI → designs) as you arrange, before saving.
+- **Saved in one transaction, or nothing:** only the changed orders are sent. If any of them was changed by someone else since the page was opened (or deleted), or a number is meanwhile held by another order of that PI, nothing is saved and it says which — reload and arrange again.
+- **Only the place changes** — Customer Name, PI, S.No. Every other value of an order (design, quantity, dates, delivery, printing, remarks, photos) is untouched; no order is created or removed.
+- **A PI's stored spelling** becomes the one typed here (the PI is still matched by customer + number in any case or spacing). **A PI counts on from its highest S.No.** after arranging — so after moving its last design away, the next order entered in it takes that number again (unlike a delete on the form, whose number is never given again).
+- **Audit log:** one UPDATE row per order arranged, with its place before and after (`arranged: true`).
+- **The Chromia Operator cannot arrange** — no button, the page says so, and the server refuses a request sent without the screen.
+- ORDERS, the Completed / Pending KPIs (per Customer + PI) and their lists count the new places as soon as it is saved; a warning if the page is left with unsaved changes.
+
+#### Implemented
+
+- `src/lib/chromia/order-arrange.ts` (new) — the rules, shared by the screen and the server: what a PI is (`piKeyOf`), next S.No., one order's or many orders' new place, Remove PI, "Number 1, 2, 3 …", what stops a save (`arrangeProblems`), what is stored, the request's shape.
+- `src/lib/chromia/server/repositories/order-repository.ts` — `applyArrangement`: locks the orders, refuses changed or deleted ones, creates or re-spells the PIs, checks every PI's S.No.s with the database's orders, clears the moving orders' places first (so numbers can swap), writes the new places, sets each touched PI's counter to its highest S.No. `OrderRow` carries `updatedAt` (the version).
+- `src/lib/chromia/server/actions/order-arrange.ts` (new) — `arrangeOrdersAction`: the access check, the request read and checked, the transaction with its audit rows, ORDERS refreshed.
+- `src/app/chromia/orders/arrange/page.tsx`, `arrange-orders.tsx` (new) — the screen. `src/app/chromia/orders/page.tsx` — the button. `src/lib/chromia/constants/app.ts` — the route.
+- Tests: `tests/chromia/order-arrange.test.ts` (14: the rules; the operator refused by save and page; one transaction with audit rows; version check, locks, swaps, counter; only changed orders sent). `tests/chromia/orders.test.ts` — the new files counted as Orders code (they touch only orders, their PIs and the audit log). Workflow: 12 steps on the test database — five orders without a PI, three given PI-A with S.No. 1–3 and a customer corrected (KPIs −2), a swap, a move to a new PI-B, a form order in PI-A taking the next number, a held S.No. refused, a repeat in one save refused, a stale order refused, the operator refused, a customer move making that customer's own PI, Remove PI (KPIs +1), 9 audit rows, still six orders, cleaned up.
+
+#### Database
+
+- None — the PI table and the order's PI and S.No. from change 2.
+
+#### Verified
+
+- **Browser** (test database, port 3003, tablet 768 × 1024; demo orders removed afterwards): bulk PI "BS/78" gave three Demo Bharat Stone orders S.No. 1, 2, 3; bulk Customer corrected "demo tiles pvt ltd " to Demo Tiles Pvt Ltd; two orders added to PI-2026-101 took 4 and 5; swapping Calacatta Gold 1 ↔ 5 showed the repeat on both rows in between and kept Save off until both were changed. "Save 6 changes" → "Saved — 6 orders arranged, now in 2 PIs." The database: BS/78 counter 3, PI-2026-101 holding 1–5, 6 audit rows. ORDERS grouped them; Completed 3 / Pending 3.
+- **Tests:** typecheck clean; Vitest 772 in UTC and in IST; node tests 82; workflows 223 steps with the full audit after each; attendance 40 checks; audit 152 checks on the test database (also with the arranged demo data) and 152 on the local one.
+
+#### Main ERP notes
+
+- Port the new files and the three changed ones (`order-repository.ts`, `orders/page.tsx`, `constants/app.ts`); no migration. On production: Orders → **Arrange Orders (PI-wise)** → tick a PI's designs → PI/Reference Number for the selected → check the S.No.s and the preview → Save; repeat per PI, or arrange all and save once.
 
 ---
 

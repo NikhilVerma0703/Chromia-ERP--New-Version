@@ -35,6 +35,8 @@ export const APP_ROUTES = {
   attendance: '/chromia/attendance',
   /** Orders — customer orders, standalone from every slab workflow (17 Nov 2026). */
   orders: '/chromia/orders',
+  /** Arrange Orders — the existing orders put in their Customer → PI → S.No. places, many at a time (7 Dec 2026, change 3). */
+  ordersArrange: '/chromia/orders/arrange',
 } as const;
 
 export const API_ROUTES = {

@@ -36,6 +36,7 @@ import { loadRecalibrationBoard, loadSlabTrips } from '@/lib/chromia/server/repo
 import { loadSlabRecord } from '@/lib/chromia/server/repositories/slab-record-repository';
 import { toDateInput, toTimeInput } from '@/lib/chromia/operator-register';
 import { deleteOrderAction, saveOrderAction } from '@/lib/chromia/server/actions/orders';
+import { arrangeOrdersAction } from '@/lib/chromia/server/actions/order-arrange';
 
 const TODAY = toPlantDateInput(new Date());
 const RUN = String(Date.now() % 1_000_000).padStart(6, '0');
@@ -1079,6 +1080,112 @@ async function main() {
     await prisma.chromiaOrder.count({ where: { designName: { startsWith: `WF${RUN} PI` } } }),
     await prisma.chromiaOrderPi.count({ where: { customerKey: { startsWith: `wf${RUN}` } } }),
   ], [0, 0]);
+
+  // ── Arrange Orders: the existing orders put in their PI places (7 Dec 2026, change 3) ──
+  // Orders entered before PIs, given their Customer → PI → S.No. many at once,
+  // in one save: nothing created, nothing lost, the KPIs counted again.
+  const arrCustA = `WF${RUN} Arr Customer A`;
+  const arrCustB = `WF${RUN} Arr Customer B`;
+  const arrPiA = `WF${RUN}-ARR-A`;
+  const arrPiB = `WF${RUN}-ARR-B`;
+  const arrDesign = (k: string) => `WF${RUN} Arr Design ${k}`;
+  const arrRow = (k: string) => prisma.chromiaOrder.findFirst({ where: { designName: arrDesign(k) }, include: { pi: true } });
+  const arrPlace = async (k: string) => {
+    const o = await arrRow(k);
+    return o ? [o.customerName, o.pi?.number ?? null, o.piSerial] : null;
+  };
+  const arrCount = () => prisma.chromiaOrder.count({ where: { designName: { startsWith: `WF${RUN} Arr Design` } } });
+  /** What Save sends: each changed order's new place, with the version it was read at. */
+  const arrange = async (places: { k: string; customerName?: string; piNumber?: string; piSerial?: string; version?: string }[]) => {
+    const changes = [];
+    for (const p of places) {
+      const o = (await arrRow(p.k))!;
+      changes.push({
+        id: o.id, version: p.version ?? o.updatedAt.toISOString(),
+        customerName: p.customerName ?? o.customerName, piNumber: p.piNumber ?? o.pi?.number ?? '', piSerial: p.piSerial ?? (o.piSerial ? String(o.piSerial) : ''),
+      });
+    }
+    return arrangeOrdersAction({}, form({ changes: JSON.stringify(changes) }));
+  };
+  const arrStart = await uk();
+  runAs({});
+  await piStep('Arrange Orders: five orders entered before PIs, one with its customer typed loosely — five on their own', async () => {
+    for (const k of ['1', '2', '3', '4', '5']) {
+      const saved = await saveOrderAction({}, form({ customerName: k === '2' ? ` ${arrCustA.toLowerCase()}  ` : arrCustA, designName: arrDesign(k), quantity: '3' }));
+      if (saved.error || saved.fieldErrors) return saved;
+    }
+    return undefined;
+  }, { pending: 5, pendingOrders: 5 });
+  await piStep('Arrange Orders (admin): Designs 1, 2, 3 given PI-A, S.No. 1, 2, 3, Design 2\'s customer corrected — one PI, three designs', async () => {
+    const done = await arrange([
+      { k: '1', piNumber: arrPiA, piSerial: '1' },
+      { k: '2', customerName: arrCustA, piNumber: arrPiA, piSerial: '2' },
+      { k: '3', piNumber: arrPiA, piSerial: '3' },
+    ]);
+    expect('…three arranged, in one PI', [done.saved, done.pis], [3, 1]);
+    return done;
+  }, { pending: -2 });
+  expect('…Customer A → PI-A → S.No. 1, 2, 3', [await arrPlace('1'), await arrPlace('2'), await arrPlace('3')], [[arrCustA, arrPiA, 1], [arrCustA, arrPiA, 2], [arrCustA, arrPiA, 3]]);
+  expect('…PI-A counts on from S.No. 3; every other value of the orders kept; no order made', [
+    (await prisma.chromiaOrderPi.findFirst({ where: { number: arrPiA } }))?.lastSerial,
+    (await arrRow('2'))?.quantity, await arrCount(),
+  ], [3, 3, 5]);
+  await piStep('Arrange Orders: Designs 1 and 3 swap S.No.s in one save', () => arrange([{ k: '1', piSerial: '3' }, { k: '3', piSerial: '1' }]), {});
+  expect('…Design 1 is S.No. 3, Design 3 S.No. 1', [await arrPlace('1'), await arrPlace('3')], [[arrCustA, arrPiA, 3], [arrCustA, arrPiA, 1]]);
+  await piStep('Arrange Orders: Design 1 (S.No. 3) moved to a new PI-B with Design 4 — S.No. 1 and 2; still three units', () =>
+    arrange([{ k: '1', piNumber: arrPiB, piSerial: '1' }, { k: '4', piNumber: arrPiB, piSerial: '2' }]), {});
+  expect('…PI-B holds Designs 1 and 4; PI-A counts on from its highest S.No. now, 2', [
+    await arrPlace('1'), await arrPlace('4'), (await prisma.chromiaOrderPi.findFirst({ where: { number: arrPiA } }))?.lastSerial,
+  ], [[arrCustA, arrPiB, 1], [arrCustA, arrPiB, 2], 2]);
+  await piStep('…a new order entered in PI-A on the form — the next S.No., 3', () =>
+    saveOrderAction({}, form({ customerName: arrCustA, piNumber: arrPiA, designName: arrDesign('6'), quantity: '3' })), { pendingOrders: 1 });
+  expect('…S.No. 3 in PI-A', await arrPlace('6'), [arrCustA, arrPiA, 3]);
+  await step('Arrange Orders: an S.No. already held in that PI — refused, nothing saved', async () => {
+    const refused = await arrange([{ k: '5', piNumber: arrPiA, piSerial: '2' }, { k: '4', piSerial: '1', piNumber: arrPiA }]);
+    expect('refused, says which', /S\.No\. (1|2) of .* would be both .*Nothing was saved/.test(String(refused.error)), true);
+  });
+  expect('…Design 5 still without a PI; Design 4 still in PI-B', [await arrPlace('5'), await arrPlace('4')], [[arrCustA, null, null], [arrCustA, arrPiB, 2]]);
+  await step('Arrange Orders: two orders given one S.No. in the same save — refused, both marked', async () => {
+    const refused = await arrange([{ k: '5', piNumber: arrPiB, piSerial: '7' }, { k: '6', piNumber: arrPiB, piSerial: '7' }]);
+    expect('refused, both marked', [/marked in red/.test(String(refused.error)), Object.keys(refused.problems ?? {}).length], [true, 2]);
+  });
+  await step('Arrange Orders: an order changed by someone else since the page was opened — refused, nothing saved', async () => {
+    const refused = await arrange([{ k: '5', piNumber: arrPiB, piSerial: '3', version: new Date(0).toISOString() }]);
+    expect('refused, says why', /changed by someone else/.test(String(refused.error)), true);
+  });
+  expect('…Design 5 still without a PI', await arrPlace('5'), [arrCustA, null, null]);
+  runAs(OPERATOR);
+  await step('Arrange Orders (Chromia Operator): refused on the server', async () => {
+    const refused = await arrange([{ k: '5', piNumber: arrPiB, piSerial: '3' }]);
+    expect('refused, says why', /Chromia Operator login cannot arrange orders/.test(String(refused.error)), true);
+  });
+  expect('…nothing moved', await arrPlace('5'), [arrCustA, null, null]);
+  runAs({});
+  await piStep('Arrange Orders: Design 5 put under Customer B, PI-A — that customer\'s own PI-A, S.No. 1', () =>
+    arrange([{ k: '5', customerName: arrCustB, piNumber: arrPiA, piSerial: '1' }]), {});
+  expect('…Customer B\'s PI-A is not Customer A\'s', [await arrPlace('5'), (await arrRow('5'))?.piId === (await arrRow('2'))?.piId], [[arrCustB, arrPiA, 1], false]);
+  await piStep('Arrange Orders: Remove PI on Design 4 — it leaves PI-B and counts on its own', () => arrange([{ k: '4', piNumber: '', piSerial: '' }]), { pending: 1 });
+  expect('…no PI, no S.No.; PI-B counts on from 1', [await arrPlace('4'), (await prisma.chromiaOrderPi.findFirst({ where: { number: arrPiB } }))?.lastSerial], [[arrCustA, null, null], 1]);
+  expect('…one audit row per order arranged, with its place before and after', [
+    await prisma.chromiaAuditLog.count({ where: { entity: 'Order', action: 'UPDATE', changes: { path: ['arranged'], equals: true }, AND: { changes: { path: ['designName'], string_starts_with: `WF${RUN} Arr` } } } }),
+    await (async () => {
+      // jsonb keeps its keys in its own order: compared value by value.
+      const c = (await prisma.chromiaAuditLog.findFirst({ where: { entity: 'Order', action: 'UPDATE', entityId: (await arrRow('4'))!.id }, orderBy: { occurredAt: 'desc' }, select: { changes: true } }))?.changes as
+        { arranged: boolean; designName: string; before: Record<string, unknown>; after: Record<string, unknown> } | undefined;
+      const at = (p?: Record<string, unknown>) => [p?.customerName, p?.piNumber, p?.piSerial];
+      return [c?.arranged, c?.designName, at(c?.before), at(c?.after)];
+    })(),
+  ], [9, [true, arrDesign('4'), [arrCustA, arrPiB, 2], [arrCustA, null, null]]]);
+  expect('…still the same six orders', await arrCount(), 6);
+  await step('Arrange Orders: these orders deleted, and their PIs', async () => {
+    for (const o of await prisma.chromiaOrder.findMany({ where: { designName: { startsWith: `WF${RUN} Arr Design` } }, select: { id: true } })) {
+      const gone = await deleteOrderAction({}, form({ id: o.id }));
+      if (gone.error) return gone;
+    }
+    await prisma.chromiaOrderPi.deleteMany({ where: { customerKey: { startsWith: `wf${RUN} arr customer` } } });
+    return undefined;
+  });
+  expect('…the Completed / Pending KPIs back where they were', await uk(), arrStart);
 
   // ── Clearing a value entered by mistake (change 4, 1 Dec 2026) ─────────
   // As the Chromia Operator: every step below is theirs to do.

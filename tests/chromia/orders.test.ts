@@ -264,6 +264,7 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
   const page = read('src/app/chromia/orders/page.tsx');
   const one = read('src/app/chromia/orders/[id]/page.tsx');
   const table = read('src/app/chromia/orders/orders-table.tsx');
+  const style = read('src/app/chromia/orders/table-style.ts');
   const form = read('src/app/chromia/orders/order-form.tsx');
   const actions = read('src/lib/chromia/server/actions/orders.ts');
   const route = read('src/app/api/chromia/orders-export/route.ts');
@@ -358,7 +359,30 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     expect(table).toMatch(/\{operator \? piCount : null\}/);
     // A design's row: an empty S.No. cell — its number within the PI is not shown here.
     expect(table).not.toMatch(/row\.piSerial/);
-    expect(table).toMatch(/\{\/\* No S\.No\. on a design[^\n]*\*\/\}\n\s+<td className=\{td\} \/>/);
+    expect(table).toMatch(/\{\/\* No S\.No\. on a design[^\n]*\*\/\}\n\s+<td className=\{tdSno\} \/>/);
+  });
+
+  it('the table is ruled like a spreadsheet: every cell bordered, the header grey, the groups tinted, the designs striped (7 Dec 2026)', () => {
+    // Separate borders, so every cell keeps its lines while the table scrolls sideways.
+    expect(table).toMatch(/<table className="w-full border-separate border-spacing-0 text-left text-sm" data-orders-table="">/);
+    expect(table).toMatch(/<div className="overflow-x-auto overscroll-x-contain">/);
+    // One rule for every cell: right and bottom, one colour; the last column against the card's edge.
+    // In one place, shared with Arrange Orders.
+    expect(table).toMatch(/import \{ CUSTOMER_ROW, designRow, groupCell, PI_ROW, td, tdMuted, tdNum, tdSno, tf, th \} from '\.\/table-style';/);
+    expect(style).toMatch(/export const LINE = 'border-\[var\(--line-strong\)\]';/);
+    expect(style).toMatch(/export const th = `\$\{LINE\} border-r border-b-2 bg-\[#f2f4f7\] [^`]*last:border-r-0`;/);
+    expect(style).toMatch(/export const td = `\$\{LINE\} border-r border-b px-3\.5 py-2\.5 align-middle last:border-r-0`;/);
+    // Every header and body cell is drawn with them — no cell left unruled.
+    expect(table).not.toMatch(/dataTable/);
+    expect(table).not.toMatch(/<t[dh] className="(?!\$)/);
+    // The groups stand apart from the designs; the designs alternate within a PI.
+    expect(table).toMatch(/<tr data-order-customer=\{customer\.key\} className=\{CUSTOMER_ROW\}>/);
+    expect(table).toMatch(/<tr data-order-pi=\{pi\.piId \?\? 'none'\} className=\{PI_ROW\}>/);
+    expect(table).toMatch(/<tr key=\{row\.id\} className=\{designRow\(i\)\}>/);
+    expect(style).toMatch(/export const designRow = \(i: number\) => `\$\{i % 2 === 0 \? 'bg-\[var\(--surface\)\]' : 'bg-\[#f8f9fb\]'\}/);
+    // Numbers to the right, header and cells alike.
+    expect(table).toMatch(/<th className=\{`\$\{th\} text-right`\}>Quantity of Slabs<\/th>/);
+    expect(table).toMatch(/<td className=\{tdNum\}>\{row\.quantity \?\? dash\}<\/td>/);
   });
 
   it('a KPI list\'s Total is the Quantity of Slabs of exactly its rows, on screen and in the Excel', () => {
@@ -381,7 +405,7 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     expect(total[ORDER_EXPORT_COLUMNS.indexOf('Quantity of Slabs')]).toBe(25);
     expect(body[0]).toHaveLength(ORDER_EXPORT_COLUMNS.length);
     expect(read('src/app/api/chromia/orders-export/route.ts')).toMatch(/const rows = await listOrdersInView\(view\);/);
-    expect(table).toMatch(/<td className=\{`\$\{tdNum\} font-semibold`\}>\{quantityTotal\(rows\)\}<\/td>/);
+    expect(table).toMatch(/<td className=\{`\$\{tf\} text-right tabular-nums`\}>\{quantityTotal\(rows\)\}<\/td>/);
   });
 
   it('each KPI lists the very orders it counts', () => {

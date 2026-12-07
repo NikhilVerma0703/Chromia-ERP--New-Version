@@ -1,7 +1,6 @@
 import Link from 'next/link';
 
 import { EmptyState } from '@/components/chromia/ui';
-import { dataTable } from '@/components/chromia/ui/form';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import {
   groupOrders,
@@ -22,10 +21,10 @@ import { formatThickness } from '@/lib/chromia/trimming';
 import type { OrderRow } from '@/lib/chromia/server/repositories/order-repository';
 
 import { DeleteOrderButton } from './delete-order-button';
+import { CUSTOMER_ROW, designRow, groupCell, PI_ROW, td, tdMuted, tdNum, tdSno, tf, th } from './table-style';
 
 const dateFmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: PLANT_TIME_ZONE });
 
-const { th, td, tdMuted, tdNum } = dataTable;
 
 /** Rows in a fragment, keyed — a group's heading row and the rows under it. */
 function CustomerRows({ children }: { children: React.ReactNode }) {
@@ -113,17 +112,17 @@ export function OrdersTable({
   // The operator has no customer level: S.No. numbers the PIs instead, 1, 2 ….
   let piCount = 0;
   return (
-    <div className="overflow-x-auto">
-      <table className={dataTable.root} data-orders-table="">
-        <thead className={dataTable.head}>
+    <div className="overflow-x-auto overscroll-x-contain">
+      <table className="w-full border-separate border-spacing-0 text-left text-sm" data-orders-table="">
+        <thead>
           <tr>
-            <th className={th}>S.No.</th>
+            <th className={`${th} w-16 text-center`}>S.No.</th>
             {operator ? null : <th className={th}>{ORDER_INITIATED_BY_LABEL}</th>}
             <th className={th}>Design Name</th>
             <th className={th}>Base Material Name</th>
             <th className={th}>Printing File Name</th>
-            <th className={th}>Quantity of Slabs</th>
-            <th className={th}>Thickness of Slabs</th>
+            <th className={`${th} text-right`}>Quantity of Slabs</th>
+            <th className={`${th} text-right`}>Thickness of Slabs</th>
             <th className={th}>Finishing Type</th>
             <th className={th}>Requested Delivery Date</th>
             <th className={th}>Printing Status</th>
@@ -134,16 +133,17 @@ export function OrdersTable({
             <th className={`${th} text-right`}>Action</th>
           </tr>
         </thead>
-        <tbody>
+        {/* The last row's bottom rule would double the card's own border (or the Total's rule). */}
+        <tbody className="[&>tr:last-child>td]:border-b-0">
           {groups.map((customer, c) => (
             <CustomerRows key={customer.key || 'all'}>
               {operator ? null : (
-                <tr data-order-customer={customer.key} className="bg-[var(--surface-muted)]">
+                <tr data-order-customer={customer.key} className={CUSTOMER_ROW}>
                   {/* S.No.: the customer's number, once, on its own row — not on every design. */}
-                  <td data-order-sno={c + 1} className="border-line border-t-2 px-5 py-2.5 text-[15px] font-bold tabular-nums">
+                  <td data-order-sno={c + 1} className={`${tdSno} text-[15px] font-bold shadow-[inset_4px_0_0_var(--color-brand-600)]`}>
                     {c + 1}
                   </td>
-                  <td colSpan={span - 1} className="border-line border-t-2 px-5 py-2.5">
+                  <td colSpan={span - 1} className={`${groupCell} px-3.5`}>
                     <div className="sticky left-4 inline-flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="text-[15px] font-bold">
                         {customer.customerName || <span className="text-muted italic">{NO_CUSTOMER_LABEL}</span>}
@@ -161,13 +161,13 @@ export function OrdersTable({
                 const status = pi.piId ? pi.rows[0]!.unitStatus : null;
                 return (
                   <CustomerRows key={pi.key}>
-                    <tr data-order-pi={pi.piId ?? 'none'} className="bg-brand-50/60">
+                    <tr data-order-pi={pi.piId ?? 'none'} className={PI_ROW}>
                       {/* S.No.: under a customer, none; the operator's PI carries the number itself. */}
-                      <td {...(operator ? { 'data-order-sno': piCount } : {})} className="border-line text-brand-800 border-t px-5 py-2 text-sm font-semibold tabular-nums">
+                      <td {...(operator ? { 'data-order-sno': piCount } : {})} className={`${tdSno} text-brand-800 font-bold`}>
                         {operator ? piCount : null}
                       </td>
-                      <td colSpan={span - 1} className={`border-line border-t py-2 ${operator ? 'px-5' : 'pr-5 pl-9'}`}>
-                        <div className={`sticky inline-flex flex-wrap items-center gap-x-3 gap-y-1 ${operator ? 'left-4' : 'left-9'}`}>
+                      <td colSpan={span - 1} className={`${groupCell} ${operator ? 'px-3.5' : 'pr-3.5 pl-8'}`}>
+                        <div className={`sticky inline-flex flex-wrap items-center gap-x-3 gap-y-1 ${operator ? 'left-4' : 'left-8'}`}>
                           <span className="text-brand-800 text-sm font-semibold">
                             {operator ? null : <>{outlineRoman(p + 1)} </>}
                             {pi.piNumber ?? <span className="text-muted font-medium italic">{NO_PI_LABEL}</span>}
@@ -181,9 +181,9 @@ export function OrdersTable({
                       </td>
                     </tr>
                     {pi.rows.map((row, i) => (
-                      <tr key={row.id} className={dataTable.row}>
+                      <tr key={row.id} className={designRow(i)}>
                         {/* No S.No. on a design: it numbers the customers (the operator's: the PIs). */}
-                        <td className={td} />
+                        <td className={tdSno} />
                         {operator ? null : <td className={tdMuted}>{row.requestedBy ?? dash}</td>}
                         <td className={td}>
                           <span className="text-muted mr-1.5 text-xs font-medium tabular-nums">{outlineLetter(i + 1)}</span>
@@ -205,7 +205,7 @@ export function OrdersTable({
                         <td className={td}>{row.baseMaterialName ?? dash}</td>
                         <td className={tdMuted}>{row.printingFileName ?? dash}</td>
                         <td className={tdNum}>{row.quantity ?? dash}</td>
-                        <td className={`${td} whitespace-nowrap tabular-nums`}>{row.thicknessMm === null ? dash : formatThickness(row.thicknessMm)}</td>
+                        <td className={tdNum}>{row.thicknessMm === null ? dash : formatThickness(row.thicknessMm)}</td>
                         <td className={td}>{row.finishingType ?? dash}</td>
                         <td className={`${td} whitespace-nowrap`}>{row.requestedDeliveryDate ? dateFmt.format(row.requestedDeliveryDate) : dash}</td>
                         <td className={`${td} whitespace-nowrap`} data-printing-status={printingChoiceOf(row.printingCompleted)}>
@@ -213,7 +213,7 @@ export function OrdersTable({
                         </td>
                         <td className={`${td} whitespace-nowrap`}>{row.actualDeliveryDate ? dateFmt.format(row.actualDeliveryDate) : '--'}</td>
                         <td className={tdMuted}>{row.personInCharge ?? dash}</td>
-                        <td className={`${tdMuted} max-w-[280px] whitespace-pre-line`}>{row.remarks ?? dash}</td>
+                        <td className={`${tdMuted} max-w-[340px] min-w-[240px] whitespace-pre-line`}>{row.remarks ?? dash}</td>
                         <td className={td}>
                           <OrderStatusBadge status={row.status} />
                         </td>
@@ -239,14 +239,14 @@ export function OrdersTable({
         </tbody>
         {showTotal ? (
           <tfoot>
-            <tr data-orders-total="" className="border-foreground border-t-2 font-semibold">
-              <td className={`${td} font-semibold`}>Total</td>
+            <tr data-orders-total="">
+              <td className={tf}>Total</td>
               {/* Up to Quantity of Slabs: Order Initiated By (not for the operator), Design, Material, File. */}
               {Array.from({ length: operator ? 3 : 4 }, (_, k) => (
-                <td key={k} className={td} />
+                <td key={k} className={tf} />
               ))}
-              <td className={`${tdNum} font-semibold`}>{quantityTotal(rows)}</td>
-              <td className={td} colSpan={9} />
+              <td className={`${tf} text-right tabular-nums`}>{quantityTotal(rows)}</td>
+              <td className={tf} colSpan={9} />
             </tr>
           </tfoot>
         ) : null}

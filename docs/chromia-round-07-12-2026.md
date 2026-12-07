@@ -12,6 +12,7 @@ one commit per change.
 | 2 | Orders: PI/Reference Number first (searchable, reusable), automatic S.No. per PI, ORDERS grouped Customer → PI → designs, Total Completed / Pending Orders counted per Customer + PI | Done |
 | Fix | Trimming: a slab first trimmed without design printing and later sent to Trimming again is counted in the Downloads Trimming Slabs KPI, and leaves the Current Status cards when its QC is corrected away | Done |
 | 2 · note | Orders: S.No. in ORDERS numbers the customers — once, on the customer's row, not on every design; the Excel the same | Done |
+| 4 | Orders: the ORDERS table ruled like a spreadsheet — every row and column bordered, grey header, tinted Customer and PI rows, striped designs, borders kept while scrolling sideways | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -267,3 +268,42 @@ Each change has the same headings as the earlier rounds' notes.
 #### Main ERP notes
 
 - Port the two files; no migration. On production, `npm run audit:chromia` should pass; any slab in the same situation is counted in Downloads → Trimming Slabs from then on.
+
+---
+
+### Change #4: ORDERS table — a professional, bordered layout
+
+#### Requirement (as given, condensed)
+
+> Make the ORDERS table professional and readable: visible borders between every row and column, a spreadsheet-like layout; consistent border colour, thickness, padding and alignment; Customer and PI grouping rows clearly distinct from design rows; a clean header with clear column separation; consistent row heights; subtle alternate row backgrounds; smooth horizontal scrolling with the column borders visible while scrolling. Keep the grouping, search, data, editing and tablet layout. Do not change business logic or data structure.
+
+#### What was there
+
+- The shared `dataTable` look: horizontal lines only, no column lines, a light header; Customer and PI rows told apart mostly by text weight.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **Every cell ruled** on its right and bottom in one grey (`--line-strong`), 1 px; the header 2 px below, the Total row 2 px above. Separate borders, not collapsed, so the lines stay with their cells while the table scrolls sideways under the sticky Customer and PI names.
+- **Header:** light grey, dark uppercase labels, one line each. Numbers (S.No., Quantity of Slabs, Thickness) right-aligned or centred, header and cells alike.
+- **Customer row:** brand tint, taller, a brand bar beside its S.No.; **PI row:** a lighter tint, indented; **designs:** white and pale grey by turns within each PI, a highlight on hover.
+- One padding for every cell; Remarks wraps within a set width, so rows keep one height.
+- The styles live in one file, used by ORDERS, the KPI lists and Arrange Orders alike. Nothing else changes: same columns, rows, grouping, search, Edit / Delete, Excel.
+
+#### Implemented
+
+- `src/app/chromia/orders/table-style.ts` (new) — the cell, header, Total and row styles.
+- `src/app/chromia/orders/orders-table.tsx` — uses them; the table `border-separate border-spacing-0`, its scroller `overscroll-x-contain`.
+- Tests (`tests/chromia/orders.test.ts`): every cell drawn with the shared styles (none left unruled), the group and design rows' looks, numbers to the right.
+
+#### Database
+
+- None.
+
+#### Verified
+
+- **Browser** (test database, tablet 768 × 1024 and 1280 px): every row and column bordered; scrolled sideways, the column lines move with their cells and the Customer / PI names stay in view; header grey, groups tinted, designs striped, Total row ruled above; Edit and Delete as before.
+- **Tests:** as change 3 (run together).
+
+#### Main ERP notes
+
+- Port the two files; no migration.

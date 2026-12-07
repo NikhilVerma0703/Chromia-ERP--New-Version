@@ -10,6 +10,7 @@ one commit per change.
 |---|--------|-------|
 | 1 | Recalibration and Trimming: Current Status in the Received and Available drill-downs ("— Reprinting Awaiting" / "— QC Awaiting"); Available Slabs after Trimming = Received − reprinted (23 → 11 on the live data) | Done |
 | 2 | Orders: PI/Reference Number first (searchable, reusable), automatic S.No. per PI, ORDERS grouped Customer → PI → designs, Total Completed / Pending Orders counted per Customer + PI | Done |
+| Fix | Trimming: a slab first trimmed without design printing and later sent to Trimming again is counted in the Downloads Trimming Slabs KPI, and leaves the Current Status cards when its QC is corrected away | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -187,7 +188,7 @@ Each change has the same headings as the earlier rounds' notes.
   - Pending Orders Excel: Customer, PI, S.No. on every row in the table's order, PI Status, Total 30.
   - After the later note: on a laptop Customer Name alone in the middle of the first line, then PI, S.No., Order Initiated By on the second, Design Name starting the third; on a tablet Customer Name centred on top, PI + S.No., then Order Initiated By + Design Name. Order Initiated By offered "Rahul Mehta" (entered on an earlier order); a test order saved with it stored "Rahul Mehta" and the form cleared (test order deleted).
 - **Tests:** typecheck clean; Vitest 754 in UTC and in IST; node tests 82; workflows 208 steps; attendance 40 checks; audit 152 checks on the test database.
-- **Noticed, not part of this change:** on the local database the audit's two Trimming checks fail for one slab entered while testing today (56789: trimmed without printing, graded, then sent to Trimming again). The Dashboard counts it in Trimming, but the Downloads Trimming Slabs KPI (`trimmingPlaceSlabIds`, unchanged since 8 Nov) counts only production Trimming records. Every Orders check passes there.
+- **Noticed, not part of this change:** on the local database the audit's two Trimming checks failed for one slab entered while testing today (56789). Fixed separately — see "Fix: Trimming" below. Every Orders check passes there.
 
 #### Main ERP notes
 
@@ -195,3 +196,31 @@ Each change has the same headings as the earlier rounds' notes.
 - Right after the port nothing moves: the 35 live orders have no PI, so the cards read **8 — "8 orders without a PI"** and **27 — "27 orders without a PI"**, and each customer's orders sit under "PI/Reference Number not entered".
 - The owner then opens each order (Edit), types or picks its PI/Reference Number and presses Update Order: the order joins its PI with the next S.No., and the cards recount at once.
 - `npm run audit:chromia` on production should pass every check.
+
+---
+
+### Fix: Trimming — a slab first trimmed without design printing, sent to Trimming again
+
+#### What was wrong (found by the audit on the local database, 7 Dec 2026)
+
+- Slab 56789, entered while testing: added on the Trimming page **without design printing**, trimmed, graded (it became a Chromia slab), later dispatched, altered, recalibrated, and finally graded **C → Trimming** again.
+- A slab has one Trimming record; a 2nd trimming reuses it (`openTrimmingRecord`, 21 Nov 2026), so this record stays marked "without design printing".
+- **Downloads → Trimming Slabs KPI** (`trimmingPlaceSlabIds`, since 8 Nov) counted only records marked "production": the Dashboard showed **Trimming 1**, the Downloads KPI **0**.
+- **The Trimming page's Current Status cards** had the same blind spot (`movedOn`): had such a slab's QC been corrected away from Trimming on Slab Records before its QC after trimming, it would have stayed in a Current card (e.g. Received from Trimming) while In Stock.
+- Everything else already went by whether the record has a slab, not by how it was first entered: back from its 2nd trimming the slab carries its print (Received, QC Awaiting, not Available), and its QC opens its next pass like any slab.
+
+#### Fixed
+
+- `src/lib/chromia/server/repositories/trimming-repository.ts` — `trimmingPlaceSlabIds`: every record whose slab is in the Dashboard's Trimming place, whatever its source (a record with no slab yet is never there).
+- `src/lib/chromia/trimming-board.ts` — `movedOn`: any record with a slab whose place is known, not only production ones.
+- Tests: `tests/chromia/trimming-board.test.ts` (the slab's whole path on the board: out, back — Received not Available — corrected away, in no Current card; its 1st trimming still Reprinting Awaiting; the KPI query has no source filter). Workflow: 3 steps after the "Reprint after Trimming" slab is graded A → Stock — graded C → Trimming again (Ready, in the Downloads KPI), sent and received (Received, QC Awaiting, not Available), corrected to B → Stock (out of every Current card and the Trimming place).
+- **Checked against the old code:** those steps fail there (the Downloads KPI 2 instead of 3; the slab left in Received after its correction), and pass with the fix.
+
+#### Verified
+
+- Local database: the audit's two Trimming checks now pass (Downloads Trimming Slabs KPI 1 = Dashboard Trimming 1) — **152 of 152**. No data was changed; slab 56789 is simply counted.
+- Typecheck clean; Vitest 755 in UTC and in IST; node tests 82; workflows 211 steps with the full audit after each; attendance 40 checks; audit 152 checks on the test database.
+
+#### Main ERP notes
+
+- Port the two files; no migration. On production, `npm run audit:chromia` should pass; any slab in the same situation is counted in Downloads → Trimming Slabs from then on.

@@ -128,6 +128,35 @@ describe('Trimming Dashboard — eight KPIs (21 Nov 2026)', () => {
     expect(trimBoardKpis([corrected([attempt(1)], 'TRIMMING')]).ready).toBe(1);
   });
 
+  it('a slab first trimmed without design printing, graded since and sent to Trimming again, counts like any slab in Trimming (7 Dec 2026)', () => {
+    // It keeps its first record — source WITHOUT_PRINTING — now with its slab, the 1st trimming an attempt.
+    const again = (second: ReturnType<typeof attempt>, slabDisposition = 'TRIMMING'): TrimBoardRecord => ({
+      id: 'w',
+      attempts: [{ ...attempt(1, '2026-11-01', '2026-11-03', '2026-11-04'), reprintedAt: d('2026-11-04') }, second],
+      source: 'WITHOUT_PRINTING',
+      slabId: 'slab-w',
+      slabStatus: slabDisposition === 'TRIMMING' ? 'GRADED' : 'IN_STOCK',
+      slabDisposition,
+    });
+    expect(trimBoardKpis([again(attempt(2, '2026-12-07'))]).out).toBe(1);
+    // Back from its 2nd trimming: it carries its print — Received, QC Awaiting, not Available.
+    const back = again(attempt(2, '2026-12-07', '2026-12-08'));
+    expect([trimBoardKpis([back]).returned, trimBoardKpis([back]).available]).toEqual([1, 0]);
+    // Its QC corrected away from Trimming on Slab Records before the 2nd trimming's QC: in no Current card.
+    const left = again(attempt(2, '2026-12-07', '2026-12-08'), 'STOCK');
+    expect(TRIM_CURRENT_VIEWS.map((view) => inCurrentView(left, view))).toEqual(TRIM_CURRENT_VIEWS.map(() => false));
+    expect(trimBoardKpis([left]).received).toBe(2);
+    // Its 1st trimming, before it had a slab, waits for its reprint as before.
+    expect(trimBoardKpis([{ id: 'w1', attempts: [attempt(1, '2026-11-01', '2026-11-03')], source: 'WITHOUT_PRINTING', slabId: null }]).available).toBe(1);
+  });
+
+  it('the Downloads Trimming Slabs KPI counts every record whose slab is in Trimming, whatever its source (7 Dec 2026)', () => {
+    const repo = read('src/lib/chromia/server/repositories/trimming-repository.ts');
+    const place = repo.slice(repo.indexOf('export async function trimmingPlaceSlabIds'), repo.indexOf('export function rowForAttempt'));
+    expect(place).toMatch(/slab: \{ AND: \[await physicalSlabWhere\(\), \{ status: SlabStatus\.GRADED, currentDisposition: Disposition\.TRIMMING \}\] \}/);
+    expect(place).not.toMatch(/source:/);
+  });
+
   it('every card’s count is exactly the rows it shows', () => {
     const k = trimBoardKpis(board);
     for (const view of TRIM_BOARD_VIEWS) expect(trimBoardRows(board, view).length).toBe(k[view]);

@@ -94,14 +94,17 @@ export interface TrimBoardRecord {
 
 /**
  * Has the slab left Trimming WITHOUT a QC Report after its latest trimming
- * (2 Dec 2026, change 5)? A production slab whose QC was corrected away from
- * C → Trimming on Slab Records: it is in none of the Current Status cards.
+ * (2 Dec 2026, change 5)? A slab whose QC was corrected away from C → Trimming
+ * on Slab Records: it is in none of the Current Status cards. Any record with
+ * a slab (7 Dec 2026) — a slab first trimmed without design printing, graded
+ * since and sent to Trimming again, keeps its first record and its source.
  */
 export function movedOn(record: TrimBoardRecord): boolean {
   const now = record.attempts[record.attempts.length - 1];
   return (
-    record.source === 'PRODUCTION' &&
+    // …whose place is known (every row the Trimming page reads carries it).
     Boolean(record.slabId) &&
+    Boolean(record.slabStatus) &&
     !(record.slabStatus === 'GRADED' && record.slabDisposition === 'TRIMMING') &&
     Boolean(now) &&
     !now!.qcAt

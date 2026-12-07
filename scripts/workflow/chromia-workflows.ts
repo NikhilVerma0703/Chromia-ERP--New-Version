@@ -26,7 +26,7 @@ import { addTrimmingWithoutPrintingAction, deleteTrimmingAction, updateTrimmingS
 import { countOrders, listOrders, listOrdersInView } from '@/lib/chromia/server/repositories/order-repository';
 import { checkSlabNoAction } from '@/lib/chromia/server/actions/slab-record';
 import { sendOnFromRecalibrationAction } from '@/lib/chromia/server/actions/recalibration-sent-to';
-import { loadTrimmingBoard, loadTrimmingRecord } from '@/lib/chromia/server/repositories/trimming-repository';
+import { loadTrimmingBoard, loadTrimmingRecord, trimmingPlaceSlabIds } from '@/lib/chromia/server/repositories/trimming-repository';
 import { parseTrimFilters, type TrimBoardKpis } from '@/lib/chromia/trimming-board';
 import { TRIM_OTHER, trimChoiceOf } from '@/lib/chromia/trimming';
 import { listSentFromStock } from '@/lib/chromia/server/repositories/stockyard-repository';
@@ -587,6 +587,24 @@ async function main() {
   const npSlab = await prisma.chromiaSlab.findUnique({ where: { slabNo: np }, select: { id: true, status: true } });
   expect('…in stock', npSlab?.status, 'IN_STOCK');
   if (npSlab) created.push({ id: npSlab.id, slabNo: np });
+  // Sent to Trimming again later (7 Dec 2026): it keeps its first record — still
+  // "without design printing" — and is in Trimming like any slab: the Dashboard,
+  // the Downloads Trimming Slabs KPI and the Trimming page alike (the audit after
+  // each step holds them together).
+  await trimStep('…graded C → Trimming again on Slab Records — a 2nd trimming, Ready; in the Downloads Trimming Slabs KPI too', () => correct(np, 'C', 'TRIMMING'),
+    { ready: 1 }, { stock: -1, trimming: 1 });
+  expect('…its first record, still without design printing, now its 2nd trimming; in the Trimming place', [
+    (await trimRow(np))?.source,
+    (await trimRow(np))?.attemptNumber,
+    (await trimRow(np))?.status,
+    (await trimmingPlaceSlabIds()).includes(npSlab?.id ?? ''),
+  ], ['WITHOUT_PRINTING', 2, 'Ready for Trimming', true]);
+  await trimStep('…2 cm → 1.2 cm, sent and received — Received, QC Awaiting; not Available: it carries its print', () =>
+    trimForm(np, { trimChoice: '20-12', sentDate: TODAY, receivedDate: TODAY }), { sent: 1, received: 1, ready: -1, returned: 1 });
+  expect('…reads QC Awaiting', (await trimRow(np))?.status, 'Received from Trimming (2 cm → 1.2 cm) — QC Awaiting');
+  await trimStep('…its QC corrected away on Slab Records (B → Stock) before the QC after trimming — in no Current card', () => correct(np, 'B', 'STOCK'),
+    { returned: -1 }, { trimming: -1, stock: 1 });
+  expect('…out of the Trimming place', (await trimmingPlaceSlabIds()).includes(npSlab?.id ?? ''), false);
 
   // Reprinted and graded in one save: the QC Report records the reprint.
   const nq = n('24');

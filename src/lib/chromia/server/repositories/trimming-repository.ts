@@ -229,15 +229,19 @@ export async function loadTrimmingRecord(id: string): Promise<TrimmingRow | null
 }
 
 /**
- * The production slabs in Trimming right now — the Dashboard's Trimming place
- * (GRADED, outcome TRIMMING). The audit holds the two to one another.
+ * The slabs in Trimming right now — the Dashboard's Trimming place (GRADED,
+ * outcome TRIMMING). The audit holds the two to one another.
+ *
+ * Every record with its slab there, whatever its source (7 Dec 2026): a slab
+ * first trimmed without design printing keeps that record when it is graded
+ * C → Trimming again later (openTrimmingRecord), and is in Trimming as much as
+ * a production slab. A record with no slab yet is never in the place.
  */
 export async function trimmingPlaceSlabIds(): Promise<string[]> {
   // Each physical slab once (physical-slabs.ts), as the Dashboard counts it —
   // and as the Downloads Trimming Slabs KPI shows it (change 8).
   const rows = await prisma.chromiaTrimming.findMany({
     where: {
-      source: TrimmingSource.PRODUCTION,
       slab: { AND: [await physicalSlabWhere(), { status: SlabStatus.GRADED, currentDisposition: Disposition.TRIMMING }] },
     },
     select: { slabId: true },

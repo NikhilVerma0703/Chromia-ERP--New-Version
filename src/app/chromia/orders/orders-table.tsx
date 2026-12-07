@@ -10,7 +10,6 @@ import {
   ORDER_INITIATED_BY_LABEL,
   ORDER_STATUS_LABELS,
   outlineLetter,
-  outlineNumber,
   outlineRoman,
   printingChoiceOf,
   printingShownOf,
@@ -71,21 +70,25 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * An Orders table — ORDERS (every order), a Dashboard search's results, the
  * four KPI lists.
  *
- * GROUPED (the owner, 7 Dec 2026, change 2) — groupOrders: each customer once,
- * (1), (2) …; under it each of its PI/Reference Numbers once, (i), (ii) …,
- * with the PI's own status (Order Completed only when every design of it is
- * delivered); under each PI its orders, one per design, (a), (b) … by S.No.
+ * GROUPED (the owner, 7 Dec 2026, change 2) — groupOrders: each customer once;
+ * under it each of its PI/Reference Numbers once, (i), (ii) …, with the PI's
+ * own status (Order Completed only when every design of it is delivered);
+ * under each PI its orders, one per design, (a), (b) … in the PI's own order.
  * The customer and the PI head their rows instead of being on every row. A
  * customer's orders entered without a PI come last, as one group.
  *
+ * S.No. NUMBERS THE CUSTOMERS (the owner's later note, 7 Dec 2026): 1, 2, 3 …
+ * once, on the customer's own row — never on a PI's row or a design's. The
+ * order's number within its PI (piSerial) is still kept, and shown on the
+ * order's own page and in the form; here it only orders the designs.
+ *
  * TWO SHAPES (19 Nov 2026):
- *   full      the roles that see customers: the customer level; S.No. (within
- *             the PI), Order Initiated By, Design Name (which opens the
- *             order), … Status, then Action — Edit and, where `canDelete`,
- *             Delete;
+ *   full      the roles that see customers: the customer level (S.No. on its
+ *             row); Order Initiated By, Design Name (which opens the order),
+ *             … Status, then Action — Edit and, where `canDelete`, Delete;
  *   operator  the Chromia Operator: no customer level, no Order Initiated By —
- *             the PIs alone; S.No., then Design Name, highlighted, which opens
- *             the order, then the rest; Action holds Edit only.
+ *             the PIs alone, S.No. on each PI's row; Design Name, highlighted,
+ *             which opens the order, then the rest; Action holds Edit only.
  * `showTotal` adds the Total of Quantity of Slabs under exactly these rows.
  */
 export function OrdersTable({
@@ -107,7 +110,7 @@ export function OrdersTable({
   const groups = groupOrders(rows, { byCustomer: !operator });
   // Every column, for the group rows that span the table.
   const span = operator ? 14 : 15;
-  // The operator's PIs are numbered (1), (2) … — there is no customer level above them.
+  // The operator has no customer level: S.No. numbers the PIs instead, 1, 2 ….
   let piCount = 0;
   return (
     <div className="overflow-x-auto">
@@ -136,10 +139,14 @@ export function OrdersTable({
             <CustomerRows key={customer.key || 'all'}>
               {operator ? null : (
                 <tr data-order-customer={customer.key} className="bg-[var(--surface-muted)]">
-                  <td colSpan={span} className="border-line border-t-2 px-4 py-2.5">
+                  {/* S.No.: the customer's number, once, on its own row — not on every design. */}
+                  <td data-order-sno={c + 1} className="border-line border-t-2 px-5 py-2.5 text-[15px] font-bold tabular-nums">
+                    {c + 1}
+                  </td>
+                  <td colSpan={span - 1} className="border-line border-t-2 px-5 py-2.5">
                     <div className="sticky left-4 inline-flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="text-[15px] font-bold">
-                        {outlineNumber(c + 1)} {customer.customerName || <span className="text-muted italic">{NO_CUSTOMER_LABEL}</span>}
+                        {customer.customerName || <span className="text-muted italic">{NO_CUSTOMER_LABEL}</span>}
                       </span>
                       <span className="text-muted text-xs font-medium">
                         {customer.pis.some((pi) => pi.piId) ? plural(customer.pis.filter((pi) => pi.piId).length, 'PI', 'PIs') : 'No PI yet'} ·{' '}
@@ -155,10 +162,14 @@ export function OrdersTable({
                 return (
                   <CustomerRows key={pi.key}>
                     <tr data-order-pi={pi.piId ?? 'none'} className="bg-brand-50/60">
-                      <td colSpan={span} className={`border-line border-t px-4 py-2 ${operator ? '' : 'pl-9'}`}>
+                      {/* S.No.: under a customer, none; the operator's PI carries the number itself. */}
+                      <td {...(operator ? { 'data-order-sno': piCount } : {})} className="border-line text-brand-800 border-t px-5 py-2 text-sm font-semibold tabular-nums">
+                        {operator ? piCount : null}
+                      </td>
+                      <td colSpan={span - 1} className={`border-line border-t py-2 ${operator ? 'px-5' : 'pr-5 pl-9'}`}>
                         <div className={`sticky inline-flex flex-wrap items-center gap-x-3 gap-y-1 ${operator ? 'left-4' : 'left-9'}`}>
                           <span className="text-brand-800 text-sm font-semibold">
-                            {operator ? outlineNumber(piCount) : outlineRoman(p + 1)}{' '}
+                            {operator ? null : <>{outlineRoman(p + 1)} </>}
                             {pi.piNumber ?? <span className="text-muted font-medium italic">{NO_PI_LABEL}</span>}
                           </span>
                           <span className="text-muted text-xs font-medium">
@@ -171,7 +182,8 @@ export function OrdersTable({
                     </tr>
                     {pi.rows.map((row, i) => (
                       <tr key={row.id} className={dataTable.row}>
-                        <td className={tdNum}>{row.piSerial ?? dash}</td>
+                        {/* No S.No. on a design: it numbers the customers (the operator's: the PIs). */}
+                        <td className={td} />
                         {operator ? null : <td className={tdMuted}>{row.requestedBy ?? dash}</td>}
                         <td className={td}>
                           <span className="text-muted mr-1.5 text-xs font-medium tabular-nums">{outlineLetter(i + 1)}</span>

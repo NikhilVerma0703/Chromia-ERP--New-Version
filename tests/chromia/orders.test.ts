@@ -9,7 +9,6 @@ import {
   deliveryStatusOf,
   descendingSerials,
   finishingChoiceOf,
-  groupedOrder,
   groupOrders,
   hideCustomer,
   ORDER_DELIVERY_FIELDS,
@@ -23,7 +22,6 @@ import {
   orderStatusOf,
   orderUnitKey,
   outlineLetter,
-  outlineNumber,
   outlineRoman,
   parseCustomerSearch,
   parseOrderForm,
@@ -33,6 +31,7 @@ import {
   printingStatusLabel,
   quantityTotal,
   referenceKey,
+  serialBlocks,
   serialPreview,
   thicknessChoiceOf,
   unitsLabel,
@@ -351,6 +350,17 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     expect(table).toMatch(/\{canDelete \? <DeleteOrderButton /);
   });
 
+  it('S.No. numbers the customers, once, on the customer\'s row — not on every design (the operator\'s: the PIs)', () => {
+    // The owner's later note (7 Dec 2026): S.No. stands for the customer.
+    expect(table).toMatch(/<tr data-order-customer=\{customer\.key\}[^\n]*>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<td data-order-sno=\{c \+ 1\}/);
+    expect(table).toMatch(/<td colSpan=\{span - 1\}/);
+    expect(table).toMatch(/\{\.\.\.\(operator \? \{ 'data-order-sno': piCount \} : \{\}\)\}/);
+    expect(table).toMatch(/\{operator \? piCount : null\}/);
+    // A design's row: an empty S.No. cell — its number within the PI is not shown here.
+    expect(table).not.toMatch(/row\.piSerial/);
+    expect(table).toMatch(/\{\/\* No S\.No\. on a design[^\n]*\*\/\}\n\s+<td className=\{td\} \/>/);
+  });
+
   it('a KPI list\'s Total is the Quantity of Slabs of exactly its rows, on screen and in the Excel', () => {
     const rows = [
       { quantity: 5 }, { quantity: 11 }, { quantity: null }, { quantity: 9 },
@@ -470,7 +480,7 @@ describe('Orders — the Chromia Operator manages Delivery Status only (30 Nov 2
     expect(body[0]).not.toContain('Acme Tiles');
     expect(body[0]).not.toContain('Sales desk');
     expect(body[0]![operator.indexOf('Design Name')]).toBe('Tajvein');
-    // The PI and its S.No. are the operator's too (7 Dec 2026) — they name no customer.
+    // The PI is the operator's too (7 Dec 2026) — it names no customer; S.No. numbers the PIs.
     expect(body[0]![operator.indexOf(PI_LABEL)]).toBe('PI-7');
     expect(body[0]![operator.indexOf('S.No.')]).toBe(1);
     expect(total[operator.indexOf('Quantity of Slabs')]).toBe(7);
@@ -559,8 +569,10 @@ describe('Orders — Customer → PI/Reference Number → designs (7 Dec 2026, c
     expect(groups[0]!.pis[0]!.rows.map((r) => r.piSerial)).toEqual([1, 2, 3]);
     expect(groups[0]!.pis[2]!.rows.map((r) => r.id)).toEqual(['7']);
     expect(groups[1]!.pis.map((pi) => pi.piId)).toEqual(['pi-a-of-b']);
-    // Every row exactly once.
-    expect(groupedOrder(rows).map((r) => r.id).sort()).toEqual(rows.map((r) => r.id).sort());
+    // Every row exactly once, in blocks: one per customer — the S.No.s.
+    expect(serialBlocks(rows).map((block) => block.map((r) => r.id))).toEqual([['5', '4', '9', '6', '7'], ['8']]);
+    // The operator's: one block per PI, the PI-less orders last as one.
+    expect(serialBlocks(rows, { byCustomer: false }).map((block) => block.map((r) => r.id))).toEqual([['5', '4', '9'], ['8'], ['6'], ['7']]);
     // The operator's table: no customer level — the PIs alone.
     const operator = groupOrders(rows.map((r) => ({ ...r, customerName: '' })), { byCustomer: false });
     expect(operator).toHaveLength(1);
@@ -575,8 +587,7 @@ describe('Orders — Customer → PI/Reference Number → designs (7 Dec 2026, c
     expect(unitsLabel(0, 0)).toBe('0 PIs');
   });
 
-  it('numbers customers (1), PIs (i), designs (a)', () => {
-    expect([1, 2, 10].map(outlineNumber)).toEqual(['(1)', '(2)', '(10)']);
+  it('numbers PIs (i), designs (a) — a customer\'s number is its S.No.', () => {
     expect([1, 4, 9, 14, 40].map(outlineRoman)).toEqual(['(i)', '(iv)', '(ix)', '(xiv)', '(xl)']);
     expect([1, 2, 26, 27, 28].map(outlineLetter)).toEqual(['(a)', '(b)', '(z)', '(aa)', '(ab)']);
   });
@@ -594,21 +605,25 @@ describe('Orders — Customer → PI/Reference Number → designs (7 Dec 2026, c
     expect(serialPreview(pis, { customerName: 'Customer A', piNumber: '' })).toEqual({ serial: null, isNew: false });
   });
 
-  it('the Excel: Customer, PI, S.No. on every row, grouped as the table is, and the PI’s status', () => {
+  it('the Excel: S.No. the customer’s number on its first row; Customer and PI on every row, grouped as the table is; the PI’s status', () => {
     const rows = [order('3', 'Customer A', a1(2), true, 4), order('2', 'Customer B', null, false, 6), order('1', 'Customer A', a1(1), false, 5)].map((r) => ({
       ...r,
       unitStatus: r.piId ? ('PENDING' as const) : r.status,
     }));
     const { body, total } = orderExportMatrix(rows, { thickness: (mm) => `${mm} mm`, day: () => '7 Dec 2026' });
     const at = (label: (typeof ORDER_EXPORT_COLUMNS)[number]) => ORDER_EXPORT_COLUMNS.indexOf(label);
-    expect(ORDER_EXPORT_COLUMNS.slice(0, 3)).toEqual(['Customer Name', PI_LABEL, 'S.No.']);
-    expect(body.map((r) => [r[at('Customer Name')], r[at(PI_LABEL)], r[at('S.No.')], r[at('Status')], r[at('PI Status')]])).toEqual([
-      ['Customer A', 'PI-A', 1, 'Pending', 'Pending'],
-      ['Customer A', 'PI-A', 2, 'Order Completed', 'Pending'],
-      ['Customer B', '', '', 'Pending', ''],
+    expect(ORDER_EXPORT_COLUMNS.slice(0, 3)).toEqual(['S.No.', 'Customer Name', PI_LABEL]);
+    expect(body.map((r) => [r[at('S.No.')], r[at('Customer Name')], r[at(PI_LABEL)], r[at('Status')], r[at('PI Status')]])).toEqual([
+      [1, 'Customer A', 'PI-A', 'Pending', 'Pending'],
+      ['', 'Customer A', 'PI-A', 'Order Completed', 'Pending'],
+      [2, 'Customer B', '', 'Pending', ''],
     ]);
     expect(total[0]).toBe('Total');
     expect(total[at('Quantity of Slabs')]).toBe(15);
+    // The operator's: no customer — S.No. numbers the PIs (PI-A, then the orders without a PI as one).
+    const operator = orderExportMatrix(rows, { thickness: (mm) => `${mm} mm`, day: () => '7 Dec 2026' }, { withCustomer: false });
+    const op = orderExportColumns({ withCustomer: false });
+    expect(operator.body.map((r) => [r[op.indexOf('S.No.')], r[op.indexOf(PI_LABEL)]])).toEqual([[1, 'PI-A'], ['', 'PI-A'], [2, '']]);
   });
 
   it('S.No. is given in the save’s own transaction, one statement, unique per PI', () => {

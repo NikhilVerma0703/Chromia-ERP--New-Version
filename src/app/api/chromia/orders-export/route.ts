@@ -25,9 +25,9 @@ export const runtime = 'nodejs';
 
 /** The bands the downloads use, per column. */
 const GROUP: Record<(typeof ORDER_EXPORT_COLUMNS)[number], ExportColumn['group']> = {
+  'S.No.': 'identity',
   'Customer Name': 'identity',
   'PI/Reference Number': 'identity',
-  'S.No.': 'identity',
   'Order Initiated By': 'identity',
   'Design Name': 'product',
   'Base Material Name': 'product',
@@ -47,9 +47,9 @@ const GROUP: Record<(typeof ORDER_EXPORT_COLUMNS)[number], ExportColumn['group']
 /**
  * Orders → Pending or Completed Orders, as an Excel workbook (19 Nov 2026):
  * exactly the list the KPI shows (listOrdersInView — the condition it counts),
- * in the grouped table's order — customer, PI/Reference Number, S.No. within
- * the PI (7 Dec 2026) — with the PI's status, and the Total of Quantity of
- * Slabs.
+ * in the grouped table's order — customer, PI/Reference Number, design (7 Dec
+ * 2026); S.No. the customer's number, on its first row, as the table shows it
+ * — with the PI's status, and the Total of Quantity of Slabs.
  *
  * Every Chromia login's (30 Nov 2026 — the Dashboard is the Chromia
  * Operator's too; it was refused to the operator from 19 Nov). The operator's
@@ -75,7 +75,7 @@ export const GET = withErrorHandling(async (request: NextRequest) => {
   );
   const buffer = writeStyledWorkbook({
     sheetName: ORDER_VIEW_LABELS[view],
-    columns: orderExportColumns({ withCustomer }).map((label) => ({ label, group: GROUP[label], width: label === 'Remarks' ? 36 : label.length > 14 ? 22 : 16 })),
+    columns: orderExportColumns({ withCustomer }).map((label) => ({ label, group: GROUP[label], width: label === 'S.No.' ? 8 : label === 'Remarks' ? 36 : label.length > 14 ? 22 : 16 })),
     rows: body,
     footer: total,
     // The page's colours (2 Dec 2026, change 4): Printing Completed green, Printing NOT Completed red.

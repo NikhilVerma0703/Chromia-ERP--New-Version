@@ -11,6 +11,7 @@ one commit per change.
 | 1 | Recalibration and Trimming: Current Status in the Received and Available drill-downs ("— Reprinting Awaiting" / "— QC Awaiting"); Available Slabs after Trimming = Received − reprinted (23 → 11 on the live data) | Done |
 | 2 | Orders: PI/Reference Number first (searchable, reusable), automatic S.No. per PI, ORDERS grouped Customer → PI → designs, Total Completed / Pending Orders counted per Customer + PI | Done |
 | Fix | Trimming: a slab first trimmed without design printing and later sent to Trimming again is counted in the Downloads Trimming Slabs KPI, and leaves the Current Status cards when its QC is corrected away | Done |
+| 2 · note | Orders: S.No. in ORDERS numbers the customers — once, on the customer's row, not on every design; the Excel the same | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -196,6 +197,48 @@ Each change has the same headings as the earlier rounds' notes.
 - Right after the port nothing moves: the 35 live orders have no PI, so the cards read **8 — "8 orders without a PI"** and **27 — "27 orders without a PI"**, and each customer's orders sit under "PI/Reference Number not entered".
 - The owner then opens each order (Edit), types or picks its PI/Reference Number and presses Update Order: the order joins its PI with the next S.No., and the cards recount at once.
 - `npm run audit:chromia` on production should pass every check.
+
+---
+
+### Change #2, later note: S.No. stands for the customer
+
+#### Requirement (as given)
+
+> S.No. from the "ORDERS" table indicate the Customer Name so. should not show every design and s.no.
+
+#### What was there
+
+- Change 2 put each order's number within its PI (1, 2, 3 …) in the S.No. column of every design row, and numbered the customers (1), (2) … in their heading rows. The Excel had S.No. on every row, after Customer Name and PI.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **S.No. numbers the customers:** 1, 2, 3 … in the S.No. column, once, on the customer's own row (the row with its name, "N PIs · M orders"). PI rows and design rows have an empty S.No. The "(1)" before the customer's name is gone — the number is in S.No. now.
+- **PIs and designs keep their outline marks:** (i), (ii) … for a customer's PIs; (a), (b) … for the designs of a PI, in the order they were entered under it.
+- **The order's number within its PI is still kept** (nothing in the database changes): it orders the designs, the Order Entry form shows it next to the PI as before, and the order's own page shows "PI · S.No. n". It is no longer shown in the ORDERS table or the Excel.
+- **The Chromia Operator** has no customer level, so S.No. numbers the PIs in the operator's table — 1, 2 … on each PI's row (the orders without a PI as one group, last); designs have none. The "(1)" before the PI is gone the same way.
+- **Excel:** S.No. is the first column — the customer's number, on its first row only, as the table shows it once; Customer Name and PI/Reference Number stay on every row, so the sheet can still be filtered by them. The operator's Excel: the PI's number on its first row. Total stays in the first column.
+- Same in every Orders table: ORDERS, the four KPI lists and the Dashboard search's results.
+
+#### Implemented
+
+- `src/app/chromia/orders/orders-table.tsx` — the customer's row: S.No. cell (`data-order-sno`) then its name across the other columns; the PI's row: an empty S.No. cell (the operator's: the PI's number); a design's row: an empty S.No. cell.
+- `src/lib/chromia/orders.ts` — `serialBlocks` (the rows in the table's order, one block per S.No.: a customer, or the operator's PI) replaces `groupedOrder`; `ORDER_EXPORT_COLUMNS` starts with S.No.; `orderExportMatrix` writes the number on each block's first row; `outlineNumber` removed (unused).
+- `src/app/api/chromia/orders-export/route.ts` — the column bands in the new order; S.No. narrow.
+- Tests (`tests/chromia/orders.test.ts`): S.No. on the customer's row and the operator's PI row, never a design's; the blocks for both shapes; the Excel for both shapes (1, '', 2).
+
+#### Database
+
+- None.
+
+#### Verified
+
+- **Browser** (test database, port 3003, tablet 768 × 1024; demo orders removed afterwards): ORDERS showed S.No. **1** Demo Tiles Pvt Ltd (2 PIs · 4 orders), **2** Demo Bharat Stone, **3** Bharat Granites, **4** Acme Tiles — each once on the customer's row; the PI rows ((i) PI-2026-102, (ii) PI-2026-101 …) and every design row ((a), (b), (c)) with an empty S.No. Scrolled sideways, the customer and PI names stay in view.
+- **Excel** (from the same server): Completed Orders — S.No. 1, 2, '', 3, then Total; Pending Orders — 1, '', '' (PI-2026-101's three designs), 2, 3, then Total; Customer Name and PI on every row.
+- **Tests:** typecheck clean; Vitest 757 in UTC and in IST; node tests 82; workflows 211 steps with the full audit after each; attendance 40 checks; audit 152 checks on the test database and 152 on the local one.
+
+#### Main ERP notes
+
+- Port the three files; no migration. Nothing to do on the data.
 
 ---
 

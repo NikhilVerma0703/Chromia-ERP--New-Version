@@ -211,15 +211,18 @@ export function groupOrders<
   }));
 }
 
-/** The rows of grouped orders, in the order the table shows them — the Excel's order too. */
-export function groupedOrder<T extends Parameters<typeof groupOrders>[0][number]>(rows: readonly T[], options?: { byCustomer?: boolean }): T[] {
-  return groupOrders(rows, options).flatMap((customer) => customer.pis.flatMap((pi) => pi.rows as T[]));
+/**
+ * The rows of grouped orders, in the order the table shows them — the Excel's
+ * order too — in blocks, one per S.No. (the owner's later note, 7 Dec 2026:
+ * S.No. numbers the customers, not the designs): a customer's rows, or — the
+ * operator's, with no customer level — a PI's.
+ */
+export function serialBlocks<T extends Parameters<typeof groupOrders>[0][number]>(rows: readonly T[], { byCustomer = true }: { byCustomer?: boolean } = {}): T[][] {
+  const groups = groupOrders(rows, { byCustomer });
+  return byCustomer ? groups.map((customer) => customer.pis.flatMap((pi) => pi.rows)) : groups.flatMap((customer) => customer.pis.map((pi) => pi.rows));
 }
 
-/** (1), (2) … for customers; (i), (ii) … for PIs; (a), (b) … for designs. */
-export function outlineNumber(n: number): string {
-  return `(${n})`;
-}
+/** (i), (ii) … for PIs; (a), (b) … for designs (a customer's number is its S.No.). */
 export function outlineRoman(n: number): string {
   const numerals: [number, string][] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
   let left = Math.max(1, Math.floor(n));
@@ -523,14 +526,14 @@ export const dayInput = (date: Date | null | undefined): string => (date ? toPla
 
 /**
  * The columns of a KPI list's download (7 Dec 2026, change 2): the grouped
- * table flattened — each row its Customer Name and PI/Reference Number, then
- * the S.No. within the PI, the table's columns, and the PI's own status (the
- * unit Total Completed / Pending Orders counts).
+ * table flattened — S.No., the customer's number as the table gives it, then
+ * each row its Customer Name and PI/Reference Number, the table's columns,
+ * and the PI's own status (the unit Total Completed / Pending Orders counts).
  */
 export const ORDER_EXPORT_COLUMNS = [
+  'S.No.',
   'Customer Name',
   PI_LABEL,
-  'S.No.',
   ORDER_INITIATED_BY_LABEL,
   'Design Name',
   'Base Material Name',
@@ -582,11 +585,13 @@ export interface OrderExportRow {
 
 /**
  * The download's rows: exactly the orders of the list shown, in the grouped
- * table's order (groupedOrder) — customer, PI, S.No. — then the Total row
- * under Quantity of Slabs, its word in the first column. `thickness` and
- * `day` format as the screen does. `withCustomer: false` is the Chromia
- * Operator's download (30 Nov 2026): the columns of orderExportColumns,
- * without Customer Name and Order Initiated By, and grouped by PI alone.
+ * table's order (serialBlocks) — customer, PI, design — then the Total row
+ * under Quantity of Slabs, its word in the first column. S.No. is the
+ * customer's number, on its first row only, as the table shows it once on the
+ * customer's row (the owner's later note, 7 Dec 2026). `thickness` and `day`
+ * format as the screen does. `withCustomer: false` is the Chromia Operator's
+ * download (30 Nov 2026): the columns of orderExportColumns, without Customer
+ * Name and Order Initiated By, grouped by PI alone — S.No. numbering the PIs.
  */
 export function orderExportMatrix(
   rows: readonly OrderExportRow[],
@@ -595,11 +600,10 @@ export function orderExportMatrix(
 ): { body: (string | number)[][]; total: (string | number)[] } {
   const columns = orderExportColumns({ withCustomer });
   const keep = (cells: (string | number)[]) => cells.filter((_, at) => columns.includes(ORDER_EXPORT_COLUMNS[at]!));
-  const ordered = groupedOrder(rows, { byCustomer: withCustomer });
-  const body = ordered.map((row) => keep([
+  const body = serialBlocks(rows, { byCustomer: withCustomer }).flatMap((block, b) => block.map((row, i) => keep([
+    i === 0 ? b + 1 : '',
     withCustomer ? row.customerName || NO_CUSTOMER_LABEL : '',
     row.piNumber ?? '',
-    row.piSerial ?? '',
     withCustomer ? (row.requestedBy ?? '') : '',
     row.designName ?? '',
     row.baseMaterialName ?? '',
@@ -614,7 +618,7 @@ export function orderExportMatrix(
     row.remarks ?? '',
     ORDER_STATUS_LABELS[row.status],
     row.piId ? ORDER_STATUS_LABELS[row.unitStatus] : '',
-  ]));
+  ])));
   const total: (string | number)[] = columns.map((label, at) =>
     at === 0 ? 'Total' : label === 'Quantity of Slabs' ? quantityTotal(rows) : '',
   );

@@ -86,6 +86,190 @@ export const ORDER_INITIATED_BY_LABEL = 'Order Initiated By';
 /** Shown, to the roles that see customers, for an order an operator entered without one. */
 export const NO_CUSTOMER_LABEL = 'Customer not entered';
 
+/* ── Customer → PI / Reference Number → one order per design (7 Dec 2026, change 2) ── */
+
+/** The field's name everywhere: the form, the tables, the Excel. */
+export const PI_LABEL = 'PI/Reference Number';
+
+/** The group of a customer's orders entered without a PI yet (existing orders, until edited). */
+export const NO_PI_LABEL = 'PI/Reference Number not entered';
+
+/**
+ * How a customer name or a PI number is found again (7 Dec 2026): trimmed,
+ * runs of spaces as one, any case — so "PI-A", "pi-a " and "PI-A" are one PI,
+ * and "Customer A" and "customer  a" one customer. The text shown is as it was
+ * first entered.
+ */
+export function referenceKey(text: string | null | undefined): string {
+  return (text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * THE UNIT OF THE TWO ORDER KPIs (the owner, 7 Dec 2026): one PI / Reference
+ * Number of one customer — however many designs (orders) it holds. An order
+ * with no PI yet (every order entered before PIs, until it is given one)
+ * counts on its own, so nothing is lost or counted twice while existing
+ * orders are given their PIs.
+ */
+export function orderUnitKey(order: { id: string; piId: string | null }): string {
+  return order.piId ? `pi:${order.piId}` : `order:${order.id}`;
+}
+
+/**
+ * A unit's status: COMPLETED only when EVERY order of it has its Actual
+ * Delivery Date; PENDING while even one has none (the owner, 7 Dec 2026).
+ */
+export function unitStatusOf(orders: readonly { actualDeliveryDate: Date | string | null | undefined }[]): OrderStatus {
+  return orders.length > 0 && orders.every((o) => o.actualDeliveryDate) ? 'COMPLETED' : 'PENDING';
+}
+
+/**
+ * What a unit count is made of, in words (7 Dec 2026): "3 PIs" — or, while
+ * orders without a PI yet are counted on their own (every order entered
+ * before PIs, until it is given one), "2 PIs + 1 order without a PI".
+ */
+export function unitsLabel(units: number, withoutPi: number): string {
+  const pis = Math.max(0, units - withoutPi);
+  const piText = `${pis} ${pis === 1 ? 'PI' : 'PIs'}`;
+  if (withoutPi <= 0) return piText;
+  const lone = `${withoutPi} ${withoutPi === 1 ? 'order' : 'orders'} without a PI`;
+  return pis === 0 ? lone : `${piText} + ${lone}`;
+}
+
+/** Total Completed and Total Pending Orders over a set of orders: their units, each counted once. */
+export function countOrderUnits(orders: readonly { id: string; piId: string | null; actualDeliveryDate: Date | string | null }[]): {
+  completed: number;
+  pending: number;
+} {
+  const units = new Map<string, { actualDeliveryDate: Date | string | null }[]>();
+  for (const order of orders) {
+    const key = orderUnitKey(order);
+    units.set(key, [...(units.get(key) ?? []), order]);
+  }
+  let completed = 0;
+  for (const unit of units.values()) if (unitStatusOf(unit) === 'COMPLETED') completed += 1;
+  return { completed, pending: units.size - completed };
+}
+
+/** One PI's orders in a grouped table — or, with no PI, a customer's orders entered without one. */
+export interface PiGroup<T> {
+  key: string;
+  piId: string | null;
+  piNumber: string | null;
+  rows: T[];
+}
+
+/** One customer's PIs in a grouped table — one group of every PI, for the Chromia Operator, who sees no customer. */
+export interface CustomerGroup<T> {
+  key: string;
+  customerName: string;
+  pis: PiGroup<T>[];
+}
+
+/**
+ * ORDERS, GROUPED (the owner, 7 Dec 2026): (1) Customer → (i) PI → (a) each
+ * design, instead of the customer and PI on every row.
+ *
+ *   Customers   in the order their latest order was entered, the latest first
+ *               (the rows come latest first); a name in any case or spacing
+ *               is one customer, shown as its latest order spells it.
+ *   PIs         within a customer the same way; its orders entered without a
+ *               PI come last, as one group.
+ *   Designs     within a PI by S.No. (1, 2, 3 …); without a PI, latest first.
+ *
+ * `byCustomer: false` is the Chromia Operator's table: no customer level —
+ * every PI in one list, by its id (the operator's rows carry no customer).
+ */
+export function groupOrders<
+  T extends { id: string; customerName: string; piId: string | null; piNumber: string | null; piSerial: number | null },
+>(rows: readonly T[], { byCustomer = true }: { byCustomer?: boolean } = {}): CustomerGroup<T>[] {
+  const customers = new Map<string, CustomerGroup<T> & { noPi: PiGroup<T> | null; byPi: Map<string, PiGroup<T>> }>();
+  for (const row of rows) {
+    const customerKey = byCustomer ? referenceKey(row.customerName) : '';
+    let customer = customers.get(customerKey);
+    if (!customer) {
+      customer = { key: customerKey, customerName: byCustomer ? row.customerName : '', pis: [], noPi: null, byPi: new Map() };
+      customers.set(customerKey, customer);
+    }
+    if (!row.piId) {
+      if (!customer.noPi) customer.noPi = { key: `${customerKey}|none`, piId: null, piNumber: null, rows: [] };
+      customer.noPi.rows.push(row);
+      continue;
+    }
+    let pi = customer.byPi.get(row.piId);
+    if (!pi) {
+      pi = { key: row.piId, piId: row.piId, piNumber: row.piNumber, rows: [] };
+      customer.byPi.set(row.piId, pi);
+      customer.pis.push(pi);
+    }
+    pi.rows.push(row);
+  }
+  return [...customers.values()].map(({ key, customerName, pis, noPi }) => ({
+    key,
+    customerName,
+    pis: [...pis.map((pi) => ({ ...pi, rows: [...pi.rows].sort((a, b) => (a.piSerial ?? 0) - (b.piSerial ?? 0)) })), ...(noPi ? [noPi] : [])],
+  }));
+}
+
+/** The rows of grouped orders, in the order the table shows them — the Excel's order too. */
+export function groupedOrder<T extends Parameters<typeof groupOrders>[0][number]>(rows: readonly T[], options?: { byCustomer?: boolean }): T[] {
+  return groupOrders(rows, options).flatMap((customer) => customer.pis.flatMap((pi) => pi.rows as T[]));
+}
+
+/** (1), (2) … for customers; (i), (ii) … for PIs; (a), (b) … for designs. */
+export function outlineNumber(n: number): string {
+  return `(${n})`;
+}
+export function outlineRoman(n: number): string {
+  const numerals: [number, string][] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+  let left = Math.max(1, Math.floor(n));
+  let out = '';
+  for (const [value, numeral] of numerals) {
+    while (left >= value) {
+      out += numeral;
+      left -= value;
+    }
+  }
+  return `(${out})`;
+}
+export function outlineLetter(n: number): string {
+  let left = Math.max(1, Math.floor(n));
+  let out = '';
+  while (left > 0) {
+    const r = (left - 1) % 26;
+    out = String.fromCharCode(97 + r) + out;
+    left = Math.floor((left - 1) / 26);
+  }
+  return `(${out})`;
+}
+
+/** A PI as the Order Entry form knows it: its customer and number, and the S.No. its latest order took. */
+export interface PiReference {
+  customerName: string;
+  number: string;
+  lastSerial: number;
+}
+
+/**
+ * The S.No. the form shows before saving (the save assigns it for good): the
+ * order's own while it stays in its PI; otherwise the PI's next — 1 for a
+ * PI entered for the first time; none without a PI.
+ */
+export function serialPreview(
+  pis: readonly PiReference[],
+  target: { customerName: string; piNumber: string },
+  current?: { customerName: string; piNumber: string; piSerial: number | null } | null,
+): { serial: number | null; isNew: boolean } {
+  const customerKey = referenceKey(target.customerName);
+  const numberKey = referenceKey(target.piNumber);
+  if (!numberKey) return { serial: null, isNew: false };
+  if (current?.piSerial && referenceKey(current.customerName) === customerKey && referenceKey(current.piNumber) === numberKey) {
+    return { serial: current.piSerial, isNew: false };
+  }
+  const known = pis.find((pi) => referenceKey(pi.customerName) === customerKey && referenceKey(pi.number) === numberKey);
+  return known ? { serial: known.lastSerial + 1, isNew: false } : { serial: 1, isNew: true };
+}
+
 /**
  * The Chromia Operator never sees an order's Customer Name or Order Initiated
  * By (19 Nov 2026; everywhere in Orders, 30 Nov 2026): the page empties both
@@ -185,6 +369,8 @@ const dayField = z
 
 export const orderFormSchema = z
   .object({
+    // The first field since 7 Dec 2026 (change 2); optional, like every field but the customer.
+    piNumber: z.string().trim().max(60, `${PI_LABEL} is too long`),
     // Required for the roles that see it — parseOrderForm asks (19 Nov 2026).
     customerName: z.string().trim().max(120, 'Customer name is too long'),
     requestedBy: optionalText(120, ORDER_INITIATED_BY_LABEL),
@@ -223,6 +409,8 @@ export type OrderFormInput = z.input<typeof orderFormSchema>;
 
 /** What is stored for one order, every empty field as null. */
 export interface OrderValues {
+  /** PI / Reference Number as typed (7 Dec 2026) — the save finds or creates the PI, and its S.No. */
+  piNumber: string | null;
   customerName: string;
   requestedBy: string | null;
   designName: string | null;
@@ -239,6 +427,7 @@ export interface OrderValues {
 }
 
 export const ORDER_FORM_FIELDS = [
+  'piNumber',
   'customerName',
   'requestedBy',
   'designName',
@@ -287,6 +476,8 @@ export function parseOrderForm(
   return {
     ok: true,
     values: {
+      // Spaces inside kept as one (referenceKey matches it to a PI in any case).
+      piNumber: v.piNumber === '' ? null : v.piNumber.replace(/\s+/g, ' '),
       customerName: v.customerName,
       requestedBy: orNull(v.requestedBy),
       designName: orNull(v.designName),
@@ -330,10 +521,16 @@ export const dayInput = (date: Date | null | undefined): string => (date ? toPla
 
 /* ── The KPI lists' Excel (19 Nov 2026) ───────────────────────────────── */
 
-/** The columns of a Pending or Completed Orders download — the table's, in its order, without the Action. */
+/**
+ * The columns of a KPI list's download (7 Dec 2026, change 2): the grouped
+ * table flattened — each row its Customer Name and PI/Reference Number, then
+ * the S.No. within the PI, the table's columns, and the PI's own status (the
+ * unit Total Completed / Pending Orders counts).
+ */
 export const ORDER_EXPORT_COLUMNS = [
-  'S.No.',
   'Customer Name',
+  PI_LABEL,
+  'S.No.',
   ORDER_INITIATED_BY_LABEL,
   'Design Name',
   'Base Material Name',
@@ -347,6 +544,7 @@ export const ORDER_EXPORT_COLUMNS = [
   'Person In-Charge Name',
   'Remarks',
   'Status',
+  'PI Status',
 ] as const;
 
 export type OrderExportColumn = (typeof ORDER_EXPORT_COLUMNS)[number];
@@ -360,6 +558,12 @@ export function orderExportColumns({ withCustomer = true }: { withCustomer?: boo
 }
 
 export interface OrderExportRow {
+  id: string;
+  piId: string | null;
+  piNumber: string | null;
+  piSerial: number | null;
+  /** The status of the order's unit — its PI's, or its own without a PI. */
+  unitStatus: OrderStatus;
   customerName: string;
   requestedBy: string | null;
   designName: string | null;
@@ -377,23 +581,25 @@ export interface OrderExportRow {
 }
 
 /**
- * The download's rows: exactly the list shown, in its order and with its
- * S.No. (counting down), then the Total row under Quantity of Slabs.
- * `thickness` and `day` format as the screen does. `withCustomer: false` is
- * the Chromia Operator's download (30 Nov 2026): the columns of
- * orderExportColumns, without Customer Name and Order Initiated By.
+ * The download's rows: exactly the orders of the list shown, in the grouped
+ * table's order (groupedOrder) — customer, PI, S.No. — then the Total row
+ * under Quantity of Slabs, its word in the first column. `thickness` and
+ * `day` format as the screen does. `withCustomer: false` is the Chromia
+ * Operator's download (30 Nov 2026): the columns of orderExportColumns,
+ * without Customer Name and Order Initiated By, and grouped by PI alone.
  */
 export function orderExportMatrix(
   rows: readonly OrderExportRow[],
   format: { thickness: (mm: number) => string; day: (d: Date) => string },
   { withCustomer = true }: { withCustomer?: boolean } = {},
 ): { body: (string | number)[][]; total: (string | number)[] } {
-  const serials = descendingSerials(rows.length);
   const columns = orderExportColumns({ withCustomer });
   const keep = (cells: (string | number)[]) => cells.filter((_, at) => columns.includes(ORDER_EXPORT_COLUMNS[at]!));
-  const body = rows.map((row, i) => keep([
-    serials[i]!,
+  const ordered = groupedOrder(rows, { byCustomer: withCustomer });
+  const body = ordered.map((row) => keep([
     withCustomer ? row.customerName || NO_CUSTOMER_LABEL : '',
+    row.piNumber ?? '',
+    row.piSerial ?? '',
     withCustomer ? (row.requestedBy ?? '') : '',
     row.designName ?? '',
     row.baseMaterialName ?? '',
@@ -407,9 +613,10 @@ export function orderExportMatrix(
     row.personInCharge ?? '',
     row.remarks ?? '',
     ORDER_STATUS_LABELS[row.status],
+    row.piId ? ORDER_STATUS_LABELS[row.unitStatus] : '',
   ]));
-  const total: (string | number)[] = columns.map((label) =>
-    label === 'S.No.' ? 'Total' : label === 'Quantity of Slabs' ? quantityTotal(rows) : '',
+  const total: (string | number)[] = columns.map((label, at) =>
+    at === 0 ? 'Total' : label === 'Quantity of Slabs' ? quantityTotal(rows) : '',
   );
   return { body, total };
 }

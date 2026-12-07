@@ -37,7 +37,7 @@ describe('Save and update performance (change 6, 1 Dec 2026)', () => {
         ['src/lib/chromia/server/actions/stockyard-edit.ts', /  refresh\(\);\n[^\n]*\n  returnAfterSave\(formData\);\n  return \{ savedAt: Date\.now\(\), saved \};\n\}/],
         ['src/lib/chromia/server/actions/trimming.ts', /  refresh\(\);\n[^\n]*\n  returnAfterSave\(formData\);\n  return \{ savedAt: Date\.now\(\), saved \};\n\}/],
         ['src/lib/chromia/server/actions/approved.ts', /returnAfterSave\(formData\);\n  return \{ savedAt: Date\.now\(\) \};/],
-        ['src/lib/chromia/server/actions/orders.ts', /returnAfterSave\(formData\);\n  return \{ savedAt: Date\.now\(\),/],
+        ['src/lib/chromia/server/actions/orders.ts', /returnAfterSave\(formData\);\n  return \{\n?\s*savedAt: Date\.now\(\),/],
       ];
       for (const [path, pattern] of tails) expect(read(path), path).toMatch(pattern);
       // Slab Entry: the three successful ends of the save; never where only the QC failed.

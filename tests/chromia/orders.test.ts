@@ -5,11 +5,15 @@ import { describe, expect, it } from 'vitest';
 
 import { navigation } from '@/lib/chromia/config/navigation';
 import {
+  countOrderUnits,
   deliveryStatusOf,
   descendingSerials,
   finishingChoiceOf,
+  groupedOrder,
+  groupOrders,
   hideCustomer,
   ORDER_DELIVERY_FIELDS,
+  ORDER_FORM_FIELDS,
   ORDER_EXPORT_COLUMNS,
   orderExportColumns,
   parseOrderSearch,
@@ -17,13 +21,22 @@ import {
   ORDER_OTHERS,
   orderExportMatrix,
   orderStatusOf,
+  orderUnitKey,
+  outlineLetter,
+  outlineNumber,
+  outlineRoman,
   parseCustomerSearch,
   parseOrderForm,
   parseOrderView,
+  PI_LABEL,
   printingChoiceOf,
   printingStatusLabel,
   quantityTotal,
+  referenceKey,
+  serialPreview,
   thicknessChoiceOf,
+  unitsLabel,
+  unitStatusOf,
 } from '@/lib/chromia/orders';
 import { toPlantDateInput } from '@/lib/chromia/plant-time';
 
@@ -75,6 +88,8 @@ describe('Orders — the form saves what is entered, and only the customer is re
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.values).toEqual({
+      // The PI / Reference Number (7 Dec 2026, change 2): optional — empty is no PI.
+      piNumber: null,
       customerName: 'Acme Tiles',
       requestedBy: null,
       designName: null,
@@ -156,15 +171,16 @@ describe('Orders — the page', () => {
     expect(page).toMatch(/\(\['completed', 'pending', 'printed', 'notPrinted'\] as const\)\.map\(\(kpi\) => \{/);
     expect(page).toMatch(/'Click to See Orders'/);
     // A slab KPI's list adds its slab total to the title (2 Dec 2026).
-    expect(page).toMatch(/title=\{KPI\[view\]\.slabs \? `\$\{ORDER_VIEW_LABELS\[view\]\} — \$\{counts\[view\]\} slabs` : ORDER_VIEW_LABELS\[view\]\}/);
+    // …and an order KPI's list its PIs (7 Dec 2026, change 2).
+    expect(page).toMatch(/title=\{KPI\[view\]\.slabs \? `\$\{ORDER_VIEW_LABELS\[view\]\} — \$\{counts\[view\]\} slabs` : `\$\{ORDER_VIEW_LABELS\[view\]\} — \$\{unitsLabel\(counts\[view\], /);
   });
 
   it('ORDERS has the columns asked for, in order, then Action after Status (19 Nov 2026)', () => {
     const head = table.slice(table.indexOf('<thead'), table.indexOf('</thead>'));
     const heads = [...head.matchAll(/<th className=\{[^>]+\}>([^<]+)<\/th>/g)].map((m) => m[1]);
+    // Customer Name heads its rows instead of a column since 7 Dec 2026 (change 2); S.No. is within the PI.
     expect(heads).toEqual([
       'S.No.',
-      'Customer Name',
       '{ORDER_INITIATED_BY_LABEL}',
       'Design Name',
       'Base Material Name',
@@ -186,7 +202,11 @@ describe('Orders — the page', () => {
   it('the form: nine Order Details, the DELIVERY STATUS heading, then its fields — Printing Completed? first (30 Nov 2026)', () => {
     const labels = [...form.matchAll(/<Field\s+(?:clearable\s+)?label=(?:"([^"]+)"|\{([A-Z_]+)\})/g)].map((m) => m[1] ?? m[2]);
     expect(labels).toEqual([
+      // The owner (7 Dec 2026, change 2): Customer Name alone at the top in the middle; the next line
+      // PI/Reference Number, its S.No., Order Initiated By.
       'Customer Name *',
+      'PI_LABEL',
+      'S.No.',
       'ORDER_INITIATED_BY_LABEL',
       'Design Name',
       'Base Material Name',
@@ -226,7 +246,8 @@ describe('Orders — kept apart from every slab workflow', () => {
     for (const file of orderFiles) {
       const src = read(file);
       const models = [...src.matchAll(/(?:prisma|tx)\.(\w+)\./g)].map((m) => m[1]);
-      expect(models.filter((m) => !['chromiaOrder', 'entryPhoto', 'chromiaAuditLog', '$transaction'].includes(m as string)), file).toEqual([]);
+      // chromiaOrderPi (7 Dec 2026, change 2): the PIs the orders are grouped under — Orders' own table.
+      expect(models.filter((m) => !['chromiaOrder', 'chromiaOrderPi', 'entryPhoto', 'chromiaAuditLog', '$transaction'].includes(m as string)), file).toEqual([]);
     }
   });
 
@@ -267,7 +288,9 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     expect(actions).toMatch(/if \(!full && !id\) return \{ error: 'The Chromia Operator login cannot enter a new order\./);
     // Only the Delivery Status is read from the operator's request, and only it is written.
     expect(actions).toMatch(/const readable = full \? ORDER_FORM_FIELDS : ORDER_DELIVERY_FIELDS;/);
-    expect(actions).toMatch(/const written = full \? values : deliveryStatusOf\(values\);/);
+    // The PI and its S.No. (7 Dec 2026) are written only for full access — the operator's save never moves an order.
+    expect(actions).toMatch(/const written = full \? \{ \.\.\.columns, \.\.\.placed \} : deliveryStatusOf\(values\);/);
+    expect(actions).toMatch(/if \(full && piNumber\) \{/);
     expect(actions).toMatch(/tx\.chromiaOrder\.update\(\{ where: \{ id: orderId \}, data: \{ \.\.\.written, \.\.\.photoIds, \.\.\.photoRemoved, updatedById: user\.id \} \}\)/);
   });
 
@@ -300,14 +323,19 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
       expect(table).toMatch(/operator=\{!full\}/);
       expect(table).toMatch(/canDelete=\{full\}/);
     }
-    expect(form).toMatch(/\{limited \? null : \(\n\s+<div className="grid[^"]*">\n\s+<Field clearable label="Customer Name \*"/);
+    expect(form).toMatch(/\{limited \? null : \(\n\s+<div className="grid[^"]*">\n\s+\{\/\* The owner \(7 Dec 2026, change 2\): Customer Name alone at the top[^\n]*\n[^\n]*\*\/\}\n\s+<Field clearable label="Customer Name \*" htmlFor="customerName" error=\{errors\?\.customerName\?\.\[0\]\} className=\{topMiddle\}>/);
+    // On a laptop it is the middle of the first line; the PI starts the next.
+    expect(form).toMatch(/const topMiddle = '[^']*lg:col-start-2[^']*';/);
+    expect(form).toMatch(/<Field clearable label=\{PI_LABEL\} htmlFor="piNumber" error=\{errors\?\.piNumber\?\.\[0\]\} className="lg:col-start-1">/);
+    expect(form.indexOf('<Field clearable label="Customer Name *"')).toBeLessThan(form.indexOf('>DELIVERY STATUS<'));
     expect(one).toMatch(/full \? loadCustomerNames\(\) : Promise\.resolve\(\[\]\)/);
     expect(one).toMatch(/limited=\{!full\}/);
   });
 
   it('ORDERS lists every order (no latest-ten limit) and searches by Design Name', () => {
     const repo = read('src/lib/chromia/server/repositories/order-repository.ts');
-    const list = repo.slice(repo.indexOf('export async function listOrders('), repo.indexOf('export async function searchOrdersByCustomer'));
+    const list = repo.slice(repo.indexOf('export async function listOrders('), repo.indexOf('export async function searchOrders('));
+    expect(list.length).toBeGreaterThan(0);
     expect(list).not.toMatch(/take:/);
     expect(list).toMatch(/designName: \{ contains: design, mode: 'insensitive' \}/);
     expect(page).toMatch(/listOrders\(\{ design: ordersDesign \}\)/);
@@ -315,7 +343,9 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
   });
 
   it('the operator\'s table: S.No., then Design Name, highlighted, which opens the order; no customer columns', () => {
-    expect(table).toMatch(/\{operator \? null : <th className=\{th\}>Customer Name<\/th>\}/);
+    // The customer is a group row (7 Dec 2026), never the operator's: its table is the PIs alone.
+    expect(table).toMatch(/\{operator \? null : \(\n\s+<tr data-order-customer=\{customer\.key\}/);
+    expect(table).toMatch(/const groups = groupOrders\(rows, \{ byCustomer: !operator \}\);/);
     expect(table).toMatch(/\{operator \? null : <th className=\{th\}>\{ORDER_INITIATED_BY_LABEL\}<\/th>\}/);
     expect(table).toMatch(/\{operator \? \(\n\s+<Link\n\s+href=\{open\(row\.id\)\}\n\s+data-design-link=""/);
     expect(table).toMatch(/\{canDelete \? <DeleteOrderButton /);
@@ -328,13 +358,15 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     expect(quantityTotal(rows)).toBe(25);
     expect(quantityTotal([])).toBe(0);
     const day = new Date('2026-11-19T00:00:00Z');
-    const order = (customerName: string, quantity: number | null) => ({
+    const order = (id: string, customerName: string, quantity: number | null) => ({
+      id, piId: null, piNumber: null, piSerial: null,
       customerName, requestedBy: null, designName: 'Tajvein', baseMaterialName: null, printingFileName: null, quantity,
       thicknessMm: 20, finishingType: null, requestedDeliveryDate: day, printingCompleted: false, actualDeliveryDate: null, personInCharge: null, remarks: null,
-      status: 'PENDING' as const,
+      status: 'PENDING' as const, unitStatus: 'PENDING' as const,
     });
-    const { body, total } = orderExportMatrix([order('Customer 1', 5), order('Customer 2', 11), order('', 9)], { thickness: (mm) => `${mm} mm`, day: () => '19 Nov 2026' });
-    expect(body.map((r) => [r[0], r[1], r[6]])).toEqual([[3, 'Customer 1', 5], [2, 'Customer 2', 11], [1, 'Customer not entered', 9]]);
+    const { body, total } = orderExportMatrix([order('o1', 'Customer 1', 5), order('o2', 'Customer 2', 11), order('o3', '', 9)], { thickness: (mm) => `${mm} mm`, day: () => '19 Nov 2026' });
+    const at = (label: (typeof ORDER_EXPORT_COLUMNS)[number]) => ORDER_EXPORT_COLUMNS.indexOf(label);
+    expect(body.map((r) => [r[at('Customer Name')], r[at('Quantity of Slabs')]])).toEqual([['Customer 1', 5], ['Customer 2', 11], ['Customer not entered', 9]]);
     expect(total[0]).toBe('Total');
     expect(total[ORDER_EXPORT_COLUMNS.indexOf('Quantity of Slabs')]).toBe(25);
     expect(body[0]).toHaveLength(ORDER_EXPORT_COLUMNS.length);
@@ -344,10 +376,13 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
 
   it('each KPI lists the very orders it counts', () => {
     const repo = read('src/lib/chromia/server/repositories/order-repository.ts');
-    expect(repo).toMatch(/prisma\.chromiaOrder\.count\(\{ where: \{ actualDeliveryDate: \{ not: null \} \} \}\)/);
-    expect(repo).toMatch(/listCompletedOrders[\s\S]{0,200}where: \{ actualDeliveryDate: \{ not: null \} \}/);
-    expect(repo).toMatch(/prisma\.chromiaOrder\.count\(\{ where: \{ actualDeliveryDate: null \} \}\)/);
-    expect(repo).toMatch(/listPendingOrders[\s\S]{0,200}where: \{ actualDeliveryDate: null \}/);
+    // By PI since 7 Dec 2026 (change 2): one condition for the list and its count — a PI pending while one design is.
+    expect(repo).toMatch(/pending: \{ OR: \[\{ piId: null, actualDeliveryDate: null \}, \{ piId: \{ in: pending \} \}\] \},/);
+    expect(repo).toMatch(/completed: \{ OR: \[\{ piId: null, actualDeliveryDate: \{ not: null \} \}, \{ piId: \{ not: null, notIn: pending \} \}\] \},/);
+    expect(repo).toMatch(/export async function listPendingOrders\(\): Promise<OrderRow\[\]> \{\n\s+return findRows\(\(await unitWhere\(\)\)\.pending\);/);
+    expect(repo).toMatch(/export async function listCompletedOrders\(\): Promise<OrderRow\[\]> \{\n\s+return findRows\(\(await unitWhere\(\)\)\.completed\);/);
+    expect(repo).toMatch(/where: \{ piId: \{ not: null \}, actualDeliveryDate: null \}/);
+    expect(repo).toMatch(/completed: pis\.length - pendingPis\.size \+ loneDone,\n\s+pending: pendingPis\.size \+ loneWaiting,/);
     expect(parseOrderView('completed')).toBe('completed');
     expect(parseOrderView('everything')).toBeNull();
   });
@@ -425,15 +460,19 @@ describe('Orders — the Chromia Operator manages Delivery Status only (30 Nov 2
     expect(operator).toEqual(ORDER_EXPORT_COLUMNS.filter((c) => c !== 'Customer Name' && c !== ORDER_INITIATED_BY_LABEL));
     const day = new Date('2026-11-30T00:00:00Z');
     const order = {
+      id: 'o1', piId: 'p1', piNumber: 'PI-7', piSerial: 1,
       customerName: 'Acme Tiles', requestedBy: 'Sales desk', designName: 'Tajvein', baseMaterialName: null, printingFileName: null, quantity: 7,
       thicknessMm: 20, finishingType: null, requestedDeliveryDate: day, printingCompleted: true, actualDeliveryDate: null, personInCharge: null, remarks: null,
-      status: 'PENDING' as const,
+      status: 'PENDING' as const, unitStatus: 'PENDING' as const,
     };
     const { body, total } = orderExportMatrix([order], { thickness: (mm) => `${mm} mm`, day: () => '30 Nov 2026' }, { withCustomer: false });
     expect(body[0]).toHaveLength(operator.length);
     expect(body[0]).not.toContain('Acme Tiles');
     expect(body[0]).not.toContain('Sales desk');
     expect(body[0]![operator.indexOf('Design Name')]).toBe('Tajvein');
+    // The PI and its S.No. are the operator's too (7 Dec 2026) — they name no customer.
+    expect(body[0]![operator.indexOf(PI_LABEL)]).toBe('PI-7');
+    expect(body[0]![operator.indexOf('S.No.')]).toBe(1);
     expect(total[operator.indexOf('Quantity of Slabs')]).toBe(7);
     expect(total).toHaveLength(operator.length);
   });
@@ -442,5 +481,147 @@ describe('Orders — the Chromia Operator manages Delivery Status only (30 Nov 2
     expect(parseOrderSearch('  Tajvein ')).toBe('Tajvein');
     expect(parseOrderSearch(['Taj', 'x'])).toBe('Taj');
     expect(parseOrderSearch('x'.repeat(300))).toHaveLength(100);
+  });
+});
+
+describe('Orders — Customer → PI/Reference Number → designs (7 Dec 2026, change 2)', () => {
+  const day = new Date('2026-12-07T00:00:00Z');
+  type Pi = { piId: string; piNumber: string; piSerial: number } | null;
+  const order = (id: string, customerName: string, pi: Pi, delivered = false, quantity: number | null = 1) => ({
+    id, customerName, piId: pi?.piId ?? null, piNumber: pi?.piNumber ?? null, piSerial: pi?.piSerial ?? null,
+    requestedBy: null, designName: `Design ${id}`, baseMaterialName: null, printingFileName: null, quantity,
+    thicknessMm: 20, finishingType: null, requestedDeliveryDate: null, printingCompleted: false,
+    actualDeliveryDate: delivered ? day : null, personInCharge: null, remarks: null,
+    status: delivered ? ('COMPLETED' as const) : ('PENDING' as const),
+  });
+  const a1 = (n: number): Pi => ({ piId: 'pi-a', piNumber: 'PI-A', piSerial: n });
+  const b1 = (n: number): Pi => ({ piId: 'pi-b', piNumber: 'PI-B', piSerial: n });
+  const otherA = (n: number): Pi => ({ piId: 'pi-a-of-b', piNumber: 'PI-A', piSerial: n });
+
+  it('a customer and a PI are found again in any case or spacing', () => {
+    expect(referenceKey('  PI-A ')).toBe('pi-a');
+    expect(referenceKey('Customer   A')).toBe(referenceKey('customer a'));
+    expect(referenceKey(null)).toBe('');
+  });
+
+  it('Order Initiated By is a pick-or-type dropdown of the names already entered — for the roles that see it', () => {
+    const form = read('src/app/chromia/orders/order-form.tsx');
+    expect(form).toMatch(/<ComboInput id="requestedBy" name="requestedBy" options=\{initiatorNames\} defaultValue=\{initial\.requestedBy\}/);
+    const repo = read('src/lib/chromia/server/repositories/order-repository.ts');
+    expect(repo).toMatch(/export async function loadInitiatorNames\(\): Promise<string\[\]> \{\n\s+const rows = await prisma\.chromiaOrder\.findMany\(\{ select: \{ requestedBy: true \}/);
+    for (const page of ['src/app/chromia/orders/page.tsx', 'src/app/chromia/orders/[id]/page.tsx']) {
+      expect(read(page), page).toMatch(/full \? loadInitiatorNames\(\) : Promise\.resolve\(\[\]\)/);
+      expect(read(page), page).toMatch(/initiatorNames=\{initiatorNames\}/);
+    }
+  });
+
+  it('the form: PI/Reference Number first and optional, spaces kept as one; the operator never sends it', () => {
+    expect(ORDER_FORM_FIELDS[0]).toBe('piNumber');
+    expect(ORDER_FORM_FIELDS[1]).toBe('customerName');
+    expect(ORDER_DELIVERY_FIELDS).not.toContain('piNumber');
+    const typed = parseOrderForm({ customerName: 'Acme', piNumber: '  PI   77 ' });
+    expect(typed.ok && typed.values.piNumber).toBe('PI 77');
+    const blank = parseOrderForm({ customerName: 'Acme', piNumber: '   ' });
+    expect(blank.ok && blank.values.piNumber).toBeNull();
+    expect(parseOrderForm({ customerName: 'Acme', piNumber: 'x'.repeat(61) }).ok).toBe(false);
+  });
+
+  it('Completed / Pending count each Customer + PI once: Completed only when every design is delivered', () => {
+    // Customer A: PI-A with three designs, two delivered — pending; PI-B, one design delivered — completed.
+    const rows = [order('1', 'Customer A', a1(1), true), order('2', 'Customer A', a1(2), true), order('3', 'Customer A', a1(3)), order('4', 'Customer A', b1(1), true)];
+    expect(countOrderUnits(rows)).toEqual({ completed: 1, pending: 1 });
+    expect(unitStatusOf(rows.slice(0, 3))).toBe('PENDING');
+    // The third design delivered: PI-A completes.
+    const done = rows.map((r) => (r.id === '3' ? { ...r, actualDeliveryDate: day } : r));
+    expect(countOrderUnits(done)).toEqual({ completed: 2, pending: 0 });
+    // Customer B's PI-A is its own unit, not Customer A's.
+    expect(countOrderUnits([...done, order('5', 'Customer B', otherA(1))])).toEqual({ completed: 2, pending: 1 });
+    // An order with no PI yet counts on its own — the existing orders, until they are given theirs.
+    expect(countOrderUnits([order('6', 'Customer C', null), order('7', 'Customer C', null, true)])).toEqual({ completed: 1, pending: 1 });
+    expect(orderUnitKey({ id: '6', piId: null })).toBe('order:6');
+    expect(orderUnitKey({ id: '1', piId: 'pi-a' })).toBe('pi:pi-a');
+    expect(unitStatusOf([])).toBe('PENDING');
+  });
+
+  it('groups the table (1) Customer → (i) PI → (a) designs by S.No.; a customer’s PI-less orders last', () => {
+    // Latest first, as the page reads them.
+    const rows = [
+      order('9', 'customer  a', a1(3)),
+      order('8', 'Customer B', otherA(1)),
+      order('7', 'Customer A', null),
+      order('6', 'Customer A', b1(1)),
+      order('5', 'Customer A', a1(1)),
+      order('4', 'Customer A', a1(2)),
+    ];
+    const groups = groupOrders(rows);
+    expect(groups.map((c) => c.customerName)).toEqual(['customer  a', 'Customer B']);
+    expect(groups[0]!.pis.map((pi) => pi.piNumber)).toEqual(['PI-A', 'PI-B', null]);
+    expect(groups[0]!.pis[0]!.rows.map((r) => r.piSerial)).toEqual([1, 2, 3]);
+    expect(groups[0]!.pis[2]!.rows.map((r) => r.id)).toEqual(['7']);
+    expect(groups[1]!.pis.map((pi) => pi.piId)).toEqual(['pi-a-of-b']);
+    // Every row exactly once.
+    expect(groupedOrder(rows).map((r) => r.id).sort()).toEqual(rows.map((r) => r.id).sort());
+    // The operator's table: no customer level — the PIs alone.
+    const operator = groupOrders(rows.map((r) => ({ ...r, customerName: '' })), { byCustomer: false });
+    expect(operator).toHaveLength(1);
+    expect(operator[0]!.pis.map((pi) => pi.piId)).toEqual(['pi-a', 'pi-a-of-b', 'pi-b', null]);
+  });
+
+  it('says what a PI count is made of while some orders have no PI yet', () => {
+    expect(unitsLabel(3, 0)).toBe('3 PIs');
+    expect(unitsLabel(1, 0)).toBe('1 PI');
+    expect(unitsLabel(3, 1)).toBe('2 PIs + 1 order without a PI');
+    expect(unitsLabel(27, 27)).toBe('27 orders without a PI');
+    expect(unitsLabel(0, 0)).toBe('0 PIs');
+  });
+
+  it('numbers customers (1), PIs (i), designs (a)', () => {
+    expect([1, 2, 10].map(outlineNumber)).toEqual(['(1)', '(2)', '(10)']);
+    expect([1, 4, 9, 14, 40].map(outlineRoman)).toEqual(['(i)', '(iv)', '(ix)', '(xiv)', '(xl)']);
+    expect([1, 2, 26, 27, 28].map(outlineLetter)).toEqual(['(a)', '(b)', '(z)', '(aa)', '(ab)']);
+  });
+
+  it('the form shows the S.No. the save will give: 1 for a new PI, the next for a known one, its own while it stays', () => {
+    const pis = [{ customerName: 'Customer A', number: 'PI-A', lastSerial: 3 }];
+    expect(serialPreview(pis, { customerName: 'Customer A', piNumber: 'PI-NEW' })).toEqual({ serial: 1, isNew: true });
+    expect(serialPreview(pis, { customerName: 'customer a', piNumber: ' pi-a ' })).toEqual({ serial: 4, isNew: false });
+    // Another customer's PI with the same number starts its own count.
+    expect(serialPreview(pis, { customerName: 'Customer B', piNumber: 'PI-A' })).toEqual({ serial: 1, isNew: true });
+    // An order already in PI-A keeps its S.No.; moved to another PI it takes that PI's next.
+    const current = { customerName: 'Customer A', piNumber: 'PI-A', piSerial: 2 };
+    expect(serialPreview(pis, { customerName: 'Customer A', piNumber: 'PI-A' }, current)).toEqual({ serial: 2, isNew: false });
+    expect(serialPreview(pis, { customerName: 'Customer A', piNumber: 'PI-B' }, current)).toEqual({ serial: 1, isNew: true });
+    expect(serialPreview(pis, { customerName: 'Customer A', piNumber: '' })).toEqual({ serial: null, isNew: false });
+  });
+
+  it('the Excel: Customer, PI, S.No. on every row, grouped as the table is, and the PI’s status', () => {
+    const rows = [order('3', 'Customer A', a1(2), true, 4), order('2', 'Customer B', null, false, 6), order('1', 'Customer A', a1(1), false, 5)].map((r) => ({
+      ...r,
+      unitStatus: r.piId ? ('PENDING' as const) : r.status,
+    }));
+    const { body, total } = orderExportMatrix(rows, { thickness: (mm) => `${mm} mm`, day: () => '7 Dec 2026' });
+    const at = (label: (typeof ORDER_EXPORT_COLUMNS)[number]) => ORDER_EXPORT_COLUMNS.indexOf(label);
+    expect(ORDER_EXPORT_COLUMNS.slice(0, 3)).toEqual(['Customer Name', PI_LABEL, 'S.No.']);
+    expect(body.map((r) => [r[at('Customer Name')], r[at(PI_LABEL)], r[at('S.No.')], r[at('Status')], r[at('PI Status')]])).toEqual([
+      ['Customer A', 'PI-A', 1, 'Pending', 'Pending'],
+      ['Customer A', 'PI-A', 2, 'Order Completed', 'Pending'],
+      ['Customer B', '', '', 'Pending', ''],
+    ]);
+    expect(total[0]).toBe('Total');
+    expect(total[at('Quantity of Slabs')]).toBe(15);
+  });
+
+  it('S.No. is given in the save’s own transaction, one statement, unique per PI', () => {
+    const repo = read('src/lib/chromia/server/repositories/order-repository.ts');
+    expect(repo).toMatch(/ON CONFLICT \("customer_key", "number_key"\)\n\s+DO UPDATE SET "last_serial" = "chromia_order_pi"\."last_serial" \+ 1/);
+    expect(repo).toMatch(/RETURNING "id", "last_serial"/);
+    const actions = read('src/lib/chromia/server/actions/orders.ts');
+    expect(actions).toMatch(/: await allocatePiSerial\(tx, values\.customerName, piNumber\);/);
+    const sql = read('prisma/migrations/0017_order_pi_reference/migration.sql');
+    expect(sql).toMatch(/CREATE UNIQUE INDEX "chromia_order_pi_id_pi_serial_key" ON "chromia_order"\("pi_id", "pi_serial"\);/);
+    expect(sql).toMatch(/CREATE UNIQUE INDEX "chromia_order_pi_customer_key_number_key_key" ON "chromia_order_pi"\("customer_key", "number_key"\);/);
+    // Existing orders keep everything: the migration only adds.
+    expect(sql).not.toMatch(/\bDROP\b|DELETE FROM|^\s*UPDATE\b/m);
+    expect(sql).toMatch(/ON DELETE RESTRICT/);
   });
 });

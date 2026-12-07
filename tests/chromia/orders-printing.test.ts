@@ -64,7 +64,9 @@ describe('Orders — Total Printing Completed and Total Not Printing (change 3, 
     expect(repo).toMatch(/notPrinted: \{ actualDeliveryDate: null, OR: \[\{ printingCompleted: false \}, \{ printingCompleted: null \}\] \},/);
     // Each card counts the slabs of exactly its list's rows.
     expect(repo).toMatch(/prisma\.chromiaOrder\.aggregate\(\{ where, _sum: \{ quantity: true \}, _count: \{ _all: true \} \}\)/);
-    expect(repo).toMatch(/const rows = await prisma\.chromiaOrder\.findMany\(\{ where: PRINTING_WHERE\[view\], orderBy: LATEST_FIRST \}\);/);
+    // Through findRows since 7 Dec 2026 (change 2): the same rows, each with its PI.
+    expect(repo).toMatch(/return findRows\(PRINTING_WHERE\[view\]\);/);
+    expect(repo).toMatch(/prisma\.chromiaOrder\.findMany\(\{ where, include: WITH_PI, orderBy: LATEST_FIRST \}\)/);
   });
 
   it('both roles see the four KPIs, clickable, with their slab and order counts; the table and Excel show the same Printing Status', () => {

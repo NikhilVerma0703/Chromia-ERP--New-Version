@@ -13,8 +13,8 @@ import { AppError, ErrorCode, isAppError } from '@/lib/chromia/errors';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/tier';
 import { currentUser } from '@/lib/rbac';
 import { createLogger } from '@/lib/chromia/logger';
-import { deliveryStatusOf, ORDER_DELIVERY_FIELDS, ORDER_FORM_FIELDS, parseOrderForm } from '@/lib/chromia/orders';
-import { ORDER_PHOTO_MODEL } from '@/lib/chromia/server/repositories/order-repository';
+import { deliveryStatusOf, ORDER_DELIVERY_FIELDS, ORDER_FORM_FIELDS, parseOrderForm, referenceKey } from '@/lib/chromia/orders';
+import { allocatePiSerial, ORDER_PHOTO_MODEL, piKeysOf } from '@/lib/chromia/server/repositories/order-repository';
 
 const log = createLogger('orders');
 
@@ -24,6 +24,9 @@ export interface OrderFormState {
   /** Set once the order is stored — a new entry then empties the form. */
   savedAt?: number;
   savedCustomer?: string;
+  /** The PI the order was saved under, and its S.No. there (7 Dec 2026). */
+  savedPi?: string;
+  savedSerial?: number;
 }
 
 /** The photo formats the editor saves, recognised by their first bytes. */
@@ -51,7 +54,17 @@ async function readPhoto(value: FormDataEntryValue | null): Promise<Photo | null
 /**
  * Save an order (Orders, 17 Nov 2026) — a new one, or the one named by `id`.
  *
- * Only the customer's name is required. A new Reference Photo comes as two
+ * Only the customer's name is required.
+ *
+ * PI / REFERENCE NUMBER (7 Dec 2026, change 2): entered, the order is saved
+ * under that PI of its customer — found in any case or spacing, or created
+ * the first time — with the PI's next S.No. (allocatePiSerial: 1 for a new
+ * PI, then 2, 3 …, one statement, safe when two are saved at once). An order
+ * that stays in its PI keeps its S.No.; one moved to another PI or customer
+ * (an existing order given its PI, a corrected PI) takes the next S.No. there;
+ * an order whose PI is emptied leaves its PI. Nothing else of the order moves.
+ *
+ * A new Reference Photo comes as two
  * files, the original and the annotated copy; both are stored in entry_photo
  * against the order, and any photo it had before is replaced. Nothing outside
  * chromia_order and its photos is read or written.
@@ -85,9 +98,10 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
   const pair = original || edited ? { original: (original ?? edited) as Photo, edited: (edited ?? original) as Photo } : null;
 
   const values = parsed.values;
-  // What this save writes: every field, or — the operator's — the Delivery Status alone.
-  const written = full ? values : deliveryStatusOf(values);
+  // The PI number is not a column: the save finds the PI it names (below).
+  const { piNumber, ...columns } = values;
   let customer = values.customerName;
+  let placed: { piId: string | null; piSerial: number | null } = { piId: null, piSerial: null };
 
   try {
     const user = await requireActingUser();
@@ -96,6 +110,15 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
       if (id && !before) throw new Error('This order no longer exists. Reload the page.');
       // Not the operator's to set or see: the order keeps its own customer (for the audit row).
       if (!full) customer = before?.customerName ?? '';
+
+      // Its PI and S.No. (7 Dec 2026) — the roles that enter orders only; the operator's save leaves them as they are.
+      if (full && piNumber) {
+        const now = await piKeysOf(tx, before?.piId ?? null);
+        const stays = Boolean(before?.piSerial) && now?.customerKey === referenceKey(values.customerName) && now?.numberKey === referenceKey(piNumber);
+        placed = stays ? { piId: before!.piId, piSerial: before!.piSerial } : await allocatePiSerial(tx, values.customerName, piNumber);
+      }
+      // What this save writes: every field with its PI, or — the operator's — the Delivery Status alone.
+      const written = full ? { ...columns, ...placed } : deliveryStatusOf(values);
 
       const orderId = before?.id ?? randomUUID();
       let photoIds: { photoOriginalId: string; photoEditedId: string } | null = null;
@@ -134,7 +157,7 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
       if (before) {
         await tx.chromiaOrder.update({ where: { id: orderId }, data: { ...written, ...photoIds, ...photoRemoved, updatedById: user.id } });
       } else {
-        await tx.chromiaOrder.create({ data: { id: orderId, ...values, ...photoIds, createdById: user.id, updatedById: user.id } });
+        await tx.chromiaOrder.create({ data: { id: orderId, ...columns, ...placed, ...photoIds, createdById: user.id, updatedById: user.id } });
       }
       await tx.chromiaAuditLog.create({
         data: {
@@ -144,6 +167,7 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
           userId: user.id,
           changes: {
             customerName: customer,
+            ...(full ? { piNumber, piSerial: placed.piSerial } : {}),
             delivered: written.actualDeliveryDate !== null,
             newPhoto: pair !== null,
             ...(removing ? { photoRemoved: true } : {}),
@@ -152,7 +176,7 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
         },
       });
     });
-    log.info({ customer, edit: Boolean(id), deliveryStatusOnly: !full }, 'Order saved');
+    log.info({ customer, pi: full ? piNumber : undefined, serial: placed.piSerial, edit: Boolean(id), deliveryStatusOnly: !full }, 'Order saved');
   } catch (error) {
     if (isAppError(error) || error instanceof Error) return { error: error.message };
     throw error;
@@ -162,7 +186,12 @@ export async function saveOrderAction(_previous: OrderFormState, formData: FormD
   if (id) revalidatePath(`${APP_ROUTES.orders}/${id}`);
   // An order opened to change goes back to Orders in this same round trip (change 6).
   returnAfterSave(formData);
-  return { savedAt: Date.now(), savedCustomer: full ? values.customerName : undefined };
+  return {
+    savedAt: Date.now(),
+    savedCustomer: full ? values.customerName : undefined,
+    savedPi: full && piNumber ? piNumber : undefined,
+    savedSerial: full && placed.piSerial ? placed.piSerial : undefined,
+  };
 }
 
 export interface OrderDeleteState {
@@ -199,6 +228,9 @@ export async function deleteOrderAction(_previous: OrderDeleteState, formData: F
           userId: user.id,
           changes: {
             customerName: order.customerName,
+            // Its PI keeps its numbering: the S.No. is not given to another order (7 Dec 2026).
+            piId: order.piId,
+            piSerial: order.piSerial,
             designName: order.designName,
             quantity: order.quantity,
             delivered: order.actualDeliveryDate !== null,

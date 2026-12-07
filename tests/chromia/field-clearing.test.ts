@@ -38,7 +38,8 @@ describe('Clear on every editable field of the Edit forms (change 4, 1 Dec 2026)
       'trimChoice', 'trimFrom', 'trimTo', 'sentDate', 'receivedDate', 'productionDate', 'batchNo', 'slabNo', 'baseMaterial', 'fileName', 'thicknessCm', 'inTime', 'slabRemarks',
     ]);
     expect(clearableIds(read('src/app/chromia/orders/order-form.tsx'))).toEqual([
-      'customerName', 'requestedBy', 'designName', 'baseMaterialName', 'printingFileName', 'quantity', 'thickness', 'finishing',
+      // Customer Name, then PI/Reference Number (7 Dec 2026, change 2); its S.No. is given, not typed — no Clear.
+      'customerName', 'piNumber', 'requestedBy', 'designName', 'baseMaterialName', 'printingFileName', 'quantity', 'thickness', 'finishing',
       // Printing Completed? is Yes or No, No by default (2 Dec 2026, change 4): no Clear — choose No.
       'requestedDeliveryDate', 'actualDeliveryDate', 'personInCharge', 'remarks',
     ]);

@@ -32,7 +32,7 @@ import {
 import { physicalSlabWhere } from '@/lib/chromia/server/repositories/physical-slabs';
 import { listTrimmingRecords, trimmingPlaceSlabIds } from '@/lib/chromia/server/repositories/trimming-repository';
 import { countOrders, listOrders, listOrdersInView } from '@/lib/chromia/server/repositories/order-repository';
-import { printingKpiOf, quantityTotal } from '@/lib/chromia/orders';
+import { countOrderUnits, orderUnitKey, printingKpiOf, quantityTotal, referenceKey, unitStatusOf } from '@/lib/chromia/orders';
 
 /**
  * THE CHROMIA CONSISTENCY AUDIT (28 Oct 2026, change 10).
@@ -393,9 +393,31 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
     listOrdersInView('printed'),
     listOrdersInView('notPrinted'),
   ]);
-  same('Orders: Completed + Pending = every order', allOrders.length, orderCounts.completed + orderCounts.pending);
-  same('Orders: Completed card = its rows', orderCounts.completed, completedOrders.length);
-  same('Orders: Pending card = its rows', orderCounts.pending, pendingOrders.length);
+  // PI-based (the owner, 7 Dec 2026): each PI once, an order with no PI on its own.
+  const unitsIn = (rows: typeof allOrders) => new Set(rows.map(orderUnitKey)).size;
+  same('Orders: Completed + Pending = every PI (an order without one on its own)', unitsIn(allOrders), orderCounts.completed + orderCounts.pending);
+  same('Orders: Completed / Pending = the PI rule over every order', JSON.stringify(countOrderUnits(allOrders)), JSON.stringify({ completed: orderCounts.completed, pending: orderCounts.pending }));
+  same('Orders: Completed card = the PIs of its rows', orderCounts.completed, unitsIn(completedOrders));
+  same('Orders: Pending card = the PIs of its rows', orderCounts.pending, unitsIn(pendingOrders));
+  same('Orders: Completed + Pending lists = every order, each once', allOrders.length, completedOrders.length + pendingOrders.length);
+  same('Orders: the cards’ orders without a PI = the orders without one', orderCounts.completedWithoutPi + orderCounts.pendingWithoutPi, allOrders.filter((o) => !o.piId).length);
+  same('Orders: Completed card’s order count = its rows', orderCounts.completedOrders, completedOrders.length);
+  same('Orders: Pending card’s order count = its rows', orderCounts.pendingOrders, pendingOrders.length);
+  const unitsOf = new Map<string, typeof allOrders>();
+  for (const order of allOrders) unitsOf.set(orderUnitKey(order), [...(unitsOf.get(orderUnitKey(order)) ?? []), order]);
+  none('Orders: a Completed PI has every design delivered', completedOrders.filter((o) => unitStatusOf(unitsOf.get(orderUnitKey(o))!) !== 'COMPLETED').map((o) => o.id));
+  none('Orders: a Pending PI has a design not delivered', pendingOrders.filter((o) => unitStatusOf(unitsOf.get(orderUnitKey(o))!) !== 'PENDING').map((o) => o.id));
+  none('Orders: every row shows its PI’s status', allOrders.filter((o) => o.unitStatus !== unitStatusOf(unitsOf.get(orderUnitKey(o))!)).map((o) => o.id));
+  // The PIs themselves: one S.No. per order, never shared, the counter in step, the PI's customer the order's.
+  const pis = await prisma.chromiaOrderPi.findMany({ select: { id: true, customerKey: true, lastSerial: true } });
+  const piById = new Map(pis.map((pi) => [pi.id, pi]));
+  none('Orders: an order in a PI has its S.No.; one without a PI has none', allOrders.filter((o) => Boolean(o.piId) !== (o.piSerial !== null)).map((o) => o.id));
+  none(
+    'Orders: S.No. is unique within a PI',
+    allOrders.filter((o, i) => o.piId && allOrders.findIndex((x) => x.piId === o.piId && x.piSerial === o.piSerial) !== i).map((o) => o.id),
+  );
+  none('Orders: a PI’s next S.No. is past every one it gave', allOrders.filter((o) => o.piId && (o.piSerial ?? 0) > (piById.get(o.piId)?.lastSerial ?? -1)).map((o) => o.id));
+  none('Orders: an order’s PI is its customer’s', allOrders.filter((o) => o.piId && piById.get(o.piId)?.customerKey !== referenceKey(o.customerName)).map((o) => o.id));
   same('Orders: Total Printing Completed = the slabs of its rows', orderCounts.printed, quantityTotal(printedOrders));
   same('Orders: Total Not Printing = the slabs of its rows', orderCounts.notPrinted, quantityTotal(notPrintedOrders));
   same('Orders: Printing Completed + Not Printing = every order’s slabs', quantityTotal(allOrders), orderCounts.printed + orderCounts.notPrinted);

@@ -955,6 +955,113 @@ async function main() {
   await printingStep('Orders (admin): that order deleted', async () =>
     deleteOrderAction({}, form({ id: (await orderNamed(dDesign))!.id })), { pending: -1, notPrinted: -7, notPrintedOrders: -1 });
 
+  // ── Orders: Customer → PI/Reference Number → designs (7 Dec 2026, change 2) ──
+  // Total Completed / Pending Orders count each Customer + PI once — Completed only
+  // when every design of it is delivered; an order with no PI on its own. S.No. is
+  // per PI, given in the save, never reused.
+  const uk = async () => {
+    const c = await countOrders();
+    return { completed: c.completed, pending: c.pending, completedOrders: c.completedOrders, pendingOrders: c.pendingOrders };
+  };
+  type Uk = Awaited<ReturnType<typeof uk>>;
+  const piStep = async (what: string, run: () => Promise<unknown>, want: Partial<Uk>) => {
+    const before = await uk();
+    await step(what, async () => {
+      const result = (await run()) as { error?: string; fieldErrors?: unknown } | undefined;
+      return result && (result.error || result.fieldErrors) ? result : undefined;
+    });
+    const after = await uk();
+    const moved = Object.fromEntries(Object.entries(after).map(([k, v]) => [k, v - before[k as keyof Uk]]).filter(([, v]) => v !== 0));
+    expect(`Orders KPIs after "${what}"`, moved, want);
+  };
+  const custA = `WF${RUN} PI Customer A`;
+  const custB = `WF${RUN} PI Customer B`;
+  const piA = `WF${RUN}-PI-A`;
+  const piB = `WF${RUN}-PI-B`;
+  const piC = `WF${RUN}-PI-C`;
+  const piDesign = (k: string) => `WF${RUN} PI Design ${k}`;
+  const piOrder = (k: string, customerName: string, piNumber: string) =>
+    saveOrderAction({}, form({ customerName, piNumber, designName: piDesign(k), quantity: '2' }));
+  const piRow = (k: string) => prisma.chromiaOrder.findFirst({ where: { designName: piDesign(k) }, include: { pi: true } });
+  const placeOf = async (k: string) => {
+    const o = await piRow(k);
+    return o ? [o.customerName, o.pi?.number ?? null, o.piSerial] : null;
+  };
+  // An Edit sends the whole form back: every field as it is, then the change.
+  const piEdit = async (k: string, patch: Record<string, string>) => {
+    const o = (await piRow(k))!;
+    return saveOrderAction({}, form({
+      id: o.id, customerName: o.customerName, piNumber: o.pi?.number ?? '', designName: o.designName ?? '', quantity: String(o.quantity ?? ''),
+      actualDeliveryDate: o.actualDeliveryDate ? toPlantDateInput(o.actualDeliveryDate) : '', ...patch,
+    }));
+  };
+  const piStart = await uk();
+  runAs({});
+  await piStep('Orders PI (admin): Customer A, a new PI/Reference Number, Design 1 — S.No. 1; one pending PI', async () => {
+    const saved = await piOrder('1', custA, piA);
+    expect('…the save names its PI and S.No.', [saved.savedPi, saved.savedSerial], [piA, 1]);
+    return saved;
+  }, { pending: 1, pendingOrders: 1 });
+  await piStep('…Designs 2 and 3 under it, the PI typed in another case and spacing — S.No. 2 and 3, still one PI', async () => {
+    const two = await piOrder('2', custA, `  ${piA.toLowerCase()} `);
+    return two.error || two.fieldErrors ? two : piOrder('3', custA, piA);
+  }, { pendingOrders: 2 });
+  expect('…Customer A → PI-A → S.No. 1, 2, 3', [await placeOf('1'), await placeOf('2'), await placeOf('3')], [[custA, piA, 1], [custA, piA, 2], [custA, piA, 3]]);
+  expect('…one PI saved for it, offered from now on', await prisma.chromiaOrderPi.count({ where: { customerKey: custA.toLowerCase() } }), 1);
+  await piStep('…PI-B for the same customer — numbered on its own: S.No. 1', () => piOrder('4', custA, piB), { pending: 1, pendingOrders: 1 });
+  await piStep('…Customer B with the same PI number — a PI of its own, S.No. 1', () => piOrder('5', custB, piA), { pending: 1, pendingOrders: 1 });
+  expect('…S.No. 1 each; Customer B\'s PI-A is not Customer A\'s', [await placeOf('4'), await placeOf('5'), (await piRow('5'))?.piId === (await piRow('1'))?.piId],
+    [[custA, piB, 1], [custB, piA, 1], false]);
+  await piStep('…Designs 1 and 2 of PI-A delivered — the PI stays pending: Design 3 is not', async () => {
+    const one = await piEdit('1', { actualDeliveryDate: TODAY });
+    return one.error || one.fieldErrors ? one : piEdit('2', { actualDeliveryDate: TODAY });
+  }, {});
+  const piDesignsIn = async (view: 'pending' | 'completed') =>
+    (await listOrdersInView(view)).map((o) => o.designName).filter((d) => d?.startsWith(`WF${RUN} PI Design`)).sort();
+  expect('…Total Pending Orders lists every design of a pending PI, the delivered ones too', await piDesignsIn('pending'), ['1', '2', '3', '4', '5'].map(piDesign));
+  runAs(OPERATOR);
+  await piStep('Orders PI (Chromia Operator): Design 3 delivered — every design of PI-A delivered, the PI completed', async () =>
+    saveOrderAction({}, form({ id: (await piRow('3'))!.id, actualDeliveryDate: TODAY, piNumber: 'FORGED', customerName: 'Forged' })),
+  { completed: 1, pending: -1, completedOrders: 3, pendingOrders: -3 });
+  expect('…the operator\'s request moved nothing: customer, PI and S.No. kept', await placeOf('3'), [custA, piA, 3]);
+  expect('…Total Completed Orders lists PI-A\'s three designs', await piDesignsIn('completed'), ['1', '2', '3'].map(piDesign));
+  runAs({});
+  await piStep('Orders PI (admin): an order entered without a PI, as every order before 7 Dec — counted on its own', () =>
+    saveOrderAction({}, form({ customerName: custA, designName: piDesign('6'), quantity: '1' })), { pending: 1, pendingOrders: 1 });
+  expect('…no PI, no S.No.', await placeOf('6'), [custA, null, null]);
+  await piStep('…edited to add PI-B — it joins PI-B as S.No. 2: one unit fewer', () => piEdit('6', { piNumber: piB }), { pending: -1 });
+  expect('…in PI-B, S.No. 2', await placeOf('6'), [custA, piB, 2]);
+  await piStep('…Design 4 moved to Customer B — a PI-B of Customer B, S.No. 1; Customer A\'s PI-B keeps Design 6', () => piEdit('4', { customerName: custB }), { pending: 1 });
+  expect('…moved, and the other kept', [await placeOf('4'), await placeOf('6')], [[custB, piB, 1], [custA, piB, 2]]);
+  const together = ['C1', 'C2', 'C3', 'C4', 'C5'];
+  await piStep('…five orders saved at the same moment under one new PI — S.No. 1 to 5, none repeated', async () => {
+    const all = await Promise.all(together.map((k) => piOrder(k, custA, piC)));
+    return all.find((r) => r.error || r.fieldErrors);
+  }, { pending: 1, pendingOrders: 5 });
+  expect('…S.No. 1 to 5', (await prisma.chromiaOrder.findMany({ where: { designName: { in: together.map(piDesign) } }, select: { piSerial: true } })).map((o) => o.piSerial).sort(), [1, 2, 3, 4, 5]);
+  await piStep('…S.No. 3 deleted — its number is not given again: the next order is S.No. 6', async () => {
+    const third = await prisma.chromiaOrder.findFirst({ where: { designName: { in: together.map(piDesign) }, piSerial: 3 } });
+    const gone = await deleteOrderAction({}, form({ id: third!.id }));
+    return gone.error ? gone : piOrder('C6', custA, piC);
+  }, {});
+  expect('…S.No. 6', await placeOf('C6'), [custA, piC, 6]);
+  await piStep('…the PI cleared on an order — it leaves PI-C and counts on its own', () => piEdit('C6', { piNumber: '' }), { pending: 1 });
+  expect('…no PI, no S.No.', await placeOf('C6'), [custA, null, null]);
+  expect('…each save and its PI in the audit log', await prisma.chromiaAuditLog.count({ where: { entity: 'Order', action: 'CREATE', changes: { path: ['piNumber'], equals: piA } } }), 3);
+  await step('Orders PI (admin): every one of these orders deleted, and their PIs', async () => {
+    for (const o of await prisma.chromiaOrder.findMany({ where: { designName: { startsWith: `WF${RUN} PI Design` } }, select: { id: true } })) {
+      const gone = await deleteOrderAction({}, form({ id: o.id }));
+      if (gone.error) return gone;
+    }
+    await prisma.chromiaOrderPi.deleteMany({ where: { customerKey: { startsWith: `wf${RUN} pi customer` } } });
+    return undefined;
+  });
+  expect('…the Completed / Pending KPIs back where they were', await uk(), piStart);
+  expect('…no workflow order or PI left', [
+    await prisma.chromiaOrder.count({ where: { designName: { startsWith: `WF${RUN} PI` } } }),
+    await prisma.chromiaOrderPi.count({ where: { customerKey: { startsWith: `wf${RUN}` } } }),
+  ], [0, 0]);
+
   // ── Clearing a value entered by mistake (change 4, 1 Dec 2026) ─────────
   // As the Chromia Operator: every step below is theirs to do.
   runAs(OPERATOR);

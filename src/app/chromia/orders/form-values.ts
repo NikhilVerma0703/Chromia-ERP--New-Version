@@ -12,6 +12,8 @@ export function orderFormValues(order: OrderRow): OrderFormValues {
   const finishing = finishingChoiceOf(order.finishingType);
   return {
     id: order.id,
+    piNumber: order.piNumber ?? '',
+    piSerial: order.piSerial,
     customerName: order.customerName,
     requestedBy: order.requestedBy ?? '',
     designName: order.designName ?? '',

@@ -25,8 +25,9 @@ export const runtime = 'nodejs';
 
 /** The bands the downloads use, per column. */
 const GROUP: Record<(typeof ORDER_EXPORT_COLUMNS)[number], ExportColumn['group']> = {
-  'S.No.': 'identity',
   'Customer Name': 'identity',
+  'PI/Reference Number': 'identity',
+  'S.No.': 'identity',
   'Order Initiated By': 'identity',
   'Design Name': 'product',
   'Base Material Name': 'product',
@@ -40,12 +41,15 @@ const GROUP: Record<(typeof ORDER_EXPORT_COLUMNS)[number], ExportColumn['group']
   'Person In-Charge Name': 'state',
   Remarks: 'state',
   Status: 'outcome',
+  'PI Status': 'outcome',
 };
 
 /**
  * Orders → Pending or Completed Orders, as an Excel workbook (19 Nov 2026):
  * exactly the list the KPI shows (listOrdersInView — the condition it counts),
- * in its order and with its S.No., and the Total of Quantity of Slabs.
+ * in the grouped table's order — customer, PI/Reference Number, S.No. within
+ * the PI (7 Dec 2026) — with the PI's status, and the Total of Quantity of
+ * Slabs.
  *
  * Every Chromia login's (30 Nov 2026 — the Dashboard is the Chromia
  * Operator's too; it was refused to the operator from 19 Nov). The operator's

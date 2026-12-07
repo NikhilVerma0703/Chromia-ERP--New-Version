@@ -7,7 +7,7 @@ import { SectionCard } from '@/components/chromia/ui/form';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/access';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { NO_CUSTOMER_LABEL, ORDER_STATUS_LABELS } from '@/lib/chromia/orders';
-import { loadCustomerNames, loadOrder } from '@/lib/chromia/server/repositories/order-repository';
+import { loadCustomerNames, loadInitiatorNames, loadOrder, loadPiReferences } from '@/lib/chromia/server/repositories/order-repository';
 import { loadBaseMaterialNames, loadDesignFileNames } from '@/lib/chromia/server/services/operator-service';
 import { requirePageUser } from '@/lib/pageUser';
 
@@ -30,9 +30,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const user = await requirePageUser();
   const full = chromiaHasFullOrderAccess(user);
   const { id } = await params;
-  const [order, customerNames, baseMaterials, fileNames] = await Promise.all([
+  const [order, customerNames, initiatorNames, piReferences, baseMaterials, fileNames] = await Promise.all([
     loadOrder(id),
     full ? loadCustomerNames() : Promise.resolve([]),
+    full ? loadInitiatorNames() : Promise.resolve([]),
+    full ? loadPiReferences() : Promise.resolve([]),
     full ? loadBaseMaterialNames() : Promise.resolve([]),
     full ? loadDesignFileNames() : Promise.resolve([]),
   ]);
@@ -43,7 +45,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       <PageHeader
         eyebrow="Orders"
         title={full ? order.customerName || NO_CUSTOMER_LABEL : order.designName || 'Order'}
-        description={ORDER_STATUS_LABELS[order.status]}
+        // Its PI and S.No. (7 Dec 2026), for every role — the operator's too: a PI carries no customer.
+        description={[order.piNumber ? `${order.piNumber} · S.No. ${order.piSerial}` : null, ORDER_STATUS_LABELS[order.status]].filter(Boolean).join(' · ')}
         actions={
           <Link
             href={APP_ROUTES.orders}
@@ -59,6 +62,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           // The operator's form carries no customer, not even in hidden fields.
           order={full ? orderFormValues(order) : { ...orderFormValues(order), customerName: '', requestedBy: '' }}
           customerNames={customerNames}
+          initiatorNames={initiatorNames}
+          piReferences={piReferences}
           baseMaterials={baseMaterials}
           fileNames={fileNames}
           limited={!full}

@@ -1342,6 +1342,15 @@ model ChromiaTrimmingAttempt {
 model ChromiaOrder {
   id String @id @default(uuid())
 
+  /// PI / Reference Number (7 Dec 2026, change 2): the customer's PI this
+  /// order (one design) belongs to — null for an order entered before PIs, or
+  /// without one yet. Its customer is the order's customer.
+  piId     String?         @map("pi_id")
+  pi       ChromiaOrderPi? @relation(fields: [piId], references: [id], onDelete: Restrict)
+  /// S.No. within its PI: 1 for the PI's first order, then 2, 3 … — never
+  /// reused, never reset (ChromiaOrderPi.lastSerial).
+  piSerial Int?            @map("pi_serial")
+
   // Order Details
   customerName     String  @map("customer_name")
   requestedBy      String? @map("requested_by")
@@ -1371,9 +1380,35 @@ model ChromiaOrder {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  @@unique([piId, piSerial])
   @@index([createdAt])
   @@index([actualDeliveryDate])
+  @@index([piId])
   @@map("chromia_order")
+}
+
+/// A PI / Reference Number (7 Dec 2026, change 2): one customer's PI, holding
+/// one order per design. Found again by its customer and number in any case
+/// and spacing (the keys); saved the first time it is entered, and offered on
+/// the Order Entry form from then on. lastSerial is the S.No. its latest order
+/// took — the next order under it takes lastSerial + 1, in one statement, so
+/// two orders saved at the same moment never share a number.
+model ChromiaOrderPi {
+  id           String @id @default(uuid())
+  /// The customer, as first entered with this PI.
+  customerName String @map("customer_name")
+  customerKey  String @map("customer_key")
+  number       String
+  numberKey    String @map("number_key")
+  lastSerial   Int    @default(0) @map("last_serial")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  orders ChromiaOrder[]
+
+  @@unique([customerKey, numberKey])
+  @@map("chromia_order_pi")
 }
 
 /// One run of the historical Excel register importer (e.g. "PRO MAY").

@@ -9,6 +9,7 @@ one commit per change.
 | # | Change | State |
 |---|--------|-------|
 | 1 | Recalibration and Trimming: Current Status in the Received and Available drill-downs ("— Reprinting Awaiting" / "— QC Awaiting"); Available Slabs after Trimming = Received − reprinted (23 → 11 on the live data) | Done |
+| 2 | Orders: PI/Reference Number first (searchable, reusable), automatic S.No. per PI, ORDERS grouped Customer → PI → designs, Total Completed / Pending Orders counted per Customer + PI | Done |
 
 Each change has the same headings as the earlier rounds' notes.
 
@@ -111,4 +112,86 @@ Each change has the same headings as the earlier rounds' notes.
   - **Available Slabs after Trimming = 11** (the 11 slabs trimmed without design printing), each reading "Received from Trimming (…) — Reprinting Awaiting".
   - **Received from Trimming stays 23**, the 12 from the line reading "— QC Awaiting".
   - Recalibration stays 265 / 265. A slab reads "Received from the Nth Time Recalibration — QC Awaiting" once it is reprinted.
+- `npm run audit:chromia` on production should pass every check.
+
+---
+
+### Change #2: Orders — Customer, PI/Reference Number, S.No. and PI-based KPIs
+
+#### Requirement (as given, condensed)
+
+> **1. Order Entry layout.** Replace Customer Name with **PI/Reference Number** as the first field; move Customer Name to the middle/top; keep every other field in its order. Both are searchable dropdowns: a new value can be typed and is saved for reuse, earlier values are offered, and one Customer + PI can hold several design orders (Customer A → PI-A → Design 1, 2, 3).
+>
+> **2. Automatic S.No.** immediately after the PI field: 1 for a new PI, then 2, 3 … for each further design under it. Independent per PI, even for the same customer. Never resets. Reliable when orders are entered at the same moment.
+>
+> **3. ORDERS grouped:** (1) Customer → (i) PI → (a) one row per design, with all its columns. The customer and the PI are shown once. Several PIs per customer, several designs per PI. Sorting, searching, editing and filtering keep working.
+>
+> **4. Total Completed / Total Pending Orders** count **unique Customer + PI combinations**. Completed only when every design of the PI has its Actual Delivery Date; Pending while any design has none.
+>
+> **5. Existing orders:** apply to all of them. The owner will enter their PIs on the main site after deployment, so an existing order must be editable to add its PI and join the right group, with the KPIs recalculating at once. No data lost, overwritten or duplicated.
+>
+> Review the schema for proper Customer → PI → design relationships; keep Printing Status, Delivery Status, the operator's and higher roles' permissions, the Excel downloads and the tablet layout. Test several customers, PIs and designs, pending/completed combinations and historical updates.
+>
+> **Later note (same day):** "Customer Name *" at the top middle, then from the next line (1) PI/Reference Number (2) S.No. (3) Order Initiated By …; "Order Initiated By" should also be a dropdown of previous entries.
+
+#### What was there
+
+- One flat table `chromia_order`: one row per order (design), `customer_name` free text, no PI or reference field. The form's first field was Customer Name; ORDERS was a flat list, latest first, with a descending S.No. (10, 9 … 1) and a Customer Name column.
+- Total Completed / Pending Orders counted **orders** (rows) by their own Actual Delivery Date.
+- Live: 35 orders (8 completed, 27 pending); none has a PI yet.
+
+#### Decisions taken (for the owner to confirm or change)
+
+- **A PI belongs to one customer.** It is found again in any case or spacing ("PI-A", "pi-a ", "PI-A" are one PI of that customer); the same PI number under another customer is a different PI with its own S.No. 1, 2, 3.
+- **PI is optional**, like every field but the customer — so an order can still be saved before its PI is known, and the existing orders stay valid. An order **without a PI counts on its own** in Completed / Pending (exactly as today). So the live KPIs stay 8 / 27 after deployment and move as the owner adds PIs.
+- **The cards say what they count:** "3 PIs", or while some orders have no PI yet, "2 PIs + 1 order without a PI · 4 orders". On the live data, right after deployment: "8 orders without a PI" / "27 orders without a PI".
+- **S.No.** is given by the save, never typed:
+  - the next number of that PI — one database statement in the save's own transaction, so orders saved at the same moment get 1, 2, 3 …, never the same number (a unique index refuses a repeat anyway);
+  - never reused or reset: deleting S.No. 3 leaves a gap, the next order is 4;
+  - an order moved to another PI (or its customer changed) takes the next S.No. there; one whose PI is cleared leaves its PI.
+  - The form shows the S.No. the save will give as soon as a PI is typed or picked (1 for a new PI).
+- **Picking a PI with the customer empty fills the customer in** (when that PI number belongs to one customer). With a customer chosen, the PI dropdown offers that customer's PIs.
+- **ORDERS and every KPI list are grouped:** customers in the order of their latest order (the newest first), (1), (2) …; their PIs the same way, (i), (ii) …, each with **PI Completed / PI Pending**; designs by S.No., (a), (b) …. A customer's orders without a PI come last under "PI/Reference Number not entered". Each design row keeps its own Status (Order Completed / Pending).
+- **Total Pending Orders lists every design of a pending PI** — the delivered ones too — so the list shows why the PI is pending. Its Total of Quantity of Slabs is those rows'.
+- **The Chromia Operator** sees PI and S.No. (they name no customer) but still no Customer Name or Order Initiated By. The operator's table is grouped by PI alone, (1), (2) …. The operator's save still writes the Delivery Status only — never the PI or S.No.
+- **Searches:** the Dashboard search also finds a PI number (Customer Name or PI; the operator: Design Name or PI).
+- **Excel:** the grouped table flattened — Customer Name, PI/Reference Number, S.No., then the table's columns, Status, and **PI Status**; Total in the first column. The operator's Excel without Customer Name and Order Initiated By, as before.
+- **Form layout (the owner's later note):** Customer Name alone on the first line, in the middle; the next line PI/Reference Number, S.No., Order Initiated By; then Design Name and the rest as before. On a tablet (two columns) Customer Name is centred alone on top, PI and S.No. share the next line, and Order Initiated By starts the one after.
+- **Order Initiated By** is a pick-or-type dropdown too: every name already entered, once each in any case or spacing; a new name is saved with the order and offered from then on. Not on the operator's form, as before.
+
+#### Implemented
+
+- **Schema** (`prisma/schema.prisma`, migration `0017_order_pi_reference`):
+  - new table `chromia_order_pi` — customer name and number as first entered, their match keys (lower case, spaces collapsed), `last_serial`; unique (customer, number);
+  - `chromia_order.pi_id` (→ `chromia_order_pi`, ON DELETE RESTRICT) and `pi_serial`, unique (pi_id, pi_serial). Existing rows untouched.
+- **Rules** (`src/lib/chromia/orders.ts`): `referenceKey`, `orderUnitKey`, `unitStatusOf`, `countOrderUnits`, `unitsLabel`, `groupOrders` / `groupedOrder`, outline numbering, `serialPreview`; the form field `piNumber` (first in `ORDER_FORM_FIELDS`, not in the operator's `ORDER_DELIVERY_FIELDS`); the Excel columns and matrix.
+- **Repository** (`order-repository.ts`): `loadInitiatorNames` (the Order Initiated By dropdown); every row read with its PI number and its PI's status; `unitWhere` (the Completed / Pending condition, the same for the cards, the lists and the Excel); `countOrders` per Customer + PI; `searchOrders` (customer or design, or PI); `loadPiReferences`; `allocatePiSerial` (`INSERT … ON CONFLICT DO UPDATE last_serial + 1 RETURNING`).
+- **Save** (`actions/orders.ts`): finds or creates the PI and gives the S.No. inside the save's transaction; keeps an order's S.No. while it stays in its PI; full access only. The audit log records the PI and S.No.
+- **Screens:** `order-form.tsx` (Customer Name top middle; PI, S.No., Order Initiated By next — Customer, PI and Order Initiated By pick-or-type dropdowns), `form-values.ts`, `orders-table.tsx` (grouped), `page.tsx` (cards, lists, header, search labels), `[id]/page.tsx` (PI · S.No. in the order's heading), `api/chromia/orders-export/route.ts`.
+- **Audit** (`consistency.ts`): Completed + Pending = every Customer + PI (an order without a PI on its own); the cards = the PIs of their lists; a Completed PI has every design delivered, a Pending one has one not; every row shows its PI's status; an order in a PI has an S.No., unique in the PI and within the PI's counter; an order's PI is its customer's.
+- **Tests:** Vitest for every rule above (the owner's example: Customer A → PI-A → Designs 1–3, pending until all three are delivered; PI-B independent; Customer B's PI-A separate; orders without a PI), the grouped Excel, the form order and the operator's limits. Workflow: 13 new steps (below).
+
+#### Database
+
+- **Migration `0017_order_pi_reference`** — adds a table and two nullable columns; copies, moves or deletes nothing. Applied to the test and local databases; no drift.
+- **Backups taken first:** `db-backups/chromia_erp-before-0017-2026-12-07.dump`, `db-backups/chromia_erp_test-before-0017-2026-12-07.dump`.
+
+#### Verified
+
+- **Workflow** (test database, the full audit after every step): Customer A, a new PI → S.No. 1; Designs 2 and 3 under it, the PI typed in another case and spacing → S.No. 2, 3, one PI; PI-B → its own S.No. 1; Customer B with the same PI number → its own PI, S.No. 1; Designs 1 and 2 delivered → PI-A still pending (and listed whole under Pending); the operator delivers Design 3 → PI-A completed (+1 Completed, −1 Pending), the operator's forged PI and customer ignored; an order without a PI counted on its own, then edited to add PI-B → joins as S.No. 2, one unit fewer; Design 4 moved to Customer B → a new PI there, S.No. 1; **five orders saved at the same moment under one new PI → S.No. 1–5, none repeated**; S.No. 3 deleted → the next is 6; a PI cleared → the order counts on its own; everything deleted → the KPIs back where they were.
+- **Browser** (test database, port 3003, tablet 768 × 1024; demo orders removed afterwards):
+  - ORDERS grouped (1) Demo Bharat Stone → (i) BS/77, PI Completed → (a) Onyx 1, (b) Slate 2; (ii) PI/Reference Number not entered → Marble Grey; (2) Demo Tiles → PI-2026-102 PI Completed, PI-2026-101 PI Pending → (a)–(c).
+  - Cards "3 — 2 PIs + 1 order without a PI · 4 orders" / "3 — 1 PI + 2 orders without a PI · 5 orders"; the Pending list titled and counted the same.
+  - Order Entry: typing "pi-2026" offered both PIs; picking PI-2026-101 filled in Demo Tiles Pvt Ltd and showed S.No. 4; Save Order → "saved — PI-2026-101, S.No. 4", row (d) under it, the form cleared.
+  - Edit an order without a PI: its customer's dropdown offered BS/77 only, S.No. 3 shown; Update Order → (c) under BS/77, BS/77 turned PI Pending, Total Completed 3 → 2.
+  - Pending Orders Excel: Customer, PI, S.No. on every row in the table's order, PI Status, Total 30.
+  - After the later note: on a laptop Customer Name alone in the middle of the first line, then PI, S.No., Order Initiated By on the second, Design Name starting the third; on a tablet Customer Name centred on top, PI + S.No., then Order Initiated By + Design Name. Order Initiated By offered "Rahul Mehta" (entered on an earlier order); a test order saved with it stored "Rahul Mehta" and the form cleared (test order deleted).
+- **Tests:** typecheck clean; Vitest 754 in UTC and in IST; node tests 82; workflows 208 steps; attendance 40 checks; audit 152 checks on the test database.
+- **Noticed, not part of this change:** on the local database the audit's two Trimming checks fail for one slab entered while testing today (56789: trimmed without printing, graded, then sent to Trimming again). The Dashboard counts it in Trimming, but the Downloads Trimming Slabs KPI (`trimmingPlaceSlabIds`, unchanged since 8 Nov) counts only production Trimming records. Every Orders check passes there.
+
+#### Main ERP notes
+
+- Port the files above and **run migration 0017 on the production database (backup first)**.
+- Right after the port nothing moves: the 35 live orders have no PI, so the cards read **8 — "8 orders without a PI"** and **27 — "27 orders without a PI"**, and each customer's orders sit under "PI/Reference Number not entered".
+- The owner then opens each order (Edit), types or picks its PI/Reference Number and presses Update Order: the order joins its PI with the next S.No., and the cards recount at once.
 - `npm run audit:chromia` on production should pass every check.

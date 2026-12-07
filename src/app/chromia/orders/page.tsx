@@ -5,14 +5,16 @@ import { EmptyState, PageHeader } from '@/components/chromia/ui';
 import { field, SectionCard } from '@/components/chromia/ui/form';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/access';
 import { API_ROUTES, APP_ROUTES } from '@/lib/chromia/constants/app';
-import { hideCustomer, ORDER_VIEW_LABELS, parseOrderSearch, parseOrderView, type OrderView } from '@/lib/chromia/orders';
+import { hideCustomer, ORDER_VIEW_LABELS, orderUnitKey, parseOrderSearch, parseOrderView, PI_LABEL, unitsLabel, type OrderView } from '@/lib/chromia/orders';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 import {
   countOrders,
   listOrders,
   listOrdersInView,
   loadCustomerNames,
-  searchOrdersByCustomer,
+  loadInitiatorNames,
+  loadPiReferences,
+  searchOrders,
   type OrderRow,
 } from '@/lib/chromia/server/repositories/order-repository';
 import { loadBaseMaterialNames, loadDesignFileNames } from '@/lib/chromia/server/services/operator-service';
@@ -56,15 +58,27 @@ const countPill = (n: number) => (
   </span>
 );
 
+/** A Completed / Pending list's pill (7 Dec 2026): its PIs — what the KPI counts — and their orders. */
+const unitPill = (rows: OrderRow[]) => {
+  const units = new Set(rows.map(orderUnitKey)).size;
+  return (
+    <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium" data-units={units}>
+      <span className="text-foreground font-semibold tabular-nums">{unitsLabel(units, rows.filter((r) => !r.piId).length)}</span> ·{' '}
+      <span className="text-foreground font-semibold tabular-nums">{rows.length}</span> {rows.length === 1 ? 'order' : 'orders'}
+    </span>
+  );
+};
+
 const searchButton =
   'bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-6 text-sm font-semibold text-white';
 const clearButton =
   'border-line surface hover:border-line-strong inline-flex h-11 items-center justify-center rounded-lg border px-5 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]';
 
 /** Each KPI card: its colour, the words on it, and what it counts. */
-const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: string; slabs?: boolean; empty: string }> = {
-  completed: { title: 'Total Completed Orders', tone: 'text-status-done', ring: 'border-status-done ring-status-done ring-2', dot: 'bg-status-done', empty: 'No order has been completed yet.' },
-  pending: { title: 'Total Pending Orders', tone: 'text-status-waste', ring: 'border-status-waste ring-status-waste ring-2', dot: 'bg-status-waste', empty: 'No order is pending.' },
+const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: string; slabs?: boolean; units?: boolean; empty: string }> = {
+  // PI-based (the owner, 7 Dec 2026, change 2): each PI/Reference Number once — see countOrders.
+  completed: { title: 'Total Completed Orders', tone: 'text-status-done', ring: 'border-status-done ring-status-done ring-2', dot: 'bg-status-done', units: true, empty: 'No PI has every design delivered yet.' },
+  pending: { title: 'Total Pending Orders', tone: 'text-status-waste', ring: 'border-status-waste ring-status-waste ring-2', dot: 'bg-status-waste', units: true, empty: 'No order is pending.' },
   // Printing Status (2 Dec 2026, change 3): these two count SLABS — see printingKpiOf.
   printed: { title: 'Total Printing Completed', tone: 'text-status-approved', ring: 'border-status-approved ring-status-approved ring-2', dot: 'bg-status-approved', slabs: true, empty: 'No order has its printing completed yet.' },
   notPrinted: { title: 'Total Not Printing', tone: 'text-status-hold', ring: 'border-status-hold ring-status-hold ring-2', dot: 'bg-status-hold', slabs: true, empty: 'Every order has its printing completed.' },
@@ -72,23 +86,29 @@ const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: s
 
 /** The order count under a slab KPI: "slabs · 3 orders". */
 const ordersOf = (n: number) => `slabs · ${n} ${n === 1 ? 'order' : 'orders'}`;
+/** …and under a PI KPI (7 Dec 2026): "3 PIs · 7 orders" — "2 PIs + 1 order without a PI · 7 orders" while some have none. */
+const designsOf = (units: number, withoutPi: number, n: number) => `${unitsLabel(units, withoutPi)} · ${n} ${n === 1 ? 'order' : 'orders'}`;
 
 /**
  * Orders (17 Nov 2026) — customer orders, recorded and tracked. Standalone:
  * it reads and writes only chromia_order and its photos, and no slab page,
  * count, KPI or report reads it.
  *
- *   Dashboard       Search Customer Name (the Chromia Operator: Search Design
- *                   Name); Total Completed Orders (green) and Total Pending
- *                   Orders (red), each opening its orders with the Total of
+ *   Dashboard       Search Customer Name or PI/Reference Number (the Chromia
+ *                   Operator: Design Name or PI); Total Completed Orders
+ *                   (green) and Total Pending Orders (red) — counting each
+ *                   PI/Reference Number once (7 Dec 2026): Completed only when
+ *                   every design of the PI is delivered, an order with no PI
+ *                   yet on its own — each opening its orders with the Total of
  *                   Quantity of Slabs and an Excel download; and (2 Dec 2026)
  *                   Total Printing Completed and Total Not Printing, counting
  *                   SLABS, opened the same way (printingKpiOf);
  *   Order Entry     the order form, with DELIVERY STATUS and Reference Photo
  *                   — not the operator's (who enters no new order);
  *   ORDERS          every order ever entered (30 Nov 2026; it was Recent
- *                   Orders, the latest ten), with Search by Design Name; S.No.
- *                   counting down, then Action.
+ *                   Orders, the latest ten), with Search by Design Name;
+ *                   grouped Customer → PI → design (7 Dec 2026), S.No. within
+ *                   the PI, then Action.
  *
  * WHO SEES WHAT (30 Nov 2026; first 19 Nov 2026). The Chromia Operator
  * (chromiaHasFullOrderAccess is false) has the Dashboard too — both KPIs,
@@ -110,16 +130,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const ordersDesign = parseOrderSearch(params.ordersDesign);
   const query: OrdersQuery = { customer, design, view, ordersDesign };
 
-  const [counts, orders, found, listed, customerNames, baseMaterials, fileNames] = await Promise.all([
+  const [counts, orders, found, listed, customerNames, initiatorNames, piReferences, baseMaterials, fileNames] = await Promise.all([
     countOrders(),
     listOrders({ design: ordersDesign }),
-    customer ? searchOrdersByCustomer(customer) : design ? listOrders({ design }) : Promise.resolve(null),
+    customer ? searchOrders(customer, { by: 'customer' }) : design ? searchOrders(design, { by: 'design' }) : Promise.resolve(null),
     view ? listOrdersInView(view) : Promise.resolve(null),
     full ? loadCustomerNames() : Promise.resolve([]),
+    full ? loadInitiatorNames() : Promise.resolve([]),
+    full ? loadPiReferences() : Promise.resolve([]),
     full ? loadBaseMaterialNames() : Promise.resolve([]),
     full ? loadDesignFileNames() : Promise.resolve([]),
   ]);
-  const total = counts.completed + counts.pending;
+  // Every order (design); the KPIs count PIs.
+  const total = counts.completedOrders + counts.pendingOrders;
+  const units = counts.completed + counts.pending;
+  const withoutPi = { completed: counts.completedWithoutPi, pending: counts.pendingWithoutPi };
   // The operator's rows carry no customer and no initiator, whatever is drawn from them.
   const visible = (rows: OrderRow[]) => (full ? rows : rows.map(hideCustomer));
   const searched = customer || design;
@@ -130,8 +155,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         title="Orders"
         description={
           full
-            ? `${total} ${total === 1 ? 'order' : 'orders'} · ${counts.pending} pending`
-            : `${total} ${total === 1 ? 'order' : 'orders'} · ${counts.pending} pending · Edit an order to update its Delivery Status`
+            ? `${total} ${total === 1 ? 'order' : 'orders'} · ${unitsLabel(units, withoutPi.completed + withoutPi.pending)} · ${counts.pending} pending`
+            : `${total} ${total === 1 ? 'order' : 'orders'} · ${unitsLabel(units, withoutPi.completed + withoutPi.pending)} · ${counts.pending} pending · Edit an order to update its Delivery Status`
         }
       />
 
@@ -142,11 +167,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             <form action={APP_ROUTES.orders} method="get" className="flex flex-wrap items-end gap-3" role="search">
               <KeepQuery query={{ view, ordersDesign }} />
               <label className="flex min-w-[240px] flex-1 flex-col gap-1.5 sm:max-w-md">
-                <span className="text-muted text-[13px] font-medium">{full ? 'Search Customer Name' : 'Search Design Name'}</span>
+                <span className="text-muted text-[13px] font-medium">{full ? `Search Customer Name or ${PI_LABEL}` : `Search Design Name or ${PI_LABEL}`}</span>
                 {full ? (
-                  <input name="customer" type="search" defaultValue={customer} placeholder="Customer name" maxLength={100} className={field} />
+                  <input name="customer" type="search" defaultValue={customer} placeholder="Customer name or PI" maxLength={100} className={field} />
                 ) : (
-                  <input name="design" type="search" defaultValue={design} placeholder="Design name" maxLength={100} className={field} />
+                  <input name="design" type="search" defaultValue={design} placeholder="Design name or PI" maxLength={100} className={field} />
                 )}
               </label>
               <button type="submit" className={searchButton}>
@@ -184,6 +209,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                         {ordersOf(kpi === 'printed' ? counts.printedOrders : counts.notPrintedOrders)}
                       </p>
                     ) : null}
+                    {k.units ? (
+                      <p className="text-muted mt-1 text-xs font-medium tabular-nums" title="Each PI/Reference Number once, however many designs; an order with no PI yet counts on its own">
+                        {kpi === 'completed'
+                          ? designsOf(counts.completed, withoutPi.completed, counts.completedOrders)
+                          : designsOf(counts.pending, withoutPi.pending, counts.pendingOrders)}
+                      </p>
+                    ) : null}
                     <p className={`${k.tone} mt-2 text-xs font-semibold`}>{active ? 'Shown below · click to close' : 'Click to See Orders'}</p>
                   </Link>
                 );
@@ -195,14 +227,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         {found ? (
           <div className="mt-4">
             <SectionCard
-              title={full ? `Orders for “${customer}”` : `Orders for design “${design}”`}
+              title={full ? `Orders for “${customer}”` : `Orders for “${design}”`}
               accent="active"
               padded={found.length === 0}
               actions={countPill(found.length)}
             >
               <OrdersTable
                 rows={visible(found)}
-                empty={full ? `No order found for a customer named like “${customer}”.` : `No order found for a design named like “${design}”.`}
+                empty={full ? `No order found for a customer or PI like “${customer}”.` : `No order found for a design or PI like “${design}”.`}
                 operator={!full}
                 canDelete={full}
               />
@@ -213,12 +245,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         {view && listed ? (
           <div className="mt-4">
             <SectionCard
-              title={KPI[view].slabs ? `${ORDER_VIEW_LABELS[view]} — ${counts[view]} slabs` : ORDER_VIEW_LABELS[view]}
+              title={KPI[view].slabs ? `${ORDER_VIEW_LABELS[view]} — ${counts[view]} slabs` : `${ORDER_VIEW_LABELS[view]} — ${unitsLabel(counts[view], view === 'completed' ? withoutPi.completed : withoutPi.pending)}`}
               accent={view === 'pending' || view === 'notPrinted' ? 'grade' : 'active'}
               padded={listed.length === 0}
               actions={
                 <span className="flex flex-wrap items-center gap-2">
-                  {countPill(listed.length)}
+                  {KPI[view].units ? unitPill(listed) : countPill(listed.length)}
                   {listed.length > 0 ? (
                     <a
                       href={`${API_ROUTES.ordersExport}?view=${view}`}
@@ -247,7 +279,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       {full ? (
         <div className="mb-6">
           <SectionCard title="Order Entry" accent="active">
-            <OrderForm customerNames={customerNames} baseMaterials={baseMaterials} fileNames={fileNames} />
+            <OrderForm customerNames={customerNames} initiatorNames={initiatorNames} piReferences={piReferences} baseMaterials={baseMaterials} fileNames={fileNames} />
           </SectionCard>
         </div>
       ) : null}

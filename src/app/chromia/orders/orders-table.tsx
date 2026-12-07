@@ -4,10 +4,14 @@ import { EmptyState } from '@/components/chromia/ui';
 import { dataTable } from '@/components/chromia/ui/form';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import {
-  descendingSerials,
+  groupOrders,
   NO_CUSTOMER_LABEL,
+  NO_PI_LABEL,
   ORDER_INITIATED_BY_LABEL,
   ORDER_STATUS_LABELS,
+  outlineLetter,
+  outlineNumber,
+  outlineRoman,
   printingChoiceOf,
   printingShownOf,
   printingStatusLabel,
@@ -24,12 +28,18 @@ const dateFmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short
 
 const { th, td, tdMuted, tdNum } = dataTable;
 
-/** Pending in red, Order Completed in green — always with its words. */
-export function OrderStatusBadge({ status }: { status: OrderStatus }) {
+/** Rows in a fragment, keyed — a group's heading row and the rows under it. */
+function CustomerRows({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
+}
+
+/** Pending in red, Order Completed in green — always with its words. `pi`: a PI's own status (7 Dec 2026). */
+export function OrderStatusBadge({ status, pi = false }: { status: OrderStatus; pi?: boolean }) {
   const done = status === 'COMPLETED';
   return (
     <span
       data-order-status={status}
+      {...(pi ? { 'data-pi-status': status, title: done ? 'Every design of this PI is delivered' : 'At least one design of this PI is not delivered yet' } : {})}
       className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${
         done
           ? 'text-status-done bg-[color-mix(in_srgb,var(--color-status-done)_13%,transparent)]'
@@ -37,7 +47,7 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
       }`}
     >
       <span className={`inline-block size-1.5 rounded-full ${done ? 'bg-status-done' : 'bg-status-waste'}`} />
-      {ORDER_STATUS_LABELS[status]}
+      {pi ? `PI ${done ? 'Completed' : 'Pending'}` : ORDER_STATUS_LABELS[status]}
     </span>
   );
 }
@@ -55,18 +65,27 @@ export function PrintingStatus({ printingCompleted }: { printingCompleted: boole
   );
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 /**
- * An Orders table — ORDERS (every order), a Dashboard search's results, the Pending
- * and Completed Orders lists. S.No. counts down, so the newest row has the
- * highest number.
+ * An Orders table — ORDERS (every order), a Dashboard search's results, the
+ * four KPI lists.
+ *
+ * GROUPED (the owner, 7 Dec 2026, change 2) — groupOrders: each customer once,
+ * (1), (2) …; under it each of its PI/Reference Numbers once, (i), (ii) …,
+ * with the PI's own status (Order Completed only when every design of it is
+ * delivered); under each PI its orders, one per design, (a), (b) … by S.No.
+ * The customer and the PI head their rows instead of being on every row. A
+ * customer's orders entered without a PI come last, as one group.
  *
  * TWO SHAPES (19 Nov 2026):
- *   full      the roles that see customers: Customer Name (which opens the
- *             order), Order Initiated By, … Status, then Action — Edit and,
- *             where `canDelete`, Delete;
- *   operator  the Chromia Operator: no Customer Name, no Order Initiated By;
- *             S.No., then Design Name, highlighted, which opens the order, then
- *             the rest; Action holds Edit only.
+ *   full      the roles that see customers: the customer level; S.No. (within
+ *             the PI), Order Initiated By, Design Name (which opens the
+ *             order), … Status, then Action — Edit and, where `canDelete`,
+ *             Delete;
+ *   operator  the Chromia Operator: no customer level, no Order Initiated By —
+ *             the PIs alone; S.No., then Design Name, highlighted, which opens
+ *             the order, then the rest; Action holds Edit only.
  * `showTotal` adds the Total of Quantity of Slabs under exactly these rows.
  */
 export function OrdersTable({
@@ -83,16 +102,19 @@ export function OrdersTable({
   showTotal?: boolean;
 }) {
   if (rows.length === 0) return <EmptyState>{empty}</EmptyState>;
-  const serials = descendingSerials(rows.length);
   const dash = <span className="text-muted">—</span>;
   const open = (id: string) => `${APP_ROUTES.orders}/${id}`;
+  const groups = groupOrders(rows, { byCustomer: !operator });
+  // Every column, for the group rows that span the table.
+  const span = operator ? 14 : 15;
+  // The operator's PIs are numbered (1), (2) … — there is no customer level above them.
+  let piCount = 0;
   return (
     <div className="overflow-x-auto">
       <table className={dataTable.root} data-orders-table="">
         <thead className={dataTable.head}>
           <tr>
             <th className={th}>S.No.</th>
-            {operator ? null : <th className={th}>Customer Name</th>}
             {operator ? null : <th className={th}>{ORDER_INITIATED_BY_LABEL}</th>}
             <th className={th}>Design Name</th>
             <th className={th}>Base Material Name</th>
@@ -110,67 +132,105 @@ export function OrdersTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => (
-            <tr key={row.id} className={dataTable.row}>
-              <td className={tdNum}>{serials[i]}</td>
+          {groups.map((customer, c) => (
+            <CustomerRows key={customer.key || 'all'}>
               {operator ? null : (
-                <td className={td}>
-                  <Link href={open(row.id)} className="text-brand-700 font-medium whitespace-nowrap hover:underline" title="Open this order to update it">
-                    {row.customerName || <span className="text-muted italic">{NO_CUSTOMER_LABEL}</span>}
-                  </Link>
-                </td>
+                <tr data-order-customer={customer.key} className="bg-[var(--surface-muted)]">
+                  <td colSpan={span} className="border-line border-t-2 px-4 py-2.5">
+                    <div className="sticky left-4 inline-flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="text-[15px] font-bold">
+                        {outlineNumber(c + 1)} {customer.customerName || <span className="text-muted italic">{NO_CUSTOMER_LABEL}</span>}
+                      </span>
+                      <span className="text-muted text-xs font-medium">
+                        {customer.pis.some((pi) => pi.piId) ? plural(customer.pis.filter((pi) => pi.piId).length, 'PI', 'PIs') : 'No PI yet'} ·{' '}
+                        {plural(customer.pis.reduce((n, pi) => n + pi.rows.length, 0), 'order', 'orders')}
+                      </span>
+                    </div>
+                  </td>
+                </tr>
               )}
-              {operator ? null : <td className={tdMuted}>{row.requestedBy ?? dash}</td>}
-              <td className={td}>
-                {operator ? (
-                  <Link
-                    href={open(row.id)}
-                    data-design-link=""
-                    title="Open this order to update it"
-                    className="bg-brand-50 text-brand-800 hover:bg-brand-100 border-brand-200 inline-flex rounded-md border px-2 py-1 font-semibold whitespace-nowrap underline-offset-4 hover:underline"
-                  >
-                    {row.designName ?? 'Open order'}
-                  </Link>
-                ) : (
-                  (row.designName ?? dash)
-                )}
-              </td>
-              <td className={td}>{row.baseMaterialName ?? dash}</td>
-              <td className={tdMuted}>{row.printingFileName ?? dash}</td>
-              <td className={tdNum}>{row.quantity ?? dash}</td>
-              <td className={`${td} whitespace-nowrap tabular-nums`}>{row.thicknessMm === null ? dash : formatThickness(row.thicknessMm)}</td>
-              <td className={td}>{row.finishingType ?? dash}</td>
-              <td className={`${td} whitespace-nowrap`}>{row.requestedDeliveryDate ? dateFmt.format(row.requestedDeliveryDate) : dash}</td>
-              <td className={`${td} whitespace-nowrap`} data-printing-status={printingChoiceOf(row.printingCompleted)}>
-                <PrintingStatus printingCompleted={printingShownOf(row)} />
-              </td>
-              <td className={`${td} whitespace-nowrap`}>{row.actualDeliveryDate ? dateFmt.format(row.actualDeliveryDate) : '--'}</td>
-              <td className={tdMuted}>{row.personInCharge ?? dash}</td>
-              <td className={`${tdMuted} max-w-[280px] whitespace-pre-line`}>{row.remarks ?? dash}</td>
-              <td className={td}>
-                <OrderStatusBadge status={row.status} />
-              </td>
-              <td className={`${td} text-right`}>
-                <div className="flex justify-end gap-2">
-                  <Link
-                    href={open(row.id)}
-                    aria-label={`Edit the order ${operator ? row.designName ?? '' : row.customerName || row.designName || ''}`.trim()}
-                    className="border-line surface hover:border-line-strong inline-flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)]"
-                  >
-                    Edit
-                  </Link>
-                  {canDelete ? <DeleteOrderButton id={row.id} name={row.customerName || row.designName || 'without a customer'} /> : null}
-                </div>
-              </td>
-            </tr>
+              {customer.pis.map((pi, p) => {
+                piCount += 1;
+                const status = pi.piId ? pi.rows[0]!.unitStatus : null;
+                return (
+                  <CustomerRows key={pi.key}>
+                    <tr data-order-pi={pi.piId ?? 'none'} className="bg-brand-50/60">
+                      <td colSpan={span} className={`border-line border-t px-4 py-2 ${operator ? '' : 'pl-9'}`}>
+                        <div className={`sticky inline-flex flex-wrap items-center gap-x-3 gap-y-1 ${operator ? 'left-4' : 'left-9'}`}>
+                          <span className="text-brand-800 text-sm font-semibold">
+                            {operator ? outlineNumber(piCount) : outlineRoman(p + 1)}{' '}
+                            {pi.piNumber ?? <span className="text-muted font-medium italic">{NO_PI_LABEL}</span>}
+                          </span>
+                          <span className="text-muted text-xs font-medium">
+                            {plural(pi.rows.length, 'design', 'designs')}
+                            {pi.piId ? '' : ' · each counted on its own'}
+                          </span>
+                          {status ? <OrderStatusBadge status={status} pi /> : null}
+                        </div>
+                      </td>
+                    </tr>
+                    {pi.rows.map((row, i) => (
+                      <tr key={row.id} className={dataTable.row}>
+                        <td className={tdNum}>{row.piSerial ?? dash}</td>
+                        {operator ? null : <td className={tdMuted}>{row.requestedBy ?? dash}</td>}
+                        <td className={td}>
+                          <span className="text-muted mr-1.5 text-xs font-medium tabular-nums">{outlineLetter(i + 1)}</span>
+                          {operator ? (
+                            <Link
+                              href={open(row.id)}
+                              data-design-link=""
+                              title="Open this order to update it"
+                              className="bg-brand-50 text-brand-800 hover:bg-brand-100 border-brand-200 inline-flex rounded-md border px-2 py-1 font-semibold whitespace-nowrap underline-offset-4 hover:underline"
+                            >
+                              {row.designName ?? 'Open order'}
+                            </Link>
+                          ) : (
+                            <Link href={open(row.id)} className="text-brand-700 font-medium whitespace-nowrap hover:underline" title="Open this order to update it">
+                              {row.designName ?? 'Open order'}
+                            </Link>
+                          )}
+                        </td>
+                        <td className={td}>{row.baseMaterialName ?? dash}</td>
+                        <td className={tdMuted}>{row.printingFileName ?? dash}</td>
+                        <td className={tdNum}>{row.quantity ?? dash}</td>
+                        <td className={`${td} whitespace-nowrap tabular-nums`}>{row.thicknessMm === null ? dash : formatThickness(row.thicknessMm)}</td>
+                        <td className={td}>{row.finishingType ?? dash}</td>
+                        <td className={`${td} whitespace-nowrap`}>{row.requestedDeliveryDate ? dateFmt.format(row.requestedDeliveryDate) : dash}</td>
+                        <td className={`${td} whitespace-nowrap`} data-printing-status={printingChoiceOf(row.printingCompleted)}>
+                          <PrintingStatus printingCompleted={printingShownOf(row)} />
+                        </td>
+                        <td className={`${td} whitespace-nowrap`}>{row.actualDeliveryDate ? dateFmt.format(row.actualDeliveryDate) : '--'}</td>
+                        <td className={tdMuted}>{row.personInCharge ?? dash}</td>
+                        <td className={`${tdMuted} max-w-[280px] whitespace-pre-line`}>{row.remarks ?? dash}</td>
+                        <td className={td}>
+                          <OrderStatusBadge status={row.status} />
+                        </td>
+                        <td className={`${td} text-right`}>
+                          <div className="flex justify-end gap-2">
+                            <Link
+                              href={open(row.id)}
+                              aria-label={`Edit the order ${operator ? row.designName ?? '' : row.customerName || row.designName || ''}`.trim()}
+                              className="border-line surface hover:border-line-strong inline-flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                            >
+                              Edit
+                            </Link>
+                            {canDelete ? <DeleteOrderButton id={row.id} name={row.customerName || row.designName || 'without a customer'} /> : null}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </CustomerRows>
+                );
+              })}
+            </CustomerRows>
           ))}
         </tbody>
         {showTotal ? (
           <tfoot>
             <tr data-orders-total="" className="border-foreground border-t-2 font-semibold">
               <td className={`${td} font-semibold`}>Total</td>
-              {/* Up to Quantity of Slabs: the customer columns (not for the operator), Design, Material, File. */}
-              {Array.from({ length: operator ? 3 : 5 }, (_, k) => (
+              {/* Up to Quantity of Slabs: Order Initiated By (not for the operator), Design, Material, File. */}
+              {Array.from({ length: operator ? 3 : 4 }, (_, k) => (
                 <td key={k} className={td} />
               ))}
               <td className={`${tdNum} font-semibold`}>{quantityTotal(rows)}</td>

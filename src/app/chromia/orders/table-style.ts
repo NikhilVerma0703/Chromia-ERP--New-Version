@@ -26,3 +26,12 @@ export const CUSTOMER_ROW = 'h-12 bg-[color-mix(in_srgb,var(--color-brand-600)_1
 export const PI_ROW = 'h-11 bg-[color-mix(in_srgb,var(--color-brand-600)_4%,var(--surface))]';
 /** Design rows, white and pale grey by turns within a PI; a brand tint under the pointer. */
 export const designRow = (i: number) => `${i % 2 === 0 ? 'bg-[var(--surface)]' : 'bg-[#f8f9fb]'} transition-colors hover:bg-[var(--color-brand-50)]`;
+/**
+ * ORDERS in two parts (the owner, 12 Dec 2026): each part's heading band —
+ * the latest completed orders' in the green of Order Completed — and the gap
+ * of about two inches between them.
+ */
+export const LATEST_BAND = 'h-11 bg-[color-mix(in_srgb,var(--color-status-done)_9%,var(--surface))]';
+export const OTHERS_BAND = 'h-11 bg-[var(--surface)]';
+export const bandCell = `${LINE} border-b-2 px-3.5 py-2.5`;
+export const GAP_CELL = `${LINE} h-[2in] border-b-2 bg-[var(--surface-muted)] p-0`;

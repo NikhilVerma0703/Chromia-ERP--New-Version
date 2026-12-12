@@ -5,7 +5,17 @@ import { EmptyState, PageHeader } from '@/components/chromia/ui';
 import { field, SectionCard } from '@/components/chromia/ui/form';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/access';
 import { API_ROUTES, APP_ROUTES } from '@/lib/chromia/constants/app';
-import { hideCustomer, ORDER_VIEW_LABELS, orderUnitKey, parseOrderSearch, parseOrderView, PI_LABEL, unitsLabel, type OrderView } from '@/lib/chromia/orders';
+import {
+  hideCustomer,
+  LATEST_COMPLETED_COUNT,
+  ORDER_VIEW_LABELS,
+  orderUnitKey,
+  parseOrderSearch,
+  parseOrderView,
+  PI_LABEL,
+  unitsLabel,
+  type OrderView,
+} from '@/lib/chromia/orders';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 import {
   countOrders,
@@ -107,8 +117,11 @@ const designsOf = (units: number, withoutPi: number, n: number) => `${unitsLabel
  *                   — not the operator's (who enters no new order);
  *   ORDERS          every order ever entered (30 Nov 2026; it was Recent
  *                   Orders, the latest ten), with Search by Design Name;
- *                   grouped Customer → PI → design (7 Dec 2026), S.No. within
- *                   the PI, then Action.
+ *                   grouped Customer → PI → design (7 Dec 2026), then Action.
+ *                   12 Dec 2026: no S.No. column; the 5 latest completed
+ *                   orders first (by Actual Delivery Date), a gap, then every
+ *                   other order, latest entry first. The Dashboard search's
+ *                   and the KPI lists' tables keep S.No. and their order.
  *
  * WHO SEES WHAT (30 Nov 2026; first 19 Nov 2026). The Chromia Operator
  * (chromiaHasFullOrderAccess is false) has the Dashboard too — both KPIs,
@@ -336,7 +349,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <EmptyState>{ordersDesign ? `No order found for a design named like “${ordersDesign}”.` : 'No order has been recorded yet.'}</EmptyState>
             </div>
           ) : (
-            <OrdersTable rows={visible(orders)} empty="" operator={!full} canDelete={full} />
+            // ORDERS (the owner, 12 Dec 2026): no S.No.; the 5 latest completed orders lead, then the rest — searched or not.
+            <OrdersTable rows={visible(orders)} empty="" operator={!full} canDelete={full} serials={false} latestCompleted={LATEST_COMPLETED_COUNT} />
           )}
         </SectionCard>
       </div>

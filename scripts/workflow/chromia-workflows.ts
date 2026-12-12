@@ -12,7 +12,7 @@
  * then deletes them, and checks the database is back where it started.
  */
 import { prisma } from '@/lib/chromia/db';
-import { printingShownOf, printingStatusLabel } from '@/lib/chromia/orders';
+import { latestCompletedFirst, printingShownOf, printingStatusLabel } from '@/lib/chromia/orders';
 import { toPlantDateInput } from '@/lib/chromia/plant-time';
 import { stageOf, statusLabel } from '@/lib/chromia/recalibration-flow';
 import { parseBoardFilters } from '@/lib/chromia/recalibration-board';
@@ -1186,6 +1186,58 @@ async function main() {
     return undefined;
   });
   expect('…the Completed / Pending KPIs back where they were', await uk(), arrStart);
+
+  // ── ORDERS: the 5 latest completed orders first, then the rest (12 Dec 2026) ──
+  // ORDERS splits what it shows — every order, or a Design Name search, as here —
+  // with latestCompletedFirst, on every page load. Orders move no slab count.
+  const topCustomer = `WF${RUN} Top Customer`;
+  const topDesign = (k: string) => `WF${RUN} Top Design ${k}`;
+  const dayBefore = (n: number) => toPlantDateInput(new Date(Date.now() - n * 86_400_000));
+  const topRow = (k: string) => prisma.chromiaOrder.findFirst({ where: { designName: topDesign(k) } });
+  /** ORDERS searched for these orders: [the latest completed, the rest], by their letters. */
+  const topShown = async () => {
+    const { latest, rest } = latestCompletedFirst(await listOrders({ design: topDesign('') }));
+    const letters = (list: { designName: string | null }[]) => list.map((o) => o.designName!.slice(topDesign('').length));
+    return [letters(latest), letters(rest)];
+  };
+  // An Edit sends the whole form back: every field as it is, then the change.
+  const topEdit = async (k: string, actualDeliveryDate: string) => {
+    const o = (await topRow(k))!;
+    return saveOrderAction({}, form({ id: o.id, customerName: o.customerName, designName: o.designName ?? '', quantity: String(o.quantity ?? ''), actualDeliveryDate }));
+  };
+  const topStart = await uk();
+  runAs({});
+  // Entered A first … H last; delivered on these days (none: pending).
+  const deliveries: [string, string][] = [['A', dayBefore(6)], ['B', dayBefore(1)], ['C', ''], ['D', dayBefore(3)], ['E', TODAY], ['F', dayBefore(1)], ['G', ''], ['H', dayBefore(10)]];
+  await step('ORDERS (12 Dec 2026): eight orders entered, six delivered on different days, two pending', async () => {
+    for (const [k, delivered] of deliveries) {
+      const saved = await saveOrderAction({}, form({ customerName: topCustomer, designName: topDesign(k), quantity: '2', actualDeliveryDate: delivered }));
+      if (saved.error || saved.fieldErrors) return saved;
+    }
+    return undefined;
+  });
+  expect('…the 5 latest delivered first — today, yesterday (the later entered first), 3 and 6 days ago; then the rest, latest entry first',
+    await topShown(), [['E', 'F', 'B', 'D', 'A'], ['H', 'G', 'C']]);
+  await step('ORDERS: Design C delivered today — it joins the top, Design A (6 days ago) goes back among the rest', () => topEdit('C', TODAY));
+  expect('…C after E (both today, E entered later); A in its entry place', await topShown(), [['E', 'C', 'F', 'B', 'D'], ['H', 'G', 'A']]);
+  await step('ORDERS: Design E\'s Actual Delivery Date cleared — pending again, back among the rest', () => topEdit('E', ''));
+  expect('…A back at the top; E in its entry place', await topShown(), [['C', 'F', 'B', 'D', 'A'], ['H', 'G', 'E']]);
+  await step('ORDERS: a new order entered — first of the rest, the top unchanged', () =>
+    saveOrderAction({}, form({ customerName: topCustomer, designName: topDesign('I'), quantity: '2' })));
+  expect('…I first of the rest', await topShown(), [['C', 'F', 'B', 'D', 'A'], ['I', 'H', 'G', 'E']]);
+  const everyOrder = await listOrders();
+  const split = latestCompletedFirst(everyOrder);
+  expect('ORDERS: every order once — the two parts together are every order, none twice', [
+    split.latest.length <= 5, split.latest.length + split.rest.length, new Set([...split.latest, ...split.rest].map((o) => o.id)).size,
+  ], [true, everyOrder.length, everyOrder.length]);
+  await step('ORDERS: these orders deleted', async () => {
+    for (const o of await prisma.chromiaOrder.findMany({ where: { designName: { startsWith: topDesign('') } }, select: { id: true } })) {
+      const gone = await deleteOrderAction({}, form({ id: o.id }));
+      if (gone.error) return gone;
+    }
+    return undefined;
+  });
+  expect('…the Completed / Pending KPIs back where they were', await uk(), topStart);
 
   // ── Clearing a value entered by mistake (change 4, 1 Dec 2026) ─────────
   // As the Chromia Operator: every step below is theirs to do.

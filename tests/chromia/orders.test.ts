@@ -11,6 +11,8 @@ import {
   finishingChoiceOf,
   groupOrders,
   hideCustomer,
+  LATEST_COMPLETED_COUNT,
+  latestCompletedFirst,
   ORDER_DELIVERY_FIELDS,
   ORDER_FORM_FIELDS,
   ORDER_EXPORT_COLUMNS,
@@ -177,7 +179,9 @@ describe('Orders — the page', () => {
   it('ORDERS has the columns asked for, in order, then Action after Status (19 Nov 2026)', () => {
     const head = table.slice(table.indexOf('<thead'), table.indexOf('</thead>'));
     const heads = [...head.matchAll(/<th className=\{[^>]+\}>([^<]+)<\/th>/g)].map((m) => m[1]);
-    // Customer Name heads its rows instead of a column since 7 Dec 2026 (change 2); S.No. is within the PI.
+    // Customer Name heads its rows instead of a column since 7 Dec 2026 (change 2). S.No. — the
+    // customer's number — in every table but ORDERS (12 Dec 2026: `serials={false}`, below).
+    expect(head).toMatch(/\{serials \? <th className=\{`\$\{th\} w-16 text-center`\}>S\.No\.<\/th> : null\}/);
     expect(heads).toEqual([
       'S.No.',
       '{ORDER_INITIATED_BY_LABEL}',
@@ -348,7 +352,7 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
   it('the operator\'s table: S.No., then Design Name, highlighted, which opens the order; no customer columns', () => {
     // The customer is a group row (7 Dec 2026), never the operator's: its table is the PIs alone.
     expect(table).toMatch(/\{operator \? null : \(\n\s+<tr data-order-customer=\{customer\.key\}/);
-    expect(table).toMatch(/const groups = groupOrders\(rows, \{ byCustomer: !operator \}\);/);
+    expect(table).toMatch(/const groups = groupOrders\(rest, \{ byCustomer: !operator \}\);/);
     expect(table).toMatch(/\{operator \? null : <th className=\{th\}>\{ORDER_INITIATED_BY_LABEL\}<\/th>\}/);
     expect(table).toMatch(/\{operator \? \(\n\s+<Link\n\s+href=\{open\(row\.id\)\}\n\s+data-design-link=""/);
     expect(table).toMatch(/\{canDelete \? <DeleteOrderButton /);
@@ -356,13 +360,44 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
 
   it('S.No. numbers the customers, once, on the customer\'s row — not on every design (the operator\'s: the PIs)', () => {
     // The owner's later note (7 Dec 2026): S.No. stands for the customer.
-    expect(table).toMatch(/<tr data-order-customer=\{customer\.key\}[^\n]*>\n\s+\{\/\*[^\n]*\*\/\}\n\s+<td data-order-sno=\{c \+ 1\}/);
-    expect(table).toMatch(/<td colSpan=\{span - 1\}/);
+    expect(table).toMatch(/<tr data-order-customer=\{customer\.key\}[^\n]*>\n\s+\{\/\*[^\n]*\*\/\}\n\s+\{serials \? \(\n\s+<td data-order-sno=\{sno\}/);
+    // Counted down the whole table, both parts of ORDERS alike.
+    expect(table).toMatch(/if \(!operator\) customerCount \+= 1;\n\s+const sno = customerCount;/);
+    expect(table).toMatch(/<td colSpan=\{serials \? span - 1 : span\}/);
     expect(table).toMatch(/\{\.\.\.\(operator \? \{ 'data-order-sno': piCount \} : \{\}\)\}/);
     expect(table).toMatch(/\{operator \? piCount : null\}/);
     // A design's row: an empty S.No. cell — its number within the PI is not shown here.
     expect(table).not.toMatch(/row\.piSerial/);
-    expect(table).toMatch(/\{\/\* No S\.No\. on a design[^\n]*\*\/\}\n\s+<td className=\{tdSno\} \/>/);
+    expect(table).toMatch(/\{\/\* No S\.No\. on a design[^\n]*\*\/\}\n\s+\{serials \? <td className=\{tdSno\} \/> : null\}/);
+  });
+
+  it('ORDERS has no S.No. column; the Dashboard search\'s and the KPI lists\' tables keep theirs (12 Dec 2026)', () => {
+    expect(table).toMatch(/serials = true,/);
+    const tables = [...page.matchAll(/<OrdersTable\s+rows=\{([^}]+)\}[\s\S]*?\/>/g)].map(([t]) => t);
+    expect(tables.map((t) => [/serials=\{false\}/.test(t), /latestCompleted=\{LATEST_COMPLETED_COUNT\}/.test(t)])).toEqual([
+      [false, false], // the Dashboard search
+      [false, false], // a KPI list
+      [true, true], // ORDERS
+    ]);
+    expect(tables[2]).toMatch(/rows=\{visible\(orders\)\}/);
+    // Without the S.No. column, nothing shifts: the group rows span every column, the brand bar moves to the customer's name.
+    expect(table).toMatch(/const span = \(operator \? 13 : 14\) \+ \(serials \? 1 : 0\);/);
+    expect(table).toMatch(/className=\{`\$\{groupCell\} px-3\.5 \$\{serials \? '' : ACCENT\}`\}/);
+    expect(table).toMatch(/\{Array\.from\(\{ length: \(operator \? 3 : 4\) - \(serials \? 0 : 1\) \}/);
+  });
+
+  it('ORDERS: the 5 latest completed orders, a gap of about two inches, then every other order (12 Dec 2026)', () => {
+    expect(LATEST_COMPLETED_COUNT).toBe(5);
+    expect(table).toMatch(/const \{ latest, rest \} = latestCompleted > 0 \? latestCompletedFirst\(rows, latestCompleted\) : \{ latest: \[\], rest: rows \};/);
+    // Grouped the same way: the latest delivered first, down to the designs of a PI.
+    expect(table).toMatch(/const lead = groupOrders\(latest, \{ byCustomer: !operator, inOrder: true \}\);/);
+    const body = table.slice(table.indexOf('<tbody'), table.indexOf('</tbody>'));
+    const order = ['data-orders-part="latest-completed"', '{part(lead)}', 'data-orders-gap=""', 'data-orders-part="others"', '{part(groups)}'].map((mark) => body.indexOf(mark));
+    expect(order.every((at, k) => at > 0 && (k === 0 || at > order[k - 1]!))).toBe(true);
+    // The gap and the second band only when both parts have orders; one part, as before, without any completed.
+    expect(body).toMatch(/\{latest\.length > 0 \? \(/);
+    expect(body).toMatch(/\{rest\.length > 0 \? \(/);
+    expect(style).toMatch(/export const GAP_CELL = `\$\{LINE\} h-\[2in\] border-b-2 bg-\[var\(--surface-muted\)\] p-0`;/);
   });
 
   it('the table is ruled like a spreadsheet: every cell bordered, the header grey, the groups tinted, the designs striped (7 Dec 2026)', () => {
@@ -371,7 +406,7 @@ describe('Orders — who sees and does what (19 Nov 2026)', () => {
     expect(table).toMatch(/<div className="overflow-x-auto overscroll-x-contain">/);
     // One rule for every cell: right and bottom, one colour; the last column against the card's edge.
     // In one place, shared with Arrange Orders.
-    expect(table).toMatch(/import \{ CUSTOMER_ROW, designRow, groupCell, PI_ROW, td, tdMuted, tdNum, tdSno, tf, th \} from '\.\/table-style';/);
+    expect(table).toMatch(/import \{ bandCell, CUSTOMER_ROW, designRow, GAP_CELL, groupCell, LATEST_BAND, OTHERS_BAND, PI_ROW, td, tdMuted, tdNum, tdSno, tf, th \} from '\.\/table-style';/);
     expect(style).toMatch(/export const LINE = 'border-\[var\(--line-strong\)\]';/);
     expect(style).toMatch(/export const th = `\$\{LINE\} border-r border-b-2 bg-\[#f2f4f7\] [^`]*last:border-r-0`;/);
     expect(style).toMatch(/export const td = `\$\{LINE\} border-r border-b px-3\.5 py-2\.5 align-middle last:border-r-0`;/);
@@ -665,5 +700,65 @@ describe('Orders — Customer → PI/Reference Number → designs (7 Dec 2026, c
     // Existing orders keep everything: the migration only adds.
     expect(sql).not.toMatch(/\bDROP\b|DELETE FROM|^\s*UPDATE\b/m);
     expect(sql).toMatch(/ON DELETE RESTRICT/);
+  });
+});
+
+describe('ORDERS — the latest completed orders first (12 Dec 2026)', () => {
+  const day = (d: string) => new Date(`${d}T00:00:00Z`);
+  const order = (id: string, entered: string, delivered: string | null) => ({ id, createdAt: new Date(`${entered}T10:00:00Z`), actualDeliveryDate: delivered ? day(delivered) : null });
+  // As ORDERS reads them: the latest entry first.
+  const rows = [
+    order('o9', '2026-12-11', null),
+    order('o8', '2026-12-10', '2026-12-11'),
+    order('o7', '2026-12-09', '2026-12-01'),
+    order('o6', '2026-12-08', '2026-12-11'),
+    order('o5', '2026-12-07', null),
+    order('o4', '2026-12-06', '2026-12-12'),
+    order('o3', '2026-12-05', '2026-11-20'),
+    order('o2', '2026-12-04', '2026-12-05'),
+    order('o1', '2026-12-03', '2026-12-09'),
+  ];
+  const ids = (list: readonly { id: string }[]) => list.map((o) => o.id);
+
+  it('the 5 latest by Actual Delivery Date, not by entry — on one date the latest entered first; the rest latest entry first', () => {
+    const { latest, rest } = latestCompletedFirst(rows);
+    expect(ids(latest)).toEqual(['o4', 'o8', 'o6', 'o1', 'o2']);
+    // Older deliveries and pending orders alike, as they came.
+    expect(ids(rest)).toEqual(['o9', 'o7', 'o5', 'o3']);
+    expect(ids(rows)).toEqual(['o9', 'o8', 'o7', 'o6', 'o5', 'o4', 'o3', 'o2', 'o1']);
+  });
+
+  it('every order once — none twice, none left out', () => {
+    const { latest, rest } = latestCompletedFirst(rows);
+    const all = ids([...latest, ...rest]);
+    expect(all).toHaveLength(rows.length);
+    expect([...all].sort()).toEqual([...ids(rows)].sort());
+  });
+
+  it('moves at once: a new delivery goes to the top, a cleared one back among the rest, a new order first of the rest', () => {
+    const delivered = rows.map((o) => (o.id === 'o9' ? { ...o, actualDeliveryDate: day('2026-12-12') } : o));
+    expect(ids(latestCompletedFirst(delivered).latest)).toEqual(['o9', 'o4', 'o8', 'o6', 'o1']);
+    expect(ids(latestCompletedFirst(delivered).rest)).toEqual(['o7', 'o5', 'o3', 'o2']);
+    const cleared = rows.map((o) => (o.id === 'o4' ? { ...o, actualDeliveryDate: null } : o));
+    expect(ids(latestCompletedFirst(cleared).latest)).toEqual(['o8', 'o6', 'o1', 'o2', 'o7']);
+    expect(ids(latestCompletedFirst(cleared).rest)).toEqual(['o9', 'o5', 'o4', 'o3']);
+    const entered = [order('o10', '2026-12-12', null), ...rows];
+    expect(ids(latestCompletedFirst(entered).rest)[0]).toBe('o10');
+  });
+
+  it('fewer than 5 completed: those; none: every order in one part, as before', () => {
+    expect(ids(latestCompletedFirst(rows.slice(0, 3)).latest)).toEqual(['o8', 'o7']);
+    const pending = rows.filter((o) => !o.actualDeliveryDate);
+    expect(latestCompletedFirst(pending)).toEqual({ latest: [], rest: pending });
+    expect(latestCompletedFirst(rows, 0).latest).toEqual([]);
+  });
+
+  it('the latest completed are grouped Customer → PI as well, the latest delivered first inside a PI', () => {
+    const g = (id: string, customerName: string, piId: string | null, piSerial: number | null) => ({ id, customerName, piId, piNumber: piId, piSerial });
+    const latest = [g('a', 'Acme', 'P1', 3), g('b', 'Zen', 'P9', 1), g('c', 'acme ', 'P1', 1), g('d', 'Acme', null, null)];
+    const shape = (groups: ReturnType<typeof groupOrders<ReturnType<typeof g>>>) => groups.map((c) => [c.key, c.pis.map((p) => ids(p.rows))]);
+    expect(shape(groupOrders(latest, { inOrder: true }))).toEqual([['acme', [['a', 'c'], ['d']]], ['zen', [['b']]]]);
+    // Every other part keeps the PI's own order, by S.No.
+    expect(shape(groupOrders(latest))).toEqual([['acme', [['c', 'a'], ['d']]], ['zen', [['b']]]]);
   });
 });

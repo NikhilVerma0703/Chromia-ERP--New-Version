@@ -179,10 +179,12 @@ export interface CustomerGroup<T> {
  *
  * `byCustomer: false` is the Chromia Operator's table: no customer level —
  * every PI in one list, by its id (the operator's rows carry no customer).
+ * `inOrder`: the designs of a PI as the rows come, not by S.No. — ORDERS'
+ * latest completed orders, the latest delivered first (12 Dec 2026).
  */
 export function groupOrders<
   T extends { id: string; customerName: string; piId: string | null; piNumber: string | null; piSerial: number | null },
->(rows: readonly T[], { byCustomer = true }: { byCustomer?: boolean } = {}): CustomerGroup<T>[] {
+>(rows: readonly T[], { byCustomer = true, inOrder = false }: { byCustomer?: boolean; inOrder?: boolean } = {}): CustomerGroup<T>[] {
   const customers = new Map<string, CustomerGroup<T> & { noPi: PiGroup<T> | null; byPi: Map<string, PiGroup<T>> }>();
   for (const row of rows) {
     const customerKey = byCustomer ? referenceKey(row.customerName) : '';
@@ -207,7 +209,7 @@ export function groupOrders<
   return [...customers.values()].map(({ key, customerName, pis, noPi }) => ({
     key,
     customerName,
-    pis: [...pis.map((pi) => ({ ...pi, rows: [...pi.rows].sort((a, b) => (a.piSerial ?? 0) - (b.piSerial ?? 0)) })), ...(noPi ? [noPi] : [])],
+    pis: [...pis.map((pi) => ({ ...pi, rows: inOrder ? pi.rows : [...pi.rows].sort((a, b) => (a.piSerial ?? 0) - (b.piSerial ?? 0)) })), ...(noPi ? [noPi] : [])],
   }));
 }
 
@@ -220,6 +222,34 @@ export function groupOrders<
 export function serialBlocks<T extends Parameters<typeof groupOrders>[0][number]>(rows: readonly T[], { byCustomer = true }: { byCustomer?: boolean } = {}): T[][] {
   const groups = groupOrders(rows, { byCustomer });
   return byCustomer ? groups.map((customer) => customer.pis.flatMap((pi) => pi.rows)) : groups.flatMap((customer) => customer.pis.map((pi) => pi.rows));
+}
+
+/** How many of the latest completed orders lead ORDERS (the owner, 12 Dec 2026). */
+export const LATEST_COMPLETED_COUNT = 5;
+
+/**
+ * ORDERS, THE LATEST COMPLETED FIRST (the owner, 12 Dec 2026): the `count`
+ * orders most recently delivered — Order Completed, by their Actual Delivery
+ * Date, the latest first (on one date, the latest entered first) — lead the
+ * table; every other order follows as the rows come (latest entry first).
+ * Each order is in exactly one of the two: none twice, none left out. Read
+ * from the orders as they are on every page load, so a delivery, a delivery
+ * date cleared or a new order moves them at once.
+ */
+export function latestCompletedFirst<T extends { id: string; actualDeliveryDate: Date | string | null; createdAt: Date | string }>(
+  rows: readonly T[],
+  count: number = LATEST_COMPLETED_COUNT,
+): { latest: T[]; rest: T[] } {
+  const time = (day: Date | string) => new Date(day).getTime();
+  const latest = rows
+    .filter((row) => row.actualDeliveryDate)
+    .sort(
+      (a, b) =>
+        time(b.actualDeliveryDate!) - time(a.actualDeliveryDate!) || time(b.createdAt) - time(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+    )
+    .slice(0, Math.max(0, count));
+  const top = new Set(latest.map((row) => row.id));
+  return { latest, rest: rows.filter((row) => !top.has(row.id)) };
 }
 
 /** (i), (ii) … for PIs; (a), (b) … for designs (a customer's number is its S.No.). */

@@ -57,7 +57,7 @@ import { unlessViewing, viewAsBlocked } from "@/lib/viewAsServer";
 import { styleRoboSheet } from "@/lib/robo/exportStyle";
 import { toPlantDateInput, toPlantTimeInput } from "@/lib/chromia/plant-time";
 import { isValidTime } from "@/lib/robo/time";
-import { INVALID_TIME, inTimeErrorOn, inTimeUnchanged, outTimeToStoreOn } from "./clock.ts";
+import { INVALID_TIME, clockMinutes, inTimeErrorOn, inTimeUnchanged, outTimeToStoreOn } from "./clock.ts";
 import {
   INCOMPLETE_PREVIOUS_DAY,
   amendsSavedRow,
@@ -71,11 +71,21 @@ import {
   type PreviousDayState,
   closesOpenRow,
   dayKind,
+  isFullDayLeave,
   joinLines,
   laterThanNowError,
+  leaveConflictError,
+  leaveHue,
   leaveLabel,
+  leaveMinutes,
+  leaveName,
+  leaveTimeError,
   leaveTypeError,
   leaveTypeLabel,
+  leaveWindow,
+  shiftDate,
+  shiftLeaveClash,
+  type LeaveSpan,
   linesLabel,
   operatorNameError,
   outDate,
@@ -150,6 +160,42 @@ async function nextSortOrder(tx: Tx): Promise<number> {
 /** A shift row as the register screen and its rules read it. */
 interface StoredShift { shiftNo: number; lines: string; inTime: string | null; outTime: string | null; outDate: string | null }
 
+/** A leave record as the rules read it, with whose it is and which date. */
+interface StoredLeave extends LeaveSpan { id: string; date: string; operatorId: string }
+const LEAVE_SPAN = { id: true, date: true, operatorId: true, leaveType: true, fromTime: true, toTime: true } as const;
+
+/** One operator's leave records on these dates, by date. */
+async function leavesOn(operatorId: string, dates: string[]): Promise<Map<string, StoredLeave[]>> {
+  const rows = await prisma.attendanceLeave.findMany({ where: { operatorId, date: { in: dates } }, select: LEAVE_SPAN });
+  const byDate = new Map<string, StoredLeave[]>();
+  for (const r of rows) byDate.set(r.date, [...(byDate.get(r.date) ?? []), r]);
+  return byDate;
+}
+
+/**
+ * A leave as the day's register shows it (16 Dec 2026): its type in words and
+ * colour, and its hours — or "Full day" — with the time away, which is never
+ * part of the working hours beside it.
+ */
+function leaveOnDay(l: StoredLeave & { leaveType: string | null }) {
+  const minutes = leaveMinutes(l);
+  return {
+    id: l.id,
+    leaveType: parseLeaveType(l.leaveType) ?? "",
+    /** "Informed Leave", "Uninformed Leave", or "Leave" for a row written
+     *  before the type existed. */
+    leaveTypeLabel: leaveName(l.leaveType),
+    hue: leaveHue(l.leaveType),
+    fromTime: l.fromTime ?? "",
+    toTime: l.toTime ?? "",
+    /** "Full day", or "06:00–10:00". */
+    leaveTime: leaveLabel(l.fromTime, l.toTime),
+    fullDay: isFullDayLeave(l),
+    /** The time away, for a part of the day ("4h"); "" for a full day. */
+    away: minutes === null ? "" : minutesLabel(minutes),
+  };
+}
+
 /**
  * Every active operator for a date, each with their shifts on it — one line per
  * SHIFT (7 Nov 2026), in shift order. The register is the roster, not the
@@ -158,17 +204,46 @@ interface StoredShift { shiftNo: number; lines: string; inTime: string | null; o
  */
 async function dayRegister(date: string) {
   const prev = previousDay(date);
-  const [operators, days, previous] = await Promise.all([
+  const [operators, days, previous, leaves] = await Promise.all([
     listOperators(),
     prisma.attendanceDay.findMany({ where: { date }, orderBy: { shiftNo: "asc" } }),
     previousDayStates(date),
+    /* THE DATE'S LEAVE (16 Dec 2026), read with the register every time it is
+       drawn: nothing about it is copied onto the attendance rows, so a leave
+       recorded, changed or removed in Leave Taken is what the next read
+       shows, and every leave recorded before this change shows too. */
+    prisma.attendanceLeave.findMany({ where: { date }, select: LEAVE_SPAN, orderBy: { createdAt: "asc" } }),
   ]);
   const byOperator = new Map<string, typeof days>();
   for (const d of days) byOperator.set(d.operatorId, [...(byOperator.get(d.operatorId) ?? []), d]);
+  const leaveBy = new Map<string, typeof leaves>();
+  for (const l of leaves) leaveBy.set(l.operatorId, [...(leaveBy.get(l.operatorId) ?? []), l]);
+  /** Where a leave starts on the date's clock, to put it in time order. */
+  const startOf = (l: LeaveSpan) => leaveWindow(l)?.start ?? 0;
+  /** Where a shift starts; one with no In-Time yet (the line still to be
+   *  entered) comes after everything already on the date. */
+  const shiftStart = (inTime: string | null | undefined) => clockMinutes(inTime) ?? Number.POSITIVE_INFINITY;
   return operators
-    .filter((o) => o.isActive || byOperator.has(o.id))
+    /* An operator taken off the roster still shows on a date they have
+       attendance or leave on: it is part of that date's record. */
+    .filter((o) => o.isActive || byOperator.has(o.id) || leaveBy.has(o.id))
     .flatMap((o) => {
       const shifts = byOperator.get(o.id) ?? [];
+      /* The operator's leave on the date, in time order, each drawn as a line
+         of its own beside their shifts — above the first shift that starts
+         after it, or below the last. */
+      const onLeave = [...(leaveBy.get(o.id) ?? [])].sort((a, b) => startOf(a) - startOf(b)).map((l) => ({ span: l, shown: leaveOnDay(l) }));
+      /** A full-day leave: the date takes no attendance, so the line to enter
+       *  one is not offered — the leave is shown in its place. */
+      const allDay = onLeave.some((l) => l.shown.fullDay);
+      const starts = shifts.length ? shifts.map((d) => shiftStart(d.inTime)) : [Number.POSITIVE_INFINITY];
+      const above: (typeof onLeave)[number]["shown"][][] = starts.map(() => []);
+      const below: (typeof onLeave)[number]["shown"][] = [];
+      for (const l of onLeave) {
+        const at = starts.findIndex((start) => start >= startOf(l.span));
+        if (at === -1) below.push(l.shown);
+        else above[at]?.push(l.shown);
+      }
       const state = previous.get(o.id) ?? { kind: "clear" as const };
       /** The previous day is genuinely unfinished for this operator, so
        *  nothing new may be entered for them until it is. */
@@ -179,7 +254,7 @@ async function dayRegister(date: string) {
         ? { date: prev, shiftNo: state.row.shiftNo, lines: state.row.lines, inTime: state.row.inTime ?? "" }
         : null;
       const anotherShift = canStartAnotherShift(shifts, date);
-      const line = (d: (typeof days)[number] | undefined, shiftNo: number, last: boolean) => ({
+      const line = (d: (typeof days)[number] | undefined, shiftNo: number, last: boolean, index: number) => ({
         operatorId: o.id,
         operatorName: o.name,
         isActive: o.isActive,
@@ -204,10 +279,18 @@ async function dayRegister(date: string) {
         overnight,
         /** On the operator's last shift of the date: it is finished, so the
          *  operator may be entered again for another shift. */
-        canAddShift: last && anotherShift && !blocked && !overnight,
+        canAddShift: last && anotherShift && !blocked && !overnight && !allDay,
+        /** The operator's leave on this date (16 Dec 2026): all of it, for the
+         *  screen's own check of a time being typed; the leave to draw above
+         *  this line; and, on the last line, the leave to draw below it. */
+        leaves: onLeave.map((l) => l.shown),
+        leaveAbove: above[index] ?? [],
+        leaveBelow: last ? below : [],
+        /** On leave for the whole date: no attendance can be entered on it. */
+        onLeaveAllDay: allDay,
       });
-      if (shifts.length === 0) return [line(undefined, 1, true)];
-      return shifts.map((d, i) => line(d, d.shiftNo, i === shifts.length - 1));
+      if (shifts.length === 0) return [line(undefined, 1, true, 0)];
+      return shifts.map((d, i) => line(d, d.shiftNo, i === shifts.length - 1, i));
     });
 }
 
@@ -231,9 +314,13 @@ async function previousDayStates(date: string): Promise<Map<string, PreviousDayS
       where: { date: prev },
       select: { operatorId: true, shiftNo: true, lines: true, inTime: true, outTime: true, outDate: true },
     }),
-    prisma.attendanceLeave.findMany({ where: { date: prev }, select: { operatorId: true } }),
+    prisma.attendanceLeave.findMany({ where: { date: prev }, select: { operatorId: true, fromTime: true, toTime: true } }),
   ]);
-  const onLeave = new Set(leaves.map((l) => l.operatorId));
+  /* A FULL-DAY leave only (16 Dec 2026). Leave for part of a day can have a
+     shift after it, and that shift is finished like any other — and last
+     night's shift after a morning's leave is still the shift running, whose
+     Out is marked from this register. */
+  const onLeave = new Set(leaves.filter(isFullDayLeave).map((l) => l.operatorId));
   const byOperator = new Map<string, StoredShift[]>();
   for (const { operatorId, ...row } of rows) byOperator.set(operatorId, [...(byOperator.get(operatorId) ?? []), row]);
   for (const [operatorId, shifts] of byOperator) {
@@ -244,6 +331,41 @@ async function previousDayStates(date: string): Promise<Map<string, PreviousDayS
 }
 
 /* ── Leave ─────────────────────────────────────────────────────────── */
+
+/**
+ * Why this leave cannot be recorded for the operator (leaveConflictError), or
+ * null: it would cover attendance already entered, or another leave of theirs.
+ * Read across the date and the dates either side, so a night shift and a
+ * leave running past midnight are both seen. `exceptId` is the record being
+ * edited, which does not clash with itself.
+ */
+async function leaveConflict(date: string, operatorId: string, leave: LeaveSpan, exceptId?: string): Promise<{ message: string; status: number } | null> {
+  const before = previousDay(date);
+  const after = shiftDate(date, 1);
+  const [operator, rows, leaves] = await Promise.all([
+    prisma.attendanceOperator.findUnique({ where: { id: operatorId }, select: { name: true } }),
+    prisma.attendanceDay.findMany({
+      where: { operatorId, date: { in: [before, date, after] } },
+      select: { date: true, shiftNo: true, lines: true, inTime: true, outTime: true, outDate: true },
+    }),
+    leavesOn(operatorId, [before, date, after]),
+  ]);
+  if (!operator) return { message: "That operator is not on the list any more. Reload the page.", status: 404 };
+  const shiftsOn = (d: string) => rows.filter((r) => r.date === d);
+  const leaveOn = (d: string) => (leaves.get(d) ?? []).filter((l) => l.id !== exceptId);
+  const message = leaveConflictError({
+    date,
+    operatorName: operator.name,
+    leave,
+    dayRows: shiftsOn(date),
+    previousDayRows: shiftsOn(before),
+    nextDayRows: shiftsOn(after),
+    otherLeaves: leaveOn(date),
+    previousDayLeaves: leaveOn(before),
+    nextDayLeaves: leaveOn(after),
+  });
+  return message ? { message, status: 409 } : null;
+}
 
 async function listLeave() {
   const rows = await prisma.attendanceLeave.findMany({
@@ -406,9 +528,12 @@ function trail(tx: Tx, model: Model, summary: string, payload: { action: string 
 
 /** A yyyy-mm-dd as the summary reads it, dd/mm/yyyy (the screen's dmy). */
 const onDay = (d: string) => d.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
-/** A day's row in words: "Robo + Chromia, In 06:00, Out 14:00". */
-const dayWords = (d: { lines: string; inTime: string | null; outTime: string | null }) =>
-  `${linesLabel(d.lines)}, In ${d.inTime || "-"}, Out ${d.outTime || "-"}`;
+/** A day's row in words: "Robo + Chromia, In 06:00, Out 14:00" — and the
+ *  Out's date when it is not the row's own ("Out 06:12 on 18/11/2026"), so a
+ *  change of the Out date alone reads as a change in the log (review, 17 Nov
+ *  2026). */
+const dayWords = (d: { lines: string; inTime: string | null; outTime: string | null; outDate?: string | null }, date: string) =>
+  `${linesLabel(d.lines)}, In ${d.inTime || "-"}, Out ${d.outTime || "-"}${d.outTime && d.outDate && d.outDate !== date ? ` on ${onDay(d.outDate)}` : ""}`;
 
 /* ── The one handler ───────────────────────────────────────────────── */
 
@@ -586,10 +711,12 @@ async function route(req: Request, segments: string[], method: string, rights: P
         select: { lines: true, inTime: true, outTime: true, outDate: true },
       });
       /* The operator's other shifts on this date, and the previous date's —
-         what a new shift has to follow, and what no shift may overlap. */
-      const [dayShifts, previousShifts] = await Promise.all([
+         what a new shift has to follow, and what no shift may overlap — and
+         their leave on this date and the dates either side (16 Dec 2026). */
+      const [dayShifts, previousShifts, leaveByDate] = await Promise.all([
         prisma.attendanceDay.findMany({ where: { date, operatorId }, select: { shiftNo: true, lines: true, inTime: true, outTime: true, outDate: true } }),
         prisma.attendanceDay.findMany({ where: { date: previousDay(date), operatorId }, select: { shiftNo: true, lines: true, inTime: true, outTime: true, outDate: true } }),
+        leavesOn(operatorId, [previousDay(date), date, shiftDate(date, 1)]),
       ]);
       const otherShifts = dayShifts.filter((s) => s.shiftNo !== shiftNo);
       /* LAST NIGHT'S OUT-TIME. The night shift marks in at 22:00 and out at
@@ -675,9 +802,15 @@ async function route(req: Request, segments: string[], method: string, rights: P
          (the Plant In-Charge's Out date), or else read from the times as
          before — the same date, or the next when the Out is before the In. */
       const sentOutDate = isDate(b.outDate) ? (b.outDate as string) : null;
+      /* The Out date box sent EMPTY while a date is recorded: the Plant
+         In-Charge cleared it, so it is read from the times again — what the
+         page already shows (review, 17 Nov 2026). The box is empty too when
+         the recorded date is the one the times give; reading it again then
+         gives the same date and changes nothing. */
+      const outDateCleared = b.outDate === "" && Boolean(existing?.outDate);
       const outDay = !outTime ? null
         : stamped ? (outChanged ? today : (existing?.outDate ?? null))
-        : sentOutDate ?? (outChanged || inTimeChanged ? outDate(date, inTime, outTime) : (existing?.outDate ?? null));
+        : sentOutDate ?? (outChanged || inTimeChanged || outDateCleared ? outDate(date, inTime, outTime) : (existing?.outDate ?? null));
       const outDayChanged = outDay !== (existing?.outDate ?? null);
       /* A TYPED Out is never later than the moment it was recorded (clock.ts):
          not before the shift's own date, not on a date still to come, and on
@@ -703,6 +836,23 @@ async function route(req: Request, segments: string[], method: string, rights: P
           ?? shiftOverlapError({ date, shift: { shiftNo, inTime, outTime, outDate: outDay }, previousDayRows: previousShifts, dayRows: otherShifts });
         if (refused) return bad(refused);
       }
+      /* NOT DURING LEAVE (16 Dec 2026). A full-day leave takes no attendance
+         on its date; a leave for part of it takes none inside its hours — an
+         In-Time after the leave ends is entered as ever, and so is a shift
+         that was over before it began. Asked of a new shift and of a time
+         being entered or changed, as above, so a row saved for its Line alone
+         is never refused for what it already holds. */
+      if (!existing || inTimeChanged || outChanged || outDayChanged) {
+        const clash = shiftLeaveClash({
+          date,
+          shift: { shiftNo, inTime, outTime, outDate: outDay },
+          leaves: leaveByDate.get(date) ?? [],
+          previousDayLeaves: leaveByDate.get(previousDay(date)) ?? [],
+          nextDayLeaves: leaveByDate.get(shiftDate(date, 1)) ?? [],
+          isNew: !existing,
+        });
+        if (clash) return bad(clash.message);
+      }
 
       /* AND IT WRITES ONCE. The tablet may fill in what is blank — the
          morning's In-Time, the evening's Out-Time onto the same row — and may
@@ -726,10 +876,10 @@ async function route(req: Request, segments: string[], method: string, rights: P
           update: { lines, inTime, outTime, outDate: outDay },
           include: { operator: { select: { name: true } } },
         });
-        const was = before ? ` (was ${dayWords(before)})` : "";
+        const was = before ? ` (was ${dayWords(before, date)})` : "";
         const shift = shiftNo > 1 ? `, shift ${shiftNo}` : "";
         await trail(tx, "AttendanceDay",
-          `Attendance: ${saved.operator?.name ?? "an operator"} on ${onDay(date)}${shift} — ${dayWords(saved)}${was}`,
+          `Attendance: ${saved.operator?.name ?? "an operator"} on ${onDay(date)}${shift} — ${dayWords(saved, date)}${was}`,
           {
             action: before ? "attendance.day.edit" : "attendance.day.add",
             before: before ? { id: before.id, date, operatorId, shiftNo, lines: before.lines, inTime: before.inTime, outTime: before.outTime, outDate: before.outDate } : null,
@@ -767,7 +917,15 @@ async function route(req: Request, segments: string[], method: string, rights: P
          no use to the supervisor reading it. */
       const typeErr = leaveTypeError(b.leaveType);
       if (typeErr) return bad(typeErr);
+      /* Both hours or neither (16 Dec 2026): neither is the full day; one
+         alone cannot say whether the operator left at it or came back. */
+      const timeErr = leaveTimeError(fromTime, toTime);
+      if (timeErr) return bad(timeErr);
       const date = b.date;
+      /* Daily Attendance and Leave Taken say the same thing: no leave over
+         attendance already entered, nor over another leave of theirs. */
+      const conflict = await leaveConflict(date, operatorId, { leaveType: String(b.leaveType), fromTime, toTime });
+      if (conflict) return bad(conflict.message, conflict.status);
       await prisma.$transaction(async (tx) => {
         const made = await tx.attendanceLeave.create({
           data: {
@@ -816,6 +974,27 @@ async function route(req: Request, segments: string[], method: string, rights: P
       if (b.reason !== undefined) data.reason = String(b.reason ?? "").trim();
       if (b.remarks !== undefined) data.remarks = String(b.remarks ?? "").trim() || null;
       if (Object.keys(data).length === 0) return bad("Nothing to change.");
+      /* The record as it would be after the edit, checked as a new one is —
+         but only for what the edit changes, so a record written before these
+         rules can still have its reason or remarks put right. */
+      const current = await prisma.attendanceLeave.findUnique({ where: { id }, select: LEAVE_SPAN });
+      if (!current) return bad("That leave record is not there any more. Reload the page.", 404);
+      const next = {
+        date: (data.date as string | undefined) ?? current.date,
+        operatorId: (data.operatorId as string | undefined) ?? current.operatorId,
+        leaveType: (data.leaveType as string | undefined) ?? current.leaveType,
+        fromTime: data.fromTime !== undefined ? (data.fromTime as string | null) : current.fromTime,
+        toTime: data.toTime !== undefined ? (data.toTime as string | null) : current.toTime,
+      };
+      const timesChanged = (next.fromTime ?? null) !== (current.fromTime ?? null) || (next.toTime ?? null) !== (current.toTime ?? null);
+      if (timesChanged) {
+        const timeErr = leaveTimeError(next.fromTime, next.toTime);
+        if (timeErr) return bad(timeErr);
+      }
+      if (timesChanged || next.date !== current.date || next.operatorId !== current.operatorId) {
+        const conflict = await leaveConflict(next.date, next.operatorId, next, id);
+        if (conflict) return bad(conflict.message, conflict.status);
+      }
       const there = await prisma.$transaction(async (tx) => {
         const found = await tx.attendanceLeave.findUnique({ where: { id }, include: { operator: { select: { name: true } } } });
         if (!found) return false;

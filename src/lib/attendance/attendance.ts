@@ -236,6 +236,10 @@ export const INCOMPLETE_PREVIOUS_DAY =
  *   • AN EMPTY LINE. A row that holds neither time is not an entry.
  *   • LEAVE. An operator with a leave row that day is not held — their
  *     absence is recorded, which is the whole point of the leave register.
+ *     A FULL-DAY leave, that is (16 Dec 2026): since leave can be part of a
+ *     day with attendance after it, a shift worked after a part-day leave
+ *     has to be finished like any other, so the caller passes `onLeave` only
+ *     for a full-day leave (isFullDayLeave).
  *
  * Nothing here reaches the database; the caller brings the two facts.
  */
@@ -639,6 +643,258 @@ export function leaveTypeHue(raw: unknown): string | undefined {
 /** Why this leave type cannot be used, or null when it can. */
 export function leaveTypeError(raw: unknown): string | null {
   return parseLeaveType(raw) ? null : "Pick a leave type.";
+}
+
+/* ── Leave in the day's register (16 Dec 2026) ─────────────────────── */
+
+/**
+ * Leave shown in Daily Attendance, and leave for PART of a day.
+ *
+ * The owner, 16 Dec 2026: a leave marked in Leave Taken shows on that
+ * operator's line of Daily Attendance for its date, in its type and colour,
+ * instead of a row of dashes; and a leave may be for some hours only (06:00 to
+ * 10:00 of a 06:00-18:00 shift), after which the operator marks in as usual.
+ *
+ * A leave is MATCHED by its operator and date — the date of the attendance
+ * row, which is the day a shift started, as everywhere in this register. So:
+ *
+ *   • A FULL-DAY leave (no hours) is the whole of that date's attendance: no
+ *     shift may be entered on it. Last night's shift that ran into the
+ *     morning belongs to last night's date, and is not touched by it.
+ *   • A PART-DAY leave (From → To) is that stretch of the date. No shift of
+ *     the date may overlap it — not marked in during it, not marked out
+ *     after it began — and a shift before it or after it is entered as ever.
+ *     The time after the leave is a shift of its own, so worked hours (In to
+ *     Out) never include leave. A To earlier than the From runs into the next
+ *     morning, as a shift's Out does.
+ *
+ * Nothing is stored for any of this: the register reads attendance_leave for
+ * the date when it draws, so every leave ever recorded shows, and an edit or
+ * a removal shows on the next read. Both ERPs call these same functions.
+ */
+
+/** A leave record as these rules read it. */
+export interface LeaveSpan {
+  leaveType?: string | null;
+  fromTime?: string | null;
+  toTime?: string | null;
+}
+
+const DAY_MINUTES = 24 * 60;
+
+/** The colour of a leave written before the type existed — the ordinary grey,
+ *  so it reads as leave without claiming either meaning (see leaveTypeHue). */
+export const LEAVE_NEUTRAL_HUE = "#4b5563";
+
+/** What the register calls a leave: its type in words, or "Leave" for a row
+ *  written before the type existed. */
+export function leaveName(raw: unknown): string {
+  return leaveTypeLabel(raw) || "Leave";
+}
+
+/** Its colour: the type's, or the neutral grey. */
+export function leaveHue(raw: unknown): string {
+  return leaveTypeHue(raw) ?? LEAVE_NEUTRAL_HUE;
+}
+
+/** Is this the whole day — no hours given? */
+export function isFullDayLeave(l: LeaveSpan): boolean {
+  return !txt(l.fromTime) && !txt(l.toTime);
+}
+
+/**
+ * The stretch of time a leave covers, in minutes from the start of its own
+ * date, or null when its times cannot be read:
+ *   • full day: 00:00 to the end of the date;
+ *   • From → To; a To earlier than the From is the next morning (+24h);
+ *   • one time only (allowed before 16 Dec 2026): From to the end of the
+ *     date, or the start of the date to To.
+ * `end` is exclusive: a leave ending 10:00 lets a shift begin at 10:00.
+ */
+export function leaveWindow(l: LeaveSpan): { start: number; end: number; fullDay: boolean } | null {
+  if (isFullDayLeave(l)) return { start: 0, end: DAY_MINUTES, fullDay: true };
+  const from = txt(l.fromTime) ? toMins(l.fromTime) : 0;
+  const to = txt(l.toTime) ? toMins(l.toTime) : DAY_MINUTES;
+  if (from === null || to === null || from === to) return null;
+  return { start: from, end: to > from ? to : to + DAY_MINUTES, fullDay: false };
+}
+
+/** Minutes away on a part-day leave, or null for a full day (written in words). */
+export function leaveMinutes(l: LeaveSpan): number | null {
+  const w = leaveWindow(l);
+  return w && !w.fullDay ? w.end - w.start : null;
+}
+
+/**
+ * Why a leave's hours cannot be saved, or null. Both or neither (neither is
+ * the full day): one time alone does not say whether the operator left at it
+ * or came back at it. Equal times are no leave at all.
+ */
+export function leaveTimeError(fromTime: string | null | undefined, toTime: string | null | undefined): string | null {
+  const from = txt(fromTime);
+  const to = txt(toTime);
+  if (!from && !to) return null;
+  if (!from || !to) return "Enter both leave times, From and To, or choose Full day.";
+  if (toMins(from) === null || toMins(to) === null) return "Leave time is not a valid time.";
+  if (toMins(from) === toMins(to)) return "The leave's To time must be different from its From time.";
+  return null;
+}
+
+/** A shift's stretch, in minutes from the start of its own date: In to Out,
+ *  or the In alone (end null) while it is not marked out. Null with no time. */
+function shiftWindow(date: string, s: ShiftRow): { start: number; end: number | null } | null {
+  const a = toMins(s.inTime);
+  if (a === null) {
+    const b = toMins(s.outTime);
+    return b === null ? null : { start: (outDaysOf(date, s.outDate) ?? 0) * DAY_MINUTES + b, end: null };
+  }
+  const worked = workedMinutes(s.inTime, s.outTime, outDaysOf(date, s.outDate));
+  return { start: a, end: worked === null ? null : a + worked };
+}
+
+/** Does a shift's stretch overlap a leave's? A shift not yet marked out is its
+ *  In alone. Touching is not overlapping: out at 10:00, leave from 10:00. */
+function overlaps(s: { start: number; end: number | null }, w: { start: number; end: number }): boolean {
+  return s.end === null ? s.start >= w.start && s.start < w.end : s.start < w.end && s.end > w.start;
+}
+
+const hhmm = (mins: number) => {
+  const m = ((mins % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+/** "In 06:11, Out 19:57", or "In 06:11" while still in. */
+const shiftWords = (s: ShiftRow) =>
+  [txt(s.inTime) ? `In ${txt(s.inTime)}` : "", txt(s.outTime) ? `Out ${txt(s.outTime)}` : ""].filter(Boolean).join(", ");
+
+/** A clash between a shift and a leave: which of the shift's two times is to
+ *  blame, so the screen can say it under that field. */
+export interface LeaveClash {
+  field: "in" | "out";
+  message: string;
+}
+
+/** The part-day leaves of the dates either side, placed on this date's clock:
+ *  the day before's that ran past midnight (−24h) and the day after's (+24h),
+ *  which a night shift can run into. A full-day leave never reaches across:
+ *  it is the attendance of its own date (see above). */
+function neighbourWindows(date: string, before: readonly LeaveSpan[] = [], after: readonly LeaveSpan[] = []) {
+  const out: { start: number; end: number; leave: LeaveSpan; on: string }[] = [];
+  for (const leave of before) {
+    const w = leaveWindow(leave);
+    if (w && !w.fullDay && w.end > DAY_MINUTES) out.push({ start: w.start - DAY_MINUTES, end: w.end - DAY_MINUTES, leave, on: previousDay(date) });
+  }
+  for (const leave of after) {
+    const w = leaveWindow(leave);
+    if (w && !w.fullDay) out.push({ start: w.start + DAY_MINUTES, end: w.end + DAY_MINUTES, leave, on: shiftDate(date, 1) });
+  }
+  return out;
+}
+
+/**
+ * Why this shift cannot be stored because of the operator's leave, or null.
+ *
+ * `leaves` are the operator's leave records on the shift's own date;
+ * `previousDayLeaves` and `nextDayLeaves` those on the dates either side, of
+ * which only a part-day leave can reach this shift (one running past
+ * midnight, or a night shift running into the next morning's). `isNew` is a
+ * shift being entered for the first time: on a full-day leave it is refused
+ * even with no times yet, because the date takes no attendance at all.
+ */
+export function shiftLeaveClash(input: {
+  date: string;
+  shift: ShiftRow;
+  leaves: readonly LeaveSpan[];
+  previousDayLeaves?: readonly LeaveSpan[];
+  nextDayLeaves?: readonly LeaveSpan[];
+  isNew?: boolean;
+}): LeaveClash | null {
+  const s = shiftWindow(input.date, input.shift);
+  const windows = neighbourWindows(input.date, input.previousDayLeaves, input.nextDayLeaves);
+  for (const leave of input.leaves) {
+    const w = leaveWindow(leave);
+    if (!w) continue;
+    if (w.fullDay) {
+      if (!s && !input.isNew) continue;
+      return {
+        field: "in",
+        message: `${INVALID_TIME} On ${leaveName(leave.leaveType)} for the whole of ${dmyOf(input.date)}, so no attendance can be entered for that date. The Plant In-Charge can change the leave in Leave Taken.`,
+      };
+    }
+    windows.push({ start: w.start, end: w.end, leave, on: input.date });
+  }
+  if (!s) return null;
+  for (const w of windows.sort((a, b) => a.start - b.start)) {
+    if (!overlaps(s, w)) continue;
+    const name = leaveName(w.leave.leaveType);
+    const span = `${leaveLabel(w.leave.fromTime, w.leave.toTime)} on ${dmyOf(w.on)}`;
+    if (s.start >= w.start) {
+      const after = w.end < DAY_MINUTES ? ` It can be ${hhmm(w.end)} or later.` : "";
+      return { field: "in", message: `${INVALID_TIME} On ${name} ${span}, so the In-Time cannot fall within it.${after}` };
+    }
+    return {
+      field: "out",
+      message: `${INVALID_TIME} On ${name} from ${hhmm(w.start)} (${span}), so this shift's Out-Time cannot be later than ${hhmm(w.start)}. Time after the leave is a shift of its own.`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Why this leave cannot be recorded, or null — the other half of keeping Daily
+ * Attendance and Leave Taken in step: a leave may not cover attendance already
+ * entered for its operator, nor another leave of theirs on the same date.
+ *
+ * `dayRows` are the operator's shifts on the leave's date; `previousDayRows`
+ * and `nextDayRows` those on the dates either side, which only a part-day
+ * leave can reach (last night's shift running into it, or the leave running
+ * past midnight into the next date's); `otherLeaves` are their other leave
+ * records on the date, and `previousDayLeaves` / `nextDayLeaves` those either
+ * side.
+ */
+export function leaveConflictError(input: {
+  date: string;
+  operatorName: string;
+  leave: LeaveSpan;
+  dayRows: readonly ShiftRow[];
+  previousDayRows?: readonly ShiftRow[];
+  nextDayRows?: readonly ShiftRow[];
+  otherLeaves?: readonly LeaveSpan[];
+  previousDayLeaves?: readonly LeaveSpan[];
+  nextDayLeaves?: readonly LeaveSpan[];
+}): string | null {
+  const w = leaveWindow(input.leave);
+  if (!w) return null; // its times are leaveTimeError's to refuse
+  const who = input.operatorName || "This operator";
+  const others = [
+    ...(input.otherLeaves ?? []).flatMap((leave) => {
+      const o = leaveWindow(leave);
+      return o ? [{ ...o, leave, on: input.date }] : [];
+    }),
+    ...(w.fullDay ? [] : neighbourWindows(input.date, input.previousDayLeaves, input.nextDayLeaves)),
+  ];
+  for (const o of others) {
+    if (w.start < o.end && o.start < w.end) {
+      return `${who} already has ${leaveName(o.leave.leaveType)} (${leaveLabel(o.leave.fromTime, o.leave.toTime)}) on ${dmyOf(o.on)}, which this leave overlaps. Edit that record instead.`;
+    }
+  }
+  const shifts = [
+    ...input.dayRows.map((row) => ({ row, on: input.date, offset: 0 })),
+    ...(w.fullDay ? [] : (input.previousDayRows ?? []).map((row) => ({ row, on: previousDay(input.date), offset: -DAY_MINUTES }))),
+    ...(w.fullDay ? [] : (input.nextDayRows ?? []).map((row) => ({ row, on: shiftDate(input.date, 1), offset: DAY_MINUTES }))),
+  ];
+  for (const { row, on, offset } of shifts) {
+    const s = shiftWindow(on, row);
+    if (!s) continue;
+    if (w.fullDay) {
+      return `${who} has attendance on ${dmyOf(input.date)} (${shiftWords(row)}), so a full-day leave cannot be recorded for that date. Enter the hours away instead, or correct the attendance first.`;
+    }
+    const at = { start: s.start + offset, end: s.end === null ? null : s.end + offset };
+    if (overlaps(at, w)) {
+      return `${who} is marked present on ${dmyOf(on)} (${shiftWords(row)}), which this leave overlaps. Change the leave time, or correct the attendance first.`;
+    }
+  }
+  return null;
 }
 
 /* ── What an operator's name may be ────────────────────────────────── */

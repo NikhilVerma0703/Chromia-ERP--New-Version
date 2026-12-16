@@ -35,7 +35,8 @@ import {
 } from "@/components/commercial/invoices/ui";
 import {
   INCOMPLETE_PREVIOUS_DAY, LEAVE_TYPES, LEAVE_TYPE_HUES, LEAVE_TYPE_LABELS, LINES, LINE_LABELS,
-  SUM_OF_HOURS_LABEL, dayKind, laterThanNowError, leaveTypeHue, linesLabel, outDate, outDaysOf, overnightShiftOpen, parseLines, shiftDate, shiftLengthError, workedLabel,
+  SUM_OF_HOURS_LABEL, dayKind, laterThanNowError, leaveMinutes, leaveTimeError, leaveTypeHue, linesLabel, minutesLabel, outDate, outDaysOf,
+  overnightShiftOpen, parseLines, shiftDate, shiftLeaveClash, shiftLengthError, workedLabel,
   type LineCode,
 } from "@/lib/attendance/attendance";
 import { IN_TIME_GRACE_MINUTES, earliestInTime, inTimeErrorOn, inTimeUnchanged } from "@/lib/attendance/clock";
@@ -117,6 +118,31 @@ interface DayRow {
   overnight: { date: string; shiftNo: number; lines: string; inTime: string } | null;
   /** The operator's last shift of the date is finished: another may start. */
   canAddShift: boolean;
+  /** The operator's leave on this date, from Leave Taken (16 Dec 2026): all
+   *  of it (what a typed time is checked against), the leave drawn above this
+   *  line, and — on their last line — below it. */
+  leaves: DayLeave[];
+  leaveAbove: DayLeave[];
+  leaveBelow: DayLeave[];
+  /** On leave the whole date: no attendance can be entered on it. */
+  onLeaveAllDay: boolean;
+}
+
+/** A leave as the day's register shows it — the server's leaveOnDay. */
+interface DayLeave {
+  id: string;
+  /** "INFORMED" / "UNINFORMED", or "" on a row written before the field existed. */
+  leaveType: string;
+  /** In words: "Informed Leave", "Uninformed Leave", or "Leave". */
+  leaveTypeLabel: string;
+  /** Its colour, from the library (leaveHue). */
+  hue: string;
+  fromTime: string; toTime: string;
+  /** "Full day", or "06:00–10:00". */
+  leaveTime: string;
+  fullDay: boolean;
+  /** The time away, for a part of the day ("4h"); "" for a full day. */
+  away: string;
 }
 
 /** One line of the register: an operator's shift on the date. */
@@ -360,6 +386,7 @@ export function AttendanceClient({ api, rights }: {
     const next: DayRow = {
       ...r, shiftNo: r.shiftNo + 1, lines: r.lines, linesLabel: r.linesLabel, inTime: "", outTime: "",
       outDate: "", worked: "-", saved: false, canAddShift: false, blocked: false, blockedDate: "", blockedRow: null, overnight: null,
+      leaveAbove: [], leaveBelow: [],
     };
     setRows((rs) => {
       const at = rs.findIndex((row) => rowKey(row) === rowKey(r));
@@ -504,6 +531,26 @@ export function AttendanceClient({ api, rights }: {
     },
     [draft.outTime, draft.inTime, draft.outDate, draftOutDay, draftOutDays, date, originalOut, originalIn, now, clockRules, editingNight],
   );
+  /* NOT DURING LEAVE (16 Dec 2026): the drafted shift against the operator's
+     leave on this date, by the same rule the server applies (shiftLeaveClash)
+     — said under the time to blame, so an In-Time inside the leave is caught
+     as it is entered and the operator is told when it ends. Asked only of a
+     new line or a time being changed, as the server asks it. The server also
+     reads the dates either side, for a night shift. */
+  const leaveClash = useMemo(() => {
+    if (!editingRow || editingNight || editingRow.leaves.length === 0) return null;
+    const changed = !editingRow.saved || !inTimeUnchanged(draft.inTime, originalIn)
+      || draft.outTime.trim() !== originalOut.trim() || Boolean(draft.outDate);
+    if (!changed) return null;
+    return shiftLeaveClash({
+      date,
+      shift: { inTime: draft.inTime, outTime: draft.outTime, outDate: draftOutDay || null },
+      leaves: editingRow.leaves,
+      isNew: !editingRow.saved,
+    });
+  }, [editingRow, editingNight, draft.inTime, draft.outTime, draft.outDate, draftOutDay, originalIn, originalOut, date]);
+  const inProblem = inError ?? (leaveClash?.field === "in" ? leaveClash.message : null);
+  const outProblem = outError ?? (leaveClash?.field === "out" ? leaveClash.message : null);
 
   return (
     <div className="space-y-6">
@@ -513,7 +560,7 @@ export function AttendanceClient({ api, rights }: {
         date={date} setDate={changeDate} rows={rows} loading={loading}
         dayError={dayError} retry={() => void loadDay(date)} error={error} notice={notice} rowError={rowError}
         editing={editing} draft={draft} draftWorked={draftWorked} saving={saving}
-        now={now} inError={inError} outError={outError} isToday={isToday} clockRules={clockRules}
+        now={now} inError={inProblem} outError={outProblem} isToday={isToday} clockRules={clockRules}
         markOut={() => { const t = nowPlant(); setNow(t); setDraft((d) => ({ ...d, outTime: t })); }}
         clearOut={() => setDraft((d) => ({ ...d, outTime: "" }))}
         startEdit={startEdit} cancel={cancelEdit} toggleLine={toggleLine}
@@ -537,7 +584,13 @@ export function AttendanceClient({ api, rights }: {
         <LeaveTaken
           rows={leave} failed={leaveFailed} retry={() => void loadLeave()}
           operators={operators} operatorsFailed={operatorsFailed} call={call}
-          onChanged={(next, msg) => { setLeave(next); setLeaveFailed(false); done(msg); }}
+          onChanged={(next, msg) => {
+            setLeave(next); setLeaveFailed(false); done(msg);
+            /* Daily Attendance shows the leave (16 Dec 2026): read it again,
+               quietly, so an added, changed or removed leave is on the
+               register at once. */
+            void loadDay(date, true);
+          }}
         />
       )}
 
@@ -611,6 +664,7 @@ function DailyAttendance(props: {
           title="Daily Attendance"
           subtitle={
             `One line per operator per shift. An operator on both lines in a shift has one In and one Out; one called back later the same day gets another shift. ` +
+            `Leave recorded by the Plant In-Charge shows on the operator's line in its own colour; after leave for part of the day, mark in once it has ended. ` +
             (clockRules
               ? `Mark in as you arrive: an In-Time may be up to ${IN_TIME_GRACE_MINUTES} minutes old, and the Out-Time is stamped with the clock.`
               : isToday
@@ -746,6 +800,14 @@ function DailyAttendance(props: {
                     )}
                     </>
                   )}
+                  {/* LEAVE (16 Dec 2026): each leave on the date is a line of
+                      its own, in time order among the operator's shifts. */}
+                  {r.leaveAbove.map((l) => <LeaveLine key={l.id} operatorName={r.operatorName} leave={l} />)}
+                  {/* On leave all day and nothing entered: the leave is the
+                      operator's whole line — no Enter, because the date takes
+                      no attendance (the server refuses it too). */}
+                  {!(r.onLeaveAllDay && !r.saved) && (
+                  <>
                   <tr className={failed ? "border-b-0" : tr}>
                     <td className={`${td} font-medium text-gray-900`}>
                       {r.operatorName}
@@ -773,7 +835,7 @@ function DailyAttendance(props: {
                           <TimeInput value={draft.inTime} onChange={(v) => props.setDraft((d) => ({ ...d, inTime: v }))}
                             className={`${inp} w-24 ${inError ? "border-red-400 focus:border-red-400 focus:ring-red-100" : ""}`} />
                           {inError
-                            ? <p role="alert" className="mt-1 text-xs font-medium text-red-600">{inError}</p>
+                            ? <p role="alert" className="mt-1 min-w-[13rem] text-xs font-medium text-red-600">{inError}</p>
                             : clockRules
                               ? <p className="mt-1 text-xs text-gray-400">{earliestInTime(now)} or later</p>
                               : isToday
@@ -804,6 +866,7 @@ function DailyAttendance(props: {
                                   <button type="button" className={btnGhost} onClick={props.clearOut}>Clear</button>
                                 )}
                               </div>
+                              {outError && <p role="alert" className="mt-1 min-w-[13rem] text-xs font-medium text-red-600">{outError}</p>}
                             </>
                           ) : (
                             <>
@@ -818,7 +881,7 @@ function DailyAttendance(props: {
                                   onChange={(e) => props.setDraft((d) => ({ ...d, outDate: e.target.value }))}
                                   aria-label="Out date" className={`${inp} mt-0.5 w-36 py-1 text-xs`} />
                               </label>
-                              {outError && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{outError}</p>}
+                              {outError && <p role="alert" className="mt-1 min-w-[13rem] text-xs font-medium text-red-600">{outError}</p>}
                             </>
                           )}
                           {draftOutDate && (
@@ -900,6 +963,9 @@ function DailyAttendance(props: {
                       </td>
                     </tr>
                   )}
+                  </>
+                  )}
+                  {r.leaveBelow.map((l) => <LeaveLine key={l.id} operatorName={r.operatorName} leave={l} />)}
                   </Fragment>
                 );
               })}
@@ -908,6 +974,42 @@ function DailyAttendance(props: {
         </div>
       </Card>
     </section>
+  );
+}
+
+/**
+ * A leave on the day's register (16 Dec 2026): who, the leave TYPE in words
+ * and in its colour (the colour is never the only thing that says which), and
+ * the hours — or "Full day" — with the time away, set apart from the Total
+ * Working Hours column, which only ever counts In to Out. The reason and the
+ * remarks stay in Leave Taken, which the line tablet does not show.
+ */
+function LeaveLine({ operatorName, leave: l }: { operatorName: string; leave: DayLeave }) {
+  return (
+    <tr className={tr} style={{ backgroundColor: `${l.hue}0d` }}>
+      <td className={`${td} font-medium text-gray-900`} style={{ boxShadow: `inset 3px 0 0 ${l.hue}` }}>
+        <span className="pl-2">{operatorName}</span>
+        <span className="block pl-2 text-xs font-medium" style={{ color: l.hue }}>{l.fullDay ? "On leave all day" : "On leave"}</span>
+      </td>
+      <td className={td} colSpan={4}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-sm font-semibold"
+            style={{ color: l.hue, borderColor: `${l.hue}59`, backgroundColor: `${l.hue}14` }}>
+            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: l.hue }} />
+            {l.leaveTypeLabel}
+          </span>
+          <span className="whitespace-nowrap font-semibold text-gray-900">{l.leaveTime.replace("–", " – ")}</span>
+          {l.away && (
+            <span className="whitespace-nowrap text-xs text-gray-500">{l.away} of leave · not counted in working hours</span>
+          )}
+        </div>
+      </td>
+      <td className={`${td} pr-0 text-right`}>
+        {l.fullDay
+          ? <span className="inline-block max-w-[14rem] text-right text-xs text-gray-500">No attendance on this date.</span>
+          : l.fromTime && l.toTime > l.fromTime && <span className="whitespace-nowrap text-xs text-gray-500">Mark in from {l.toTime}</span>}
+      </td>
+    </tr>
   );
 }
 
@@ -1007,7 +1109,14 @@ function OperatorManager(props: {
 
 const emptyLeave = () => ({
   date: todayStr(), operatorId: "", leaveType: "", fromTime: "", toTime: "", reason: "", remarks: "",
+  /** A full day, or part of it with its hours (16 Dec 2026). */
+  span: "FULL" as LeaveSpanChoice,
 });
+type LeaveSpanChoice = "FULL" | "PART";
+const LEAVE_SPANS: { value: LeaveSpanChoice; label: string }[] = [
+  { value: "FULL", label: "Full day" },
+  { value: "PART", label: "Part day" },
+];
 
 function LeaveTaken(props: {
   rows: LeaveRow[]; failed: boolean; retry: () => void;
@@ -1033,20 +1142,33 @@ function LeaveTaken(props: {
      is out of sight: take the reader to it and put the cursor in it. */
   const edit = (r: LeaveRow) => {
     setEditingId(r.id);
-    setForm({ date: r.date, operatorId: r.operatorId, leaveType: r.leaveType, fromTime: r.fromTime, toTime: r.toTime, reason: r.reason, remarks: r.remarks });
+    setForm({
+      date: r.date, operatorId: r.operatorId, leaveType: r.leaveType, fromTime: r.fromTime, toTime: r.toTime, reason: r.reason, remarks: r.remarks,
+      span: r.fromTime || r.toTime ? "PART" : "FULL",
+    });
     setError("");
     formRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     firstField.current?.focus({ preventScroll: true });
   };
 
+  /* A part of the day needs both hours: the server's own rule
+     (leaveTimeError), said here as they are typed. Empty boxes are asked for,
+     not called wrong. */
+  const part = form.span === "PART";
+  const timesMissing = part && (!form.fromTime.trim() || !form.toTime.trim());
+  const timeProblem = part && !timesMissing ? leaveTimeError(form.fromTime, form.toTime) : null;
+  const away = part && !timesMissing && !timeProblem ? leaveMinutes({ fromTime: form.fromTime, toTime: form.toTime }) : null;
+
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
+      const { span, ...fields } = form;
       const next = await props.call(editingId ? `leave/${editingId}` : "leave", {
         method: editingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        // A full day is sent as no hours at all, whatever the boxes held.
+        body: JSON.stringify(span === "FULL" ? { ...fields, fromTime: "", toTime: "" } : fields),
       });
       props.onChanged(next as LeaveRow[], editingId ? "Leave record saved." : "Leave record added.");
       setForm(emptyLeave());
@@ -1075,7 +1197,9 @@ function LeaveTaken(props: {
       <Card>
         <SectionHead title="Leave Taken"
           subtitle="The leave an operator took, and whether they told anyone first. Shared with the other line's register." />
-        <div ref={formRef} className="mb-5 grid scroll-mt-20 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        {/* Three across on a wide screen (two on a tablet held upright): the
+            Leave Time needs room for its choice and its two hours. */}
+        <div ref={formRef} className="mb-5 grid scroll-mt-20 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <span className={label}>Date</span>
             <input ref={firstField} type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={inp} />
@@ -1106,14 +1230,42 @@ function LeaveTaken(props: {
               ))}
             </select>
           </div>
+          {/* A FULL DAY OR PART OF IT (16 Dec 2026). Part of the day takes
+              its hours, From and To; the operator marks in once it has ended,
+              and Daily Attendance shows the leave on their line either way. */}
           <div>
             <span className={label}>Leave Time</span>
-            <div className="flex items-center gap-1.5">
-              <TimeInput value={form.fromTime} onChange={(v) => setForm({ ...form, fromTime: v })} className={`${inp} px-2`} />
-              <span className="text-sm text-gray-400">to</span>
-              <TimeInput value={form.toTime} onChange={(v) => setForm({ ...form, toTime: v })} className={`${inp} px-2`} />
+            {/* One choice of two, as one segmented control: it fits beside
+                the other fields on a tablet, and each half is a full-height
+                touch target (globals.css sizes buttons under pointer: coarse). */}
+            <div role="radiogroup" aria-label="Leave Time" className="flex w-full rounded-lg border border-gray-200 bg-white p-0.5">
+              {LEAVE_SPANS.map((o) => (
+                <button key={o.value} type="button" role="radio" aria-checked={form.span === o.value}
+                  onClick={() => setForm({ ...form, span: o.value })}
+                  className={`flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition ${
+                    form.span === o.value ? "bg-brand font-medium text-white shadow-sm" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}>
+                  {o.label}
+                </button>
+              ))}
             </div>
-            <p className="mt-1 text-xs text-gray-400">Leave both blank for a full day.</p>
+            {part && (
+              <div className="mt-2 flex items-center gap-1.5">
+                <TimeInput value={form.fromTime} onChange={(v) => setForm({ ...form, fromTime: v })}
+                  aria-label="Leave from" className={`${inp} px-2 ${timeProblem ? "border-red-400" : ""}`} />
+                <span className="text-sm text-gray-400">to</span>
+                <TimeInput value={form.toTime} onChange={(v) => setForm({ ...form, toTime: v })}
+                  aria-label="Leave to" className={`${inp} px-2 ${timeProblem ? "border-red-400" : ""}`} />
+              </div>
+            )}
+            {timeProblem
+              ? <p role="alert" className="mt-1 text-xs font-medium text-red-600">{timeProblem}</p>
+              : <p className="mt-1 text-xs text-gray-400">
+                  {!part
+                    ? "No attendance can be entered for this date."
+                    : away !== null
+                      ? `${minutesLabel(away)} of leave${form.toTime < form.fromTime ? ", ending the next morning" : ""}. The operator marks in after it ends.`
+                      : "From and To, e.g. 06:00 to 10:00. The operator marks in after it ends."}
+                </p>}
           </div>
           <div>
             <span className={label}>Leave Reason</span>
@@ -1129,7 +1281,7 @@ function LeaveTaken(props: {
             {/* The type is as required as the operator: an absence is either
                 excused or it is not, and the server refuses a record that
                 cannot say which. */}
-            <button type="button" className={btnPrimary} disabled={busy || !form.operatorId || !form.leaveType} onClick={submit}>
+            <button type="button" className={btnPrimary} disabled={busy || !form.operatorId || !form.leaveType || timesMissing || Boolean(timeProblem)} onClick={submit}>
               {editingId ? "Save changes" : "Add leave record"}
             </button>
             {editingId && (

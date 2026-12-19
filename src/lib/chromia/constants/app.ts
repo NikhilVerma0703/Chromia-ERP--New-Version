@@ -33,6 +33,9 @@ export const APP_ROUTES = {
   /** The attendance register, shared with the Robo line — see
    *  lib/attendance/server.ts for why there is one of it and two ways in. */
   attendance: '/chromia/attendance',
+  /** Daily Activities, shared with the Robo line as Attendance is
+   *  (lib/daily-activities/server.ts), 19 Dec 2026. */
+  dailyActivities: '/chromia/daily-activities',
   /** Orders — customer orders, standalone from every slab workflow (17 Nov 2026). */
   orders: '/chromia/orders',
   /** Arrange Orders — the existing orders put in their Customer → PI → S.No. places, many at a time (7 Dec 2026, change 3). */

@@ -33,6 +33,8 @@ export const NAV_ICON = {
   packaging:   "M21 16V8l-9-5-9 5v8l9 5 9-5z",
   commercial:  "M3 3h18v4H3zM3 7v13h18V7M9 12h6",
   attendance:  "M8 2v4M16 2v4M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2zM3 10h18M9 16l2 2 4-4",
+  // A clipboard with lines written on it: Daily Activities (19 Dec 2026).
+  activities:  "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2M9 12h6M9 16h4",
   // The Lab module's two of its own: a flask for the sample register, and a
   // pair of opposed arrows for samples coming in and going out.
   flask:       "M9 3h6M10 3v6.5L4.6 18.4A1.75 1.75 0 006.1 21h11.8a1.75 1.75 0 001.5-2.6L14 9.5V3M7.5 15h9",
@@ -98,6 +100,8 @@ export const CHROMIA_ITEMS: NavItem[] = [
   { href: "/chromia/downloads",              icon: I.box,      label: "Downloads" },
   { href: "/chromia/import",                 icon: I.entry,    label: "Import" },
   { href: "/chromia/attendance",             icon: I.attendance, label: "Attendance" },
+  // Directly below Attendance (19 Dec 2026), and shared with Robo as it is.
+  { href: "/chromia/daily-activities",       icon: I.activities, label: "Daily Activities" },
   { href: "/chromia/orders",                 icon: I.ledger,   label: "Orders" },
 ];
 
@@ -115,6 +119,7 @@ export function chromiaNav(): NavModel {
     section("Reports", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/reports" || t.href === "/chromia/downloads")),
     section("Setup", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/import")),
     section("Attendance", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/attendance")),
+    section("Daily Activities", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/daily-activities")),
     section("Orders", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/orders")),
     section("Inventory", [{ href: "/slab-intake", icon: I.entry, label: "Slab Intake" }]),
   );

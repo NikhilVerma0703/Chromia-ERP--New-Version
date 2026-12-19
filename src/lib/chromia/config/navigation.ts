@@ -40,6 +40,8 @@ export const navigation: readonly NavItem[] = [
   { title: 'Import', href: '/chromia/import', icon: 'import' },
   // Last, so swiping on past Import reaches it and nothing before it moves.
   { title: 'Attendance', href: '/chromia/attendance', icon: 'attendance' },
+  // Beside Attendance, whose times it is read against (19 Dec 2026).
+  { title: 'Daily Activities', href: '/chromia/daily-activities', icon: 'activities' },
   // Customer orders (17 Nov 2026): standalone, so it goes last and nothing moves.
   { title: 'Orders', href: '/chromia/orders', icon: 'orders' },
 ];

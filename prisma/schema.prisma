@@ -1484,6 +1484,8 @@ model AttendanceOperator {
 
   days   AttendanceDay[]
   leaves AttendanceLeave[]
+  /// Daily Activities (19 Dec 2026).
+  activityDays DailyActivityDay[]
 
   @@map("attendance_operator")
 }
@@ -1547,6 +1549,59 @@ model AttendanceLeave {
 
   @@index([date])
   @@map("attendance_leave")
+}
+
+// ==========================================
+// DAILY ACTIVITIES (19 Dec 2026) - Robo + Chromia, one record between them
+//
+// What each operator worked on in a shift. Namespaced daily_activity_* and
+// owned by neither module, like attendance_*. The shift's ERP, In-Time and
+// Out-Time are NOT here: they are read from attendance_day every time, so a
+// correction made in Attendance is at once the one shown
+// (src/lib/daily-activities/activities.ts).
+// ==========================================
+
+/// One operator's Daily Activities for one date: unique, so the same day
+/// entered from either ERP is the same record.
+model DailyActivityDay {
+  id         String               @id @default(cuid())
+  /// yyyy-mm-dd: the date the shift is on in Attendance, the one it started.
+  date       String
+  operatorId String
+  operator   AttendanceOperator   @relation(fields: [operatorId], references: [id])
+  /// Remarks / Notes.
+  remarks    String               @default("")
+  /// Counts the saves. A screen sends back the one it opened, and is refused
+  /// when another screen has saved since.
+  version    Int                  @default(1)
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+  entries    DailyActivityEntry[]
+
+  @@unique([date, operatorId])
+  @@map("daily_activity_day")
+}
+
+/// One activity, in its place in the shift.
+model DailyActivityEntry {
+  id          String           @id @default(cuid())
+  dayId       String
+  day         DailyActivityDay @relation(fields: [dayId], references: [id])
+  /// The attendance_day shift of that date it belongs to: 1, or 2 for an
+  /// operator called back the same day.
+  shiftNo     Int              @default(1)
+  /// 1, 2, 3 in the order they were done.
+  position    Int
+  description String
+  /// "HH:MM", as typed. NULL is the In-Time: the first activity of the shift.
+  fromTime    String?
+  /// "HH:MM", as typed. NULL is the Out-Time: the last activity of the shift,
+  /// still open while there is none.
+  toTime      String?
+  createdAt   DateTime         @default(now())
+
+  @@unique([dayId, shiftNo, position])
+  @@map("daily_activity_entry")
 }
 
 // ============================================================================

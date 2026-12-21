@@ -1,5 +1,6 @@
-// Preloaded by `npm run test:attendance`: the standalone's one local user is an
-// admin, so this lets the check act as the line tablet as well.
+// Preloaded by `npm run test:attendance` and `npm run test:activities`: the
+// standalone's one local user is an admin, so this lets the check act as the
+// line tablet as well.
 const Module = require('node:module');
 const path = require('node:path');
 

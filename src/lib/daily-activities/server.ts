@@ -8,11 +8,20 @@
  * one door is the row the other reads, so there is nothing to keep in step.
  * This file is the SAME in both repositories.
  *
- *   GET day   today's page: the Attendance roster in its own order, each
- *             operator with their shifts and the activities entered on them.
- *   PUT day   one operator's activities and remarks for one date.
+ *   GET day      today's page: the Attendance roster in its own order, each
+ *                operator with their shifts and the activities entered on them.
+ *                ?date= another date's page, for the Plant In-Charge only.
+ *   PUT day      one operator's activities and remarks for one date.
+ *   GET records  Downloads: the records an In-Charge filtered, as a table.
+ *   GET export   the same records as a spreadsheet.
  *
- * ATTENDANCE IS READ, NEVER WRITTEN. The ERP, In-Time and Out-Time come from
+ * WHO MAY DO WHAT is decided here, from the session, as Attendance decides it
+ * (plantRightsOfUser): the line tablet has today's page and nothing else; the
+ * Plant In-Charge and above (rights.anyDate) any date up to today, and
+ * Downloads (rights.downloads). The screen hides what a login may not do, and
+ * this refuses it whatever the screen sent.
+ *
+ * ATTENDANCE IS READ, NEVER WRITTEN. The Line, In-Time and Out-Time come from
  * attendance_day every time the page is drawn, and nothing sent here can
  * change them: a save that names them is not refused, they are simply not
  * read. The activities are checked against the same rows (readTimeline).
@@ -21,16 +30,24 @@
  * as Attendance's do: the two tablets are shared logins, so what a row said
  * before has to be answerable from the record.
  */
+import * as XLSX from "xlsx-js-style";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logActionTx } from "@/lib/actionLog";
+import { currentUser } from "@/lib/rbac";
+import { NOT_YOURS, ONLY_TODAY, plantRightsOfUser, type PlantRights } from "@/lib/plantAccess";
+import { styleRoboSheet } from "@/lib/robo/exportStyle";
 import { unlessViewing, viewAsBlocked } from "@/lib/viewAsServer";
 import { toPlantDateInput } from "@/lib/chromia/plant-time";
 import { isFullDayLeave, outDate, shiftDate } from "@/lib/attendance/attendance";
 import {
   ACTIVITIES_MAX, CHANGED_ELSEWHERE, NOTHING_TO_SAVE, NO_IN_TIME, REMARKS_MAX, TODAY_ONLY,
-  erpLabel, problemSentence, readTimeline, shiftsOnPage, toStore, type ActivityItem,
+  lineNames, problemSentence, readTimeline, shiftsOnPage, toStore, type ActivityItem,
 } from "./activities.ts";
+import {
+  ACTIVITY_COLUMNS, ACTIVITY_WIDTHS, activityBounds, activityFileName, describeActivityFilter, readActivityFilter,
+  recordLines, sheetRows, type ActivityFilter, type RecordLines,
+} from "./downloads.ts";
 
 /** Today on the plant's clock: the host runs in UTC. */
 const todayPlant = () => toPlantDateInput(new Date());
@@ -42,6 +59,8 @@ const bad = (message: string, status = 400) => json({ error: message }, status);
 const text = (v: unknown) => String(v ?? "").trim();
 const isDate = (v: unknown): v is string => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ""));
 const dmy = (date: string) => date.split("-").reverse().join("/");
+/** A date the page cannot have: activities are entered for what was done. */
+export const NOT_YET = "That date is still to come. Pick today or an earlier date.";
 
 /* ── The page ──────────────────────────────────────────────────────── */
 
@@ -66,6 +85,9 @@ function attendanceFor(today: string, operatorId?: string) {
   });
 }
 
+/** The page for `today` — the plant's today, or the earlier date an In-Charge
+ *  picked: that date's shifts, and the one that ran into it, as the tablet saw
+ *  the page that day. */
 async function page(today: string) {
   const [operators, attendance, leaves] = await Promise.all([
     /* The roster's own order, the owner's list: never re-sorted
@@ -91,8 +113,9 @@ async function page(today: string) {
 
   const rows = operators
     /* An operator taken off the roster still shows while a shift of theirs is
-       on the page, as in Attendance. */
-    .filter((o) => o.isActive || (shiftsOf.get(o.id) ?? []).length > 0)
+       on the page, or a leave of today's, as in Attendance: the S.No. of
+       everybody after them is the same on both. */
+    .filter((o) => o.isActive || (shiftsOf.get(o.id) ?? []).length > 0 || leaves.some((l) => l.operatorId === o.id))
     .map((o) => {
       const shifts = shiftsOf.get(o.id) ?? [];
       /* One record per date: last night's, when its shift ran into today, and
@@ -112,17 +135,17 @@ async function page(today: string) {
             remarks: record?.remarks ?? "",
             onLeaveAllDay: date === today && away.has(o.id),
             shifts: shifts.filter((s) => s.date === date).map((s) => {
-              const frame = { date, inTime: s.inTime ?? "", outTime: s.outTime ?? "", outDate: outDate(date, s.inTime, s.outTime, s.outDate) };
+              const frame = { date, today, inTime: s.inTime ?? "", outTime: s.outTime ?? "", outDate: outDate(date, s.inTime, s.outTime, s.outDate) };
               const activities = (record?.entries ?? [])
                 .filter((e) => e.shiftNo === s.shiftNo)
                 .map((e) => ({ description: e.description, fromTime: e.fromTime ?? "", toTime: e.toTime ?? "" }));
-              return { ...frame, shiftNo: s.shiftNo, erp: erpLabel(s.lines), activities };
+              return { ...frame, shiftNo: s.shiftNo, line: lineNames(s.lines), activities };
             }),
           };
         }),
       };
     });
-  return { date: today, rows };
+  return { date: today, today: todayPlant(), rows };
 }
 
 /* ── Saving ────────────────────────────────────────────────────────── */
@@ -146,10 +169,16 @@ function readShifts(sent: unknown): { shiftNo: number; activities: ActivityItem[
   return shifts;
 }
 
+type Entry = Pick<Prisma.DailyActivityEntryCreateManyDayInput, "shiftNo" | "position" | "description" | "fromTime" | "toTime">;
+const sameEntries = (a: readonly Entry[], b: readonly Entry[]) => {
+  const plain = (list: readonly Entry[]) => JSON.stringify(list.map((e) => [e.shiftNo, e.position, e.description, e.fromTime, e.toTime]).sort());
+  return plain(a) === plain(b);
+};
+
 /** Raised inside the transaction, to roll it back: somebody saved first. */
 class ChangedElsewhere extends Error {}
 
-async function save(body: Record<string, unknown>): Promise<Response> {
+async function save(body: Record<string, unknown>, rights: PlantRights): Promise<Response> {
   const { date } = body;
   if (!isDate(date)) return bad("Pick a date.");
   const operatorId = text(body.operatorId);
@@ -165,11 +194,19 @@ async function save(body: Record<string, unknown>): Promise<Response> {
   const operator = await prisma.attendanceOperator.findUnique({ where: { id: operatorId }, select: { name: true } });
   if (!operator) return bad("That operator is not on the list any more. Reload the page.", 404);
 
-  /* THE PAGE'S OWN SHIFTS, AND NO OTHERS: today's, and the one that ran into
-     today. Read here, so a request made without the screen is held to it. */
-  const onPage = shiftsOnPage(await attendanceFor(today, operatorId), today).filter((s) => s.date === date);
-  if (date !== today && onPage.length === 0) return bad(TODAY_ONLY, 403);
-  if (!onPage.some((s) => text(s.inTime))) return bad(NO_IN_TIME, 409);
+  /* THE TABLET: THE PAGE'S OWN SHIFTS, AND NO OTHERS — today's, and the one
+     that ran into today. Read here, so a request made without the screen is
+     held to it. The In-Charge may put right any date up to today: every shift
+     of that date. */
+  if (date > today) return bad(NOT_YET);
+  const onPage = rights.anyDate
+    ? (await prisma.attendanceDay.findMany({ where: { operatorId, date }, select: SHIFT, orderBy: { shiftNo: "asc" } }))
+    : shiftsOnPage(await attendanceFor(today, operatorId), today).filter((s) => s.date === date);
+  if (!rights.anyDate && date !== today && onPage.length === 0) return bad(TODAY_ONLY, 403);
+  /* With the In-Time taken back in Attendance nothing more is entered, but what
+     was entered on it can still be taken off. */
+  const onlyTakesOff = version > 0 && shifts.every((s) => s.activities.length === 0);
+  if (!onlyTakesOff && !onPage.some((s) => text(s.inTime))) return bad(NO_IN_TIME, 409);
 
   const entries: Prisma.DailyActivityEntryCreateManyDayInput[] = [];
   for (const { shiftNo, activities } of shifts) {
@@ -177,7 +214,7 @@ async function save(body: Record<string, unknown>): Promise<Response> {
     if (!frame) return bad("That shift is not in Attendance. Reload the page.", 409);
     if (activities.length === 0) continue;
     if (!text(frame.inTime)) return bad(NO_IN_TIME, 409);
-    const { problem } = readTimeline(frame, activities);
+    const { problem } = readTimeline({ ...frame, today }, activities);
     if (problem) return bad(problemSentence(problem));
     toStore(frame, activities).forEach((a, i) => entries.push({ ...a, shiftNo, position: i + 1 }));
   }
@@ -188,7 +225,12 @@ async function save(body: Record<string, unknown>): Promise<Response> {
       const where = { date_operatorId: { date, operatorId } };
       const read = () => tx.dailyActivityDay.findUnique({ where, include: { entries: { select: ENTRY, orderBy: [{ shiftNo: "asc" }, { position: "asc" }] } } });
       const before = await read();
-      if ((before?.version ?? 0) !== version) throw new ChangedElsewhere();
+      if ((before?.version ?? 0) !== version) {
+        // Sent again because the answer to the first never arrived: it is on
+        // record already, and nobody else changed anything.
+        if (before?.version === version + 1 && before.remarks === remarks && sameEntries(before.entries, entries)) return;
+        throw new ChangedElsewhere();
+      }
       if (before) {
         // Only while it is still the version read above: two saves at once
         // cannot both pass.
@@ -212,21 +254,122 @@ async function save(body: Record<string, unknown>): Promise<Response> {
     if (e instanceof ChangedElsewhere || (e as { code?: string }).code === "P2002") return bad(CHANGED_ELSEWHERE, 409);
     throw e;
   }
-  return json(await page(todayPlant()));
+  // The page the save was made from: an In-Charge's earlier date, or today.
+  const from = rights.anyDate && isDate(body.page) && body.page <= today ? body.page : todayPlant();
+  return json(await page(from));
+}
+
+/* ── Downloads ─────────────────────────────────────────────────────── */
+
+/** The records a filter selects, shaped once for the table and the sheet. */
+async function filtered(f: ActivityFilter, today: string): Promise<RecordLines[]> {
+  const { from, to } = activityBounds(f, today);
+  const date = from === null && to === null ? undefined : { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+  const records = await prisma.dailyActivityDay.findMany({
+    where: { ...(f.operatorId ? { operatorId: f.operatorId } : {}), ...(date ? { date } : {}) },
+    include: {
+      operator: { select: { name: true } },
+      entries: { select: ENTRY, orderBy: [{ shiftNo: "asc" }, { position: "asc" }] },
+    },
+    // Date first, then the roster's own order, as Attendance's Downloads reads.
+    orderBy: [{ date: "asc" }, { operator: { sortOrder: "asc" } }, { operatorId: "asc" }],
+  });
+  if (records.length === 0) return [];
+  const shifts = await prisma.attendanceDay.findMany({
+    where: { operatorId: { in: [...new Set(records.map((r) => r.operatorId))] }, date: { in: [...new Set(records.map((r) => r.date))] } },
+    select: SHIFT,
+  });
+  return records.flatMap((r) => {
+    const lines = recordLines(
+      { date: r.date, operatorName: r.operator.name, remarks: r.remarks, entries: r.entries },
+      shifts.filter((s) => s.operatorId === r.operatorId && s.date === r.date),
+      today,
+    );
+    return lines ? [lines] : [];
+  });
+}
+
+async function nameOf(operatorId: string) {
+  if (!operatorId) return "";
+  return (await prisma.attendanceOperator.findUnique({ where: { id: operatorId }, select: { name: true } }))?.name ?? "";
+}
+
+async function records(p: URLSearchParams): Promise<Response> {
+  const f = readActivityFilter(p);
+  const today = todayPlant();
+  const list = await filtered(f, today);
+  return json({ columns: ACTIVITY_COLUMNS, records: list, description: describeActivityFilter(f, today, await nameOf(f.operatorId)) });
+}
+
+/** Body cells: ruled, at the top, and the two text columns wrapped. */
+function styleBody(ws: XLSX.WorkSheet, rowCount: number) {
+  const border = { style: "thin", color: { rgb: "BCCDD4" } };
+  const centred = new Set(["In-Time", "Out-Time", "No.", "Time From", "Time To"]);
+  const wrapped = new Set(["Activity", "Remarks / Notes"]);
+  ACTIVITY_COLUMNS.forEach((c, col) => {
+    for (let row = 1; row <= rowCount; row += 1) {
+      const cell = ws[XLSX.utils.encode_cell({ r: row, c: col })] as XLSX.CellObject | undefined;
+      if (!cell) continue;
+      cell.s = {
+        border: { top: border, bottom: border, left: border, right: border },
+        alignment: { vertical: "top", horizontal: centred.has(c) ? "center" : "left", wrapText: wrapped.has(c) },
+      };
+    }
+  });
+}
+
+async function exported(p: URLSearchParams): Promise<Response> {
+  const f = readActivityFilter(p);
+  const today = todayPlant();
+  const rows = sheetRows(await filtered(f, today));
+  const ws = XLSX.utils.json_to_sheet(rows, { header: [...ACTIVITY_COLUMNS] });
+  ws["!cols"] = ACTIVITY_WIDTHS.map((wch) => ({ wch }));
+  styleRoboSheet(ws, { columnCount: ACTIVITY_COLUMNS.length });
+  styleBody(ws, rows.length);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Daily Activities");
+  const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+  return new Response(buf, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="${activityFileName(f, today, await nameOf(f.operatorId))}"`,
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 /* ── The door ──────────────────────────────────────────────────────── */
 
 /**
  * The shared handler. The module's own gate has already run: anyone who may
- * open the module may keep this page, for today. (What an In-Charge may do
- * beyond the operator is a later request, and nothing here grants it.)
+ * open the module may keep today's page. What an In-Charge may do beyond the
+ * operator is read here from the session: earlier dates and Downloads. Keeping
+ * the operator list is Attendance's: the page sends + Add Operator to that API,
+ * and nothing here grants it.
  */
 export async function dailyActivitiesApi(req: Request, segments: string[]): Promise<Response> {
-  if (segments.length !== 1 || segments[0] !== "day") return bad("Not found.", 404);
-  if (req.method === "GET") return json(await page(todayPlant()));
+  const [head] = segments;
+  if (segments.length !== 1 || !["day", "records", "export"].includes(String(head))) return bad("Not found.", 404);
+  const rights = plantRightsOfUser(await currentUser());
+  const p = new URL(req.url).searchParams;
+  if (head !== "day") {
+    // 403, not 404: the endpoint is there and the answer is no, in the words
+    // Attendance's Downloads uses.
+    if (!rights.downloads) return bad(NOT_YOURS, 403);
+    if (req.method !== "GET") return bad("Not allowed.", 405);
+    return head === "records" ? records(p) : exported(p);
+  }
+  if (req.method === "GET") {
+    const today = todayPlant();
+    const date = isDate(p.get("date")) ? (p.get("date") as string) : today;
+    if (date > today) return bad(NOT_YET);
+    // The tablet reads today and no other day, as in Attendance.
+    if (date !== today && !rights.anyDate) return bad(ONLY_TODAY, 403);
+    return json(await page(date));
+  }
   if (req.method !== "PUT") return bad("Not allowed.", 405);
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const done = await unlessViewing(async () => ({ res: await save(body ?? {}) }));
+  const done = await unlessViewing(async () => ({ res: await save(body ?? {}, rights) }));
   return done ? done.res : bad((await viewAsBlocked()) ?? "You are viewing as another login, so nothing was saved.", 403);
 }

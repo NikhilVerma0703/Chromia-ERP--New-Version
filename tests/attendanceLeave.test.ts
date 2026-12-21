@@ -250,7 +250,7 @@ test("the screen draws the leave on the line, and redraws after Leave Taken chan
   // The time typed is checked against the leave as it is typed, by the server's own rule.
   assert.match(page, /shiftLeaveClash\(\{/);
   // The colour comes from the server's hue (the library's), and the words go with it.
-  const line = page.slice(page.indexOf("function LeaveLine"), page.indexOf("function OperatorManager"));
+  const line = page.slice(page.indexOf("function LeaveLine"), page.indexOf("/* ── 2. Leave Taken"));
   assert.match(line, /\{l\.leaveTypeLabel\}/);
   assert.doesNotMatch(line, /#[0-9a-f]{6}/i);
 });

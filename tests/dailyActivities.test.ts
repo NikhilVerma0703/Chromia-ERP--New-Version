@@ -4,35 +4,39 @@
 //   node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/dailyActivities.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
-  clock12, erpLabel, maskClock, problemSentence, readClock, readTimeline, shiftsOnPage, split12, toEdit, toStore, withMeridiem, withTimeTo,
+  LATE_EVENING, lineNames, maskClock, problemSentence, readClock, readTimeline, shiftsOnPage, toEdit, toStore, withTimeTo,
   type ActivityItem, type AttendanceShift, type ShiftFrame,
 } from "../src/lib/daily-activities/activities.ts";
+import {
+  ACTIVITY_COLUMNS, ACTIVITY_PERIODS, ACTIVITY_PERIOD_LABELS, TILL_OUT, activityBounds, activityFileName, describeActivityFilter,
+  readActivityFilter, recordLines, sheetRows, type ActivityFilter,
+} from "../src/lib/daily-activities/downloads.ts";
 
 const DAY = "2026-12-19";
-/** The owner's example: In 06:15 AM, Out 06:54 PM. */
+/** The owner's example: In 06:15, Out 18:54. */
 const shift: ShiftFrame = { date: DAY, inTime: "06:15", outTime: "18:54", outDate: DAY };
 const open: ShiftFrame = { date: DAY, inTime: "06:15", outTime: "" };
 const night: ShiftFrame = { date: DAY, inTime: "22:00", outTime: "06:00", outDate: "2026-12-20" };
 const a = (description: string, toTime = "", fromTime = ""): ActivityItem => ({ description, fromTime, toTime });
-const times = (s: ShiftFrame, items: ActivityItem[]) => readTimeline(s, items).entries.map((e) => `${clock12(e.from)} - ${clock12(e.to)}`);
+const times = (s: ShiftFrame, items: ActivityItem[]) => readTimeline(s, items).entries.map((e) => `${e.from} - ${e.to}`);
 const problem = (s: ShiftFrame, items: ActivityItem[]) => {
   const p = readTimeline(s, items).problem;
   return p ? problemSentence(p) : null;
 };
 
-test("the ERP column names the lines marked in Attendance", () => {
-  assert.equal(erpLabel("ROBO"), "Robo");
-  assert.equal(erpLabel("CHROMIA"), "Chromia");
-  assert.equal(erpLabel("CHROMIA,ROBO"), "Robo + Chromia");
-  assert.equal(erpLabel(""), "-");
-  assert.equal(erpLabel(null), "-");
+test("the Line column names the lines marked in Attendance", () => {
+  assert.equal(lineNames("ROBO"), "Robo");
+  assert.equal(lineNames("CHROMIA"), "Chromia");
+  assert.equal(lineNames("CHROMIA,ROBO"), "Robo + Chromia");
+  assert.equal(lineNames(""), "-");
+  assert.equal(lineNames(null), "-");
 });
 
 test("the owner's example: three activities from In-Time to Out-Time", () => {
   const items = [a("Chromia Line Primer Room", "10:45"), a("Next Activity", "14:00"), a("Next Activity")];
-  assert.deepEqual(times(shift, items), ["06:15 AM - 10:45 AM", "10:45 AM - 02:00 PM", "02:00 PM - 06:54 PM"]);
+  assert.deepEqual(times(shift, items), ["06:15 - 10:45", "10:45 - 14:00", "14:00 - 18:54"]);
   assert.equal(problem(shift, items), null);
   const { entries, uncovered } = readTimeline(shift, items);
   assert.deepEqual(entries.map((e) => [e.fromAuto, e.toAuto]), [[true, false], [true, false], [true, true]]);
@@ -40,12 +44,12 @@ test("the owner's example: three activities from In-Time to Out-Time", () => {
 });
 
 test("a single activity runs from the In-Time to the Out-Time by itself", () => {
-  assert.deepEqual(times(shift, [a("Robo line")]), ["06:15 AM - 06:54 PM"]);
+  assert.deepEqual(times(shift, [a("Robo line")]), ["06:15 - 18:54"]);
 });
 
 test("with no Out-Time yet the last activity stays open, and is never ended by the clock", () => {
   const items = [a("Primer room", "10:45"), a("Printing")];
-  assert.deepEqual(times(open, items), ["06:15 AM - 10:45 AM", "10:45 AM - "]);
+  assert.deepEqual(times(open, items), ["06:15 - 10:45", "10:45 - "]);
   assert.equal(problem(open, items), null);
   const src = readFileSync("src/lib/daily-activities/activities.ts", "utf8");
   assert.ok(!/new Date\(|Date\.now/.test(src), "the rules never read a clock");
@@ -54,8 +58,8 @@ test("with no Out-Time yet the last activity stays open, and is never ended by t
 test("marking the Out-Time later fills in the last activity, and a correction moves it", () => {
   const stored = toStore(open, [a("Primer room", "10:45"), a("Printing")]);
   assert.deepEqual(stored.map((s) => [s.fromTime, s.toTime]), [[null, "10:45"], ["10:45", null]]);
-  assert.deepEqual(times(shift, stored), ["06:15 AM - 10:45 AM", "10:45 AM - 06:54 PM"]);
-  assert.deepEqual(times({ ...shift, inTime: "06:00", outTime: "19:30" }, stored), ["06:00 AM - 10:45 AM", "10:45 AM - 07:30 PM"]);
+  assert.deepEqual(times(shift, stored), ["06:15 - 10:45", "10:45 - 18:54"]);
+  assert.deepEqual(times({ ...shift, inTime: "06:00", outTime: "19:30" }, stored), ["06:00 - 10:45", "10:45 - 19:30"]);
 });
 
 test("typing the Out-Time itself is the same as leaving it automatic", () => {
@@ -65,38 +69,58 @@ test("typing the Out-Time itself is the same as leaving it automatic", () => {
 
 test("the first Time From is the In-Time whatever is sent", () => {
   const items = [a("Robo line", "10:00", "09:00")];
-  assert.deepEqual(times(shift, items), ["06:15 AM - 10:00 AM"]);
+  assert.deepEqual(times(shift, items), ["06:15 - 10:00"]);
   assert.equal(toStore(shift, items)[0]?.fromTime, null);
 });
 
 test("no activity starts before the In-Time or ends after the Out-Time", () => {
-  const outside = /outside the Attendance time \(06:15 AM to 06:54 PM\)/;
+  const outside = /outside the Attendance time \(06:15 to 18:54\)/;
   assert.match(problem(shift, [a("x", "05:30")]) ?? "", outside);
   assert.match(problem(shift, [a("x", "18:55")]) ?? "", outside);
-  assert.match(problem(shift, [a("x", "10:00"), a("y", "19:30")]) ?? "", /^Activity 2: 07:30 PM is outside/);
-  assert.match(problem(shift, [a("x", "10:00"), a("y", "", "05:00")]) ?? "", /^Activity 2: 05:00 AM is outside/);
+  assert.match(problem(shift, [a("x", "10:00"), a("y", "19:30")]) ?? "", /^Activity 2: 19:30 is outside/);
+  assert.match(problem(shift, [a("x", "10:00"), a("y", "", "05:00")]) ?? "", /^Activity 2: 05:00 is outside/);
   assert.equal(problem(shift, [a("x", "18:54")]), null, "the Out-Time itself is inside");
 });
 
+test("before the Out-Time is marked, a time earlier than the In-Time is refused, not read as tomorrow's", () => {
+  const now: ShiftFrame = { ...open, today: DAY };
+  assert.equal(problem(now, [a("x", "05:30")]), "Activity 1: 05:30 is before the In-Time (06:15). For the afternoon or evening, type 17:30.");
+  assert.equal(problem(now, [a("x", "10:45"), a("y", "02:00")]), "Activity 2: 02:00 is before the In-Time (06:15). For the afternoon or evening, type 14:00.");
+  assert.match(problem(now, [a("x", "10:45"), a("y", "", "05:30")]) ?? "", /^Activity 2: 05:30 is before the In-Time/);
+  assert.equal(problem(now, [a("x", "10:45"), a("y", "08:00")]), "Activity 2: Time To must be after 10:45.");
+  assert.equal(problem({ ...now, inTime: "14:00" }, [a("x", "13:00")]), "Activity 1: 13:00 is before the In-Time (14:00).");
+  assert.equal(problem(now, [a("x", "10:45"), a("y", "23:59")]), null);
+});
+
+test("a night shift still running takes a time after midnight once it is past midnight", () => {
+  const running: ShiftFrame = { date: DAY, inTime: "22:00", outTime: "" };
+  const items = [a("x", "02:00"), a("y")];
+  assert.equal(problem({ ...running, today: DAY }, items), "Activity 1: 02:00 is before the In-Time (22:00). If you mean after midnight, enter it then.");
+  assert.equal(problem({ ...running, today: "2026-12-20" }, items), null);
+  assert.match(problem({ ...running, today: "2026-12-20" }, [a("x", "02:00"), a("y", "", "23:00")]) ?? "", /Activity 1 ends at 02:00/, "still 24 hours at most");
+});
+
 test("activities are in order and do not overlap", () => {
-  assert.equal(problem(shift, [a("x", "10:45"), a("y", "", "10:00")]), "Activity 2: Activity 1 ends at 10:45 AM. Start at that time or later.");
-  assert.equal(problem(shift, [a("x", "10:45"), a("y", "09:00")]), "Activity 2: Time To must be after 10:45 AM.");
-  assert.equal(problem(shift, [a("x", "06:15")]), "Activity 1: Time To must be after 06:15 AM.");
-  assert.equal(problem(shift, [a("x", "18:54"), a("y")]), "Activity 2: No time is left: the Out-Time is 06:54 PM.");
+  assert.equal(problem(shift, [a("x", "10:45"), a("y", "", "10:00")]), "Activity 2: Activity 1 ends at 10:45. Start at that time or later.");
+  assert.equal(problem(shift, [a("x", "10:45"), a("y", "09:00")]), "Activity 2: Time To must be after 10:45.");
+  assert.equal(problem(shift, [a("x", "06:15")]), "Activity 1: Time To must be after 06:15.");
+  assert.equal(problem(shift, [a("x", "18:54"), a("y")]), "Activity 2: No time is left: the Out-Time is 18:54.");
+  // An activity with no end yet is not said to have one.
+  assert.equal(readTimeline(shift, [a("x", "10:00"), a("y"), a("z", "", "09:00")]).entries[2]?.errors.from, "Give activity 2 its Time To first.");
 });
 
 test("a later Time From is allowed: a break between two activities", () => {
   const items = [a("x", "10:45"), a("y", "", "11:30")];
   assert.equal(problem(shift, items), null);
-  assert.deepEqual(times(shift, items), ["06:15 AM - 10:45 AM", "11:30 AM - 06:54 PM"]);
+  assert.deepEqual(times(shift, items), ["06:15 - 10:45", "11:30 - 18:54"]);
 });
 
 test("only the last activity may be left without a Time To, and every one says what was done", () => {
   assert.equal(problem(shift, [a("x"), a("y")]), "Activity 1: Enter when this activity ended.");
   assert.equal(problem(shift, [a("  ", "10:00")]), "Activity 1: Say what was done.");
   assert.match(problem(shift, [a("x".repeat(301))]) ?? "", /under 300/);
-  assert.match(problem(shift, [a("x", "1:0")]) ?? "", /hours and minutes/);
-  assert.match(problem(shift, [a("x", "25:00")]) ?? "", /hours and minutes/);
+  assert.match(problem(shift, [a("x", "1:0")]) ?? "", /24-hour time/);
+  assert.match(problem(shift, [a("x", "25:00")]) ?? "", /24-hour time/);
 });
 
 test("without an In-Time in Attendance nothing can be entered", () => {
@@ -112,8 +136,8 @@ test("what is left at the end of the shift is pointed out, not refused", () => {
 
 test("attendance corrected afterwards is reported on the activities it breaks", () => {
   const stored = toStore(shift, [a("x", "08:00"), a("y", "17:00"), a("z")]);
-  assert.match(problem({ ...shift, inTime: "09:00" }, stored) ?? "", /^Activity 1: 08:00 AM is outside the Attendance time \(09:00 AM to 06:54 PM\)/);
-  assert.match(problem({ ...shift, outTime: "16:00" }, stored) ?? "", /^Activity 2: 05:00 PM is outside/);
+  assert.match(problem({ ...shift, inTime: "09:00" }, stored) ?? "", /^Activity 1: 08:00 is outside the Attendance time \(09:00 to 18:54\)/);
+  assert.match(problem({ ...shift, outTime: "16:00" }, stored) ?? "", /^Activity 2: 17:00 is outside/);
 });
 
 test("a night shift runs past midnight, each time on its own date", () => {
@@ -121,8 +145,8 @@ test("a night shift runs past midnight, each time on its own date", () => {
   assert.equal(problem(night, items), null);
   assert.deepEqual(readTimeline(night, items).entries.map((e) => [e.fromDate.slice(-2), e.from, e.toDate.slice(-2), e.to]),
     [["19", "22:00", "19", "23:30"], ["19", "23:30", "20", "02:00"], ["20", "02:00", "20", "06:00"]]);
-  assert.match(problem(night, [a("x", "07:00")]) ?? "", /outside the Attendance time \(10:00 PM to 06:00 AM\)/);
-  assert.match(problem(night, [a("x", "02:00"), a("y", "", "23:00")]) ?? "", /Activity 1 ends at 02:00 AM/);
+  assert.match(problem(night, [a("x", "07:00")]) ?? "", /outside the Attendance time \(22:00 to 06:00\)/);
+  assert.match(problem(night, [a("x", "02:00"), a("y", "", "23:00")]) ?? "", /Activity 1 ends at 02:00/);
 });
 
 test("a shift of more than a day is read from its recorded Out date", () => {
@@ -134,12 +158,23 @@ test("a shift of more than a day is read from its recorded Out date", () => {
 
 test("changing a Time To moves the suggested Time From of the next", () => {
   const items = [a("x", "10:45"), a("y", "14:00"), a("z")];
-  assert.deepEqual(times(shift, withTimeTo(shift, items, 0, "11:30")), ["06:15 AM - 11:30 AM", "11:30 AM - 02:00 PM", "02:00 PM - 06:54 PM"]);
+  assert.deepEqual(times(shift, withTimeTo(shift, items, 0, "11:30")), ["06:15 - 11:30", "11:30 - 14:00", "14:00 - 18:54"]);
   // A typed start is kept while it still fits, and follows when it does not.
   const typed = [a("x", "10:45"), a("y", "14:00", "11:00"), a("z")];
   assert.equal(withTimeTo(shift, typed, 0, "10:50")[1]?.fromTime, "11:00");
   assert.equal(withTimeTo(shift, typed, 0, "12:00")[1]?.fromTime, "");
   assert.equal(typed[1]?.fromTime, "11:00", "the list given is not changed");
+});
+
+test("a slip in a Time To, put right, gives the next activity its typed start back", () => {
+  const items = [a("x", "10:45"), a("y", "14:00", "11:30"), a("z")];
+  const slip = withTimeTo(shift, items, 0, "11:45");
+  assert.deepEqual(times(shift, slip), ["06:15 - 11:45", "11:45 - 14:00", "14:00 - 18:54"]);
+  assert.deepEqual(times(shift, withTimeTo(shift, slip, 0, "10:50")), ["06:15 - 10:50", "11:30 - 14:00", "14:00 - 18:54"]);
+  // On a shift of more than a day it follows, and does not jump to the next date.
+  const long: ShiftFrame = { date: DAY, inTime: "08:00", outTime: "19:00", outDate: "2026-12-20" };
+  const moved = withTimeTo(long, [a("x", "10:45"), a("y", "14:00", "11:00"), a("z")], 0, "11:30");
+  assert.deepEqual(readTimeline(long, moved).entries.map((e) => `${e.fromDate.slice(-2)} ${e.from}`), ["19 08:00", "19 11:30", "19 14:00"]);
 });
 
 test("stored activities open for editing as they were entered", () => {
@@ -152,29 +187,22 @@ test("stored activities open for editing as they were entered", () => {
   ]);
 });
 
-test("the 12-hour clock: shown, typed, and AM/PM read from the activity before", () => {
-  assert.equal(clock12("06:15"), "06:15 AM");
-  assert.equal(clock12("18:54"), "06:54 PM");
-  assert.equal(clock12("00:05"), "12:05 AM");
-  assert.equal(clock12("12:30"), "12:30 PM");
-  assert.equal(clock12(""), "");
-  assert.deepEqual(split12("18:54"), { text: "06:54", meridiem: "PM" });
+test("the 24-hour clock: typed as digits, and nothing else is a time", () => {
   assert.equal(maskClock("1045"), "10:45");
   assert.equal(maskClock("245"), "2:45");
   assert.equal(maskClock("10"), "10");
-  assert.equal(readClock("10:45", null, "06:15"), "10:45");
-  assert.equal(readClock("0200", null, "10:45"), "14:00");
-  assert.equal(readClock("12:30", null, "10:45"), "12:30");
-  assert.equal(readClock("2:00", null, "22:00"), "02:00");
-  assert.equal(readClock("6:30", null, "06:15"), "06:30");
-  assert.equal(readClock("6:30", "PM", "06:15"), "18:30");
-  assert.equal(readClock("1400", null, "06:15"), "14:00", "24-hour entry, as Attendance is typed");
-  assert.equal(readClock("7", null, "06:15"), "07:00");
-  assert.equal(readClock("1275", null, "06:15"), null);
-  assert.equal(readClock("", null), null);
-  assert.equal(withMeridiem("06:30", "PM"), "18:30");
-  assert.equal(withMeridiem("12:30", "AM"), "00:30");
-  assert.equal(withMeridiem("18:30", "PM"), "18:30");
+  const read = (typed: string) => readClock(typed);
+  assert.deepEqual(["1045", "18:54", "945", "0030", "0000", "2359"].map(read), ["10:45", "18:54", "09:45", "00:30", "00:00", "23:59"]);
+  assert.deepEqual(["7", "12", "13", "22", "23", "00"].map(read), ["07:00", "12:00", "13:00", "22:00", "23:00", "00:00"], "an hour on its own");
+  assert.deepEqual(["2400", "24", "1275", ""].map(read), [null, null, null, null]);
+  assert.equal(readClock("0200"), "02:00", "never turned into the afternoon");
+});
+
+test("no time is shown or typed with AM or PM", () => {
+  for (const f of ["src/lib/daily-activities/activities.ts", "src/lib/daily-activities/server.ts", "src/components/daily-activities/DailyActivitiesClient.tsx",
+    "src/lib/daily-activities/downloads.ts", "src/components/daily-activities/ActivityDownloads.tsx"]) {
+    assert.doesNotMatch(readFileSync(f, "utf8"), /["'`>]\s*(AM|PM)\b|meridiem|clock12/i, f);
+  }
 });
 
 test("today's page has today's shifts, and last night's before them", () => {
@@ -190,4 +218,95 @@ test("today's page has today's shifts, and last night's before them", () => {
   // An earlier day left open is Attendance's to put right, not this page's.
   assert.deepEqual(on([row("2026-12-17", 1, "22:00")]), []);
   assert.deepEqual(on([row("2026-12-17", 1, "14:00", "01:00", DAY)]), ["17#1"], "a shift of a day and more that ended today");
+});
+
+test("a shift that ended late yesterday evening is on today's page too", () => {
+  const row = (shiftNo: number, inTime: string, outTime: string): AttendanceShift => ({ date: "2026-12-18", shiftNo, inTime, outTime, outDate: "2026-12-18" });
+  const on = (rows: AttendanceShift[]) => shiftsOnPage(rows, DAY).map((r) => `${r.date.slice(-2)}#${r.shiftNo}`);
+  assert.equal(LATE_EVENING, "20:00");
+  assert.deepEqual(on([row(1, "14:00", "23:50")]), ["18#1"]);
+  assert.deepEqual(on([row(1, "14:00", "20:00")]), ["18#1"], "from 20:00 itself");
+  assert.deepEqual(on([row(1, "06:15", "19:59")]), [], "an evening that ends earlier is not");
+  assert.deepEqual(on([row(1, "06:00", "14:00"), row(2, "16:00", "22:10"), { date: DAY, shiftNo: 1, inTime: "06:05", outTime: "" }]), ["18#2", "19#1"], "only the shift that ended late, before today's");
+  assert.deepEqual(on([{ ...row(1, "14:00", "23:00"), date: "2026-12-17", outDate: "2026-12-17" }]), [], "the day before yesterday's is not");
+  // Its activities are held to its own times, as on the day.
+  const shift = { ...row(1, "14:00", "23:50"), today: DAY };
+  assert.equal(problem(shift, [a("Robo line", "18:00"), a("Cleaning")]), null);
+  assert.match(problem(shift, [a("x", "23:55")]) ?? "", /outside the Attendance time \(14:00 to 23:50\)/);
+});
+
+/* ── Downloads, and who may see earlier dates ───────────────────────── */
+
+test("Downloads: each Period, counted on the plant's calendar", () => {
+  const T = "2026-12-21";
+  const on = (f: Partial<ActivityFilter>, today = T) => activityBounds({ operatorId: "", period: "ALL", ...f }, today);
+  assert.deepEqual(ACTIVITY_PERIODS.map((p) => ACTIVITY_PERIOD_LABELS[p]),
+    ["Today", "Yesterday", "Any Single Date", "Last Week", "Last Month", "Custom Date Range", "All Records"]);
+  assert.deepEqual(on({ period: "TODAY" }), { from: T, to: T });
+  assert.deepEqual(on({ period: "YESTERDAY" }), { from: "2026-12-20", to: "2026-12-20" });
+  assert.deepEqual(on({ period: "DATE", date: "2026-12-02" }), { from: "2026-12-02", to: "2026-12-02" });
+  assert.deepEqual(on({ period: "DATE", date: "" }), { from: "0000-00-00", to: "0000-00-00" }, "no date picked matches nothing, not everything");
+  assert.deepEqual(on({ period: "LAST_WEEK" }), { from: "2026-12-15", to: T });
+  assert.deepEqual(on({ period: "LAST_MONTH" }), { from: "2026-11-22", to: T });
+  assert.deepEqual(on({ period: "RANGE", from: "2026-12-10", to: "2026-12-01" }), { from: "2026-12-01", to: "2026-12-10" }, "the wrong way round");
+  assert.deepEqual(on({ period: "RANGE", from: "2026-12-10", to: "" }), { from: "2026-12-10", to: null });
+  assert.deepEqual(on({ period: "ALL" }), { from: null, to: null });
+  // Across the turn of the year, by whole days.
+  assert.deepEqual(on({ period: "YESTERDAY" }, "2027-01-01"), { from: "2026-12-31", to: "2026-12-31" });
+  assert.deepEqual(on({ period: "LAST_WEEK" }, "2027-01-03"), { from: "2026-12-28", to: "2027-01-03" });
+  // Read from the query the screen sends; anything else is Today.
+  assert.deepEqual(readActivityFilter(new URLSearchParams("period=RANGE&operatorId=x&from=2026-12-01&to=2026-12-05")),
+    { operatorId: "x", period: "RANGE", date: undefined, from: "2026-12-01", to: "2026-12-05" });
+  assert.equal(readActivityFilter(new URLSearchParams("period=EVERYTHING")).period, "TODAY");
+  assert.equal(describeActivityFilter({ operatorId: "x", period: "LAST_WEEK" }, T, "Rajesh"), "Rajesh · 15/12/2026 → 21/12/2026");
+  assert.equal(describeActivityFilter({ operatorId: "", period: "ALL" }, T, ""), "All operators · All dates");
+  assert.equal(activityFileName({ operatorId: "x", period: "TODAY" }, T, "Saravanan .L"), "Daily-Activities_Saravanan-L_2026-12-21.xlsx");
+});
+
+test("Downloads: a record is shown with the times the page shows, and the sheet has one row per activity", () => {
+  const entries = [
+    { shiftNo: 1, position: 1, description: "Chromia Line Primer Room", fromTime: null, toTime: "10:45" },
+    { shiftNo: 1, position: 2, description: "Printing", fromTime: "10:45", toTime: null },
+  ];
+  const day = { shiftNo: 1, lines: "ROBO,CHROMIA", inTime: "06:15", outTime: "18:54", outDate: DAY };
+  const r = recordLines({ date: DAY, operatorName: "Rajesh", remarks: "Primer drum changed", entries }, [day], DAY);
+  assert.deepEqual(r?.shifts.map((s) => [s.line, s.inTime, s.outTime, s.activities.map((x) => `${x.no} ${x.description} ${x.from}-${x.to}`)]),
+    [["Robo + Chromia", "06:15", "18:54", ["1 Chromia Line Primer Room 06:15-10:45", "2 Printing 10:45-18:54"]]]);
+  // Still running: the last is open; a night shift's Out-Time carries its date.
+  assert.equal(recordLines({ date: DAY, operatorName: "R", remarks: "", entries }, [{ ...day, outTime: null, outDate: null }], DAY)?.shifts[0]?.activities[1]?.to, TILL_OUT);
+  const night = recordLines({ date: DAY, operatorName: "V", remarks: "", entries: [{ ...entries[0]!, toTime: "01:30" }] },
+    [{ shiftNo: 1, lines: "ROBO", inTime: "22:00", outTime: "06:12", outDate: "2026-12-20" }], DAY);
+  assert.deepEqual([night?.shifts[0]?.outTime, night?.shifts[0]?.activities[0]?.from], ["06:12 (20/12/2026)", "22:00"]);
+  // A remark alone is one row; a record left empty is not shown.
+  const note = recordLines({ date: DAY, operatorName: "Sabi", remarks: "Training day", entries: [] }, [], DAY);
+  assert.equal(recordLines({ date: DAY, operatorName: "Sabi", remarks: " ", entries: [] }, [], DAY), null);
+  const rows = sheetRows([r!, note!]);
+  assert.deepEqual(rows.map((x) => Object.keys(x)), rows.map(() => [...ACTIVITY_COLUMNS]), "every column, in the table's order");
+  assert.deepEqual(rows.map((x) => [x["Date"], x["Operator Name"], x["No."], x["Activity"], x["Time From"], x["Time To"], x["Remarks / Notes"]]), [
+    [DAY, "Rajesh", 1, "Chromia Line Primer Room", "06:15", "10:45", "Primer drum changed"],
+    [DAY, "Rajesh", 2, "Printing", "10:45", "18:54", "Primer drum changed"],
+    [DAY, "Sabi", "", "", "", "", "Training day"],
+  ]);
+});
+
+test("the date picker and Downloads are drawn only for the rights that allow them", () => {
+  const page = readFileSync("src/components/daily-activities/DailyActivitiesClient.tsx", "utf8");
+  assert.match(page, /\{rights\.anyDate \? \(/, "the picker, for rights.anyDate");
+  assert.match(page, /\{rights\.downloads && plantToday && <ActivityDownloads /, "Downloads, for rights.downloads");
+  const server = readFileSync("src/lib/daily-activities/server.ts", "utf8");
+  assert.match(server, /if \(!rights\.downloads\) return bad\(NOT_YOURS, 403\)/, "and refused by the API");
+  assert.match(server, /if \(date !== today && !rights\.anyDate\) return bad\(ONLY_TODAY, 403\)/);
+  assert.ok(!/new Date\(|Date\.now/.test(readFileSync("src/lib/daily-activities/downloads.ts", "utf8")), "the periods are counted from the server's today, never a clock");
+});
+
+test("the operator list is kept through Attendance's door, by the rights the server read", () => {
+  const doors = ["robo", "chromia"].filter((m) => existsSync(`src/app/${m}/daily-activities/page.tsx`));
+  assert.ok(doors.length > 0);
+  for (const m of doors) {
+    const page = readFileSync(`src/app/${m}/daily-activities/page.tsx`, "utf8");
+    assert.match(page, /const rights = plantRightsOfUser\(/, m);
+    assert.ok(page.includes(`<DailyActivitiesClient api="/api/${m}/daily-activities" attendance="/api/${m}/attendance" rights={rights} />`), m);
+  }
+  // One list, one set of rules: nothing in this module writes it.
+  assert.doesNotMatch(readFileSync("src/lib/daily-activities/server.ts", "utf8"), /attendance\w+\.(create|update|upsert|delete)/);
 });

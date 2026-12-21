@@ -28,6 +28,8 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "@/components/ui";
+import { TableFrame, band, bodyCell, footCell, headCell, recordLine, table } from "@/components/RegisterTable";
+import { OperatorManager, type Operator } from "@/components/attendance/OperatorManager";
 import { Toast } from "@/components/Toast";
 import { TimeInput } from "@/components/robo/TimeInput";
 import {
@@ -61,6 +63,8 @@ const label = lbl;
 /** A header cell; never wraps, so a narrow screen scrolls rather than stacks. */
 const th = `whitespace-nowrap ${thBase}`;
 const td = "py-2 pr-4 align-top text-gray-700";
+/** The S.No., clear of the coloured edge a leave's line has. */
+const serialTd = `${td} pl-2 tabular-nums`;
 const tr = "border-b border-gray-50 last:border-0";
 /** A message inside a register that scrolls sideways on a phone: held at the
  *  visible left edge and no wider than the screen (less the page's and the
@@ -149,7 +153,6 @@ interface DayLeave {
 const rowKey = (r: { operatorId: string; shiftNo: number }) => `${r.operatorId}:${r.shiftNo}`;
 /** The key the night shift's Out-Time is entered under, beside the line's own. */
 const nightKey = (r: { operatorId: string }) => `${r.operatorId}:night`;
-interface Operator { id: string; name: string; isActive: boolean }
 interface LeaveRow {
   id: string; date: string; serial: number; operatorId: string; operatorName: string;
   /** "INFORMED" / "UNINFORMED", or "" on a row written before the field existed. */
@@ -649,6 +652,11 @@ function DailyAttendance(props: {
     const d = draft.outTime.trim() ? (draft.outDate || outDate(date, draft.inTime, draft.outTime)) : "";
     return d && d !== date ? d : "";
   })();
+  /** S.No. (19 Dec 2026): the operator's place in the list. One number each, on
+   *  the first of their lines: a second shift, a leave or last night's shift
+   *  is the same person's, and takes no number of its own. */
+  const numbered = new Set<string>();
+  const serialNo = (r: DayRow) => (numbered.has(r.operatorId) ? "" : numbered.add(r.operatorId).size);
   const [managing, setManaging] = useState(false);
   /* A failed save is said under its own row, and brought into view: the row
      can be far down a long roster, below the fold on a tablet. */
@@ -710,18 +718,18 @@ function DailyAttendance(props: {
           <table className="w-full min-w-[46rem] text-sm">
             <thead>
               <tr className={thead}>
-                {["Operator Name", "Line", "In-Time", "Out-Time", "Total Working Hours", "Action"].map((h, i, a) => (
-                  <th key={h} className={`${th} ${i === a.length - 1 ? "pr-0 text-right" : ""}`}>{h}</th>
+                {["S.No.", "Operator Name", "Line", "In-Time", "Out-Time", "Total Working Hours", "Action"].map((h, i, a) => (
+                  <th key={h} className={`${th} ${i === 0 ? "pl-2" : i === a.length - 1 ? "pr-0 text-right" : ""}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={6} className="py-10 text-center text-gray-400">Loading…</td></tr>
+                <tr><td colSpan={7} className="py-10 text-center text-gray-400">Loading…</td></tr>
               )}
-              {!loading && dayError && <UnreadRow cols={6} message={dayError} retry={props.retry} />}
+              {!loading && dayError && <UnreadRow cols={7} message={dayError} retry={props.retry} />}
               {!loading && !dayError && rows.length === 0 && (
-                <tr><td colSpan={6} className="py-10 text-center text-gray-400">
+                <tr><td colSpan={7} className="py-10 text-center text-gray-400">
                   {rights.roster
                     ? "No operators yet — add one with + Add Operator."
                     : "No operators on the roster yet. Ask the Plant In-Charge to add them."}
@@ -746,6 +754,7 @@ function DailyAttendance(props: {
                   {night && (
                     <>
                     <tr className={`${nightFailed ? "border-b-0" : tr} bg-amber-50/40`}>
+                      <td className={serialTd}>{serialNo(r)}</td>
                       <td className={`${td} font-medium text-gray-900`}>
                         {r.operatorName}
                         <span className="block text-xs font-normal text-amber-700">Night shift from {dmy(night.date)}</span>
@@ -793,7 +802,7 @@ function DailyAttendance(props: {
                     </tr>
                     {nightFailed && (
                       <tr ref={rowErrorRef} className={tr}>
-                        <td colSpan={6} className="pb-3 pr-0">
+                        <td colSpan={7} className="pb-3 pr-0">
                           <p role="alert" className={`${pinned} ${errorBox}`}>{nightFailed}</p>
                         </td>
                       </tr>
@@ -802,13 +811,14 @@ function DailyAttendance(props: {
                   )}
                   {/* LEAVE (16 Dec 2026): each leave on the date is a line of
                       its own, in time order among the operator's shifts. */}
-                  {r.leaveAbove.map((l) => <LeaveLine key={l.id} operatorName={r.operatorName} leave={l} />)}
+                  {r.leaveAbove.map((l) => <LeaveLine key={l.id} sNo={serialNo(r)} operatorName={r.operatorName} leave={l} />)}
                   {/* On leave all day and nothing entered: the leave is the
                       operator's whole line — no Enter, because the date takes
                       no attendance (the server refuses it too). */}
                   {!(r.onLeaveAllDay && !r.saved) && (
                   <>
                   <tr className={failed ? "border-b-0" : tr}>
+                    <td className={serialTd}>{serialNo(r)}</td>
                     <td className={`${td} font-medium text-gray-900`}>
                       {r.operatorName}
                       {!r.isActive && <span className="ml-2 text-xs font-normal text-gray-400">(off the roster)</span>}
@@ -958,14 +968,14 @@ function DailyAttendance(props: {
                   </tr>
                   {failed && (
                     <tr ref={rowErrorRef} className={tr}>
-                      <td colSpan={6} className="pb-3 pr-0">
+                      <td colSpan={7} className="pb-3 pr-0">
                         <p role="alert" className={`${pinned} ${errorBox}`}>{failed}</p>
                       </td>
                     </tr>
                   )}
                   </>
                   )}
-                  {r.leaveBelow.map((l) => <LeaveLine key={l.id} operatorName={r.operatorName} leave={l} />)}
+                  {r.leaveBelow.map((l) => <LeaveLine key={l.id} sNo={serialNo(r)} operatorName={r.operatorName} leave={l} />)}
                   </Fragment>
                 );
               })}
@@ -984,12 +994,13 @@ function DailyAttendance(props: {
  * Working Hours column, which only ever counts In to Out. The reason and the
  * remarks stay in Leave Taken, which the line tablet does not show.
  */
-function LeaveLine({ operatorName, leave: l }: { operatorName: string; leave: DayLeave }) {
+function LeaveLine({ sNo, operatorName, leave: l }: { sNo: number | string; operatorName: string; leave: DayLeave }) {
   return (
     <tr className={tr} style={{ backgroundColor: `${l.hue}0d` }}>
-      <td className={`${td} font-medium text-gray-900`} style={{ boxShadow: `inset 3px 0 0 ${l.hue}` }}>
-        <span className="pl-2">{operatorName}</span>
-        <span className="block pl-2 text-xs font-medium" style={{ color: l.hue }}>{l.fullDay ? "On leave all day" : "On leave"}</span>
+      <td className={serialTd} style={{ boxShadow: `inset 3px 0 0 ${l.hue}` }}>{sNo}</td>
+      <td className={`${td} font-medium text-gray-900`}>
+        {operatorName}
+        <span className="block text-xs font-medium" style={{ color: l.hue }}>{l.fullDay ? "On leave all day" : "On leave"}</span>
       </td>
       <td className={td} colSpan={4}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1010,98 +1021,6 @@ function LeaveLine({ operatorName, leave: l }: { operatorName: string; leave: Da
           : l.fromTime && l.toTime > l.fromTime && <span className="whitespace-nowrap text-xs text-gray-500">Mark in from {l.toTime}</span>}
       </td>
     </tr>
-  );
-}
-
-/** Add, rename and remove operators. The list is shared, so a name added here
- *  is on the other ERP's register too, on its next read. */
-function OperatorManager(props: {
-  operators: Operator[]; failed: boolean;
-  call: (path: string, init?: RequestInit) => Promise<unknown>;
-  setError: (m: string) => void;
-  onChanged: (message: string, note: boolean) => void | Promise<void>;
-}) {
-  const [adding, setAdding] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [renameTo, setRenameTo] = useState("");
-
-  const run = async (fn: () => Promise<unknown>, message: string) => {
-    setBusy(true);
-    props.setError("");
-    try {
-      const out = await fn();
-      const d = out as { deactivated?: boolean; name?: string };
-      if (d?.deactivated) {
-        await props.onChanged(`${d.name} has attendance or leave on record, so they have been taken off the roster rather than deleted — their history is kept.`, true);
-      } else {
-        await props.onChanged(message, false);
-      }
-    } catch (e) {
-      props.setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4">
-      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Operators</p>
-      <div className="mb-3 flex flex-wrap gap-2">
-        <input value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="New operator's name"
-          className={`${inp} sm:max-w-xs`} />
-        <button type="button" className={btnPrimary} disabled={busy || !adding.trim()}
-          onClick={() => run(async () => {
-            const r = await props.call("operators", {
-              method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name: adding }),
-            });
-            setAdding("");
-            return r;
-          }, `${adding.trim()} added.`)}>Add</button>
-      </div>
-      {props.failed && <p className="mb-2 text-xs font-medium text-red-600">The operator list could not be read. Reload the page to try again.</p>}
-      <ul className="space-y-1.5">
-        {props.operators.map((o) => (
-          <li key={o.id} className="flex flex-wrap items-center gap-2 text-sm">
-            {renaming === o.id ? (
-              <>
-                <input value={renameTo} onChange={(e) => setRenameTo(e.target.value)} className={`${inp} sm:max-w-xs`} />
-                <button type="button" className={btnPrimary} disabled={busy}
-                  onClick={() => run(async () => {
-                    const r = await props.call(`operators/${o.id}`, {
-                      method: "PATCH", headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ name: renameTo }),
-                    });
-                    setRenaming(null);
-                    return r;
-                  }, "Name changed.")}>Save</button>
-                <button type="button" className={btnGhost} onClick={() => setRenaming(null)}>Cancel</button>
-              </>
-            ) : (
-              <>
-                <span className={`flex-1 ${o.isActive ? "text-gray-800" : "text-gray-400"}`}>
-                  {o.name}{!o.isActive && " (off the roster)"}
-                </span>
-                <button type="button" className={btnGhost} onClick={() => { setRenaming(o.id); setRenameTo(o.name); }}>Rename</button>
-                {o.isActive ? (
-                  <button type="button" className={btnDanger} disabled={busy}
-                    onClick={() => {
-                      if (!window.confirm(`Remove ${o.name}? Someone with attendance or leave on record is taken off the roster instead, and their history is kept.`)) return;
-                      void run(() => props.call(`operators/${o.id}`, { method: "DELETE" }), `${o.name} removed.`);
-                    }}>Remove</button>
-                ) : (
-                  <button type="button" className={btnGhost} disabled={busy}
-                    onClick={() => run(() => props.call(`operators/${o.id}`, {
-                      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ isActive: true }),
-                    }), `${o.name} is back on the roster.`)}>Restore</button>
-                )}
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -1338,6 +1257,19 @@ function LeaveTaken(props: {
 
 /* ── 3. Downloads ──────────────────────────────────────────────────── */
 
+/** How a column of the results is set out: short figures centred, the operator
+ *  in strong text, and the two free-text columns given room to be read. Every
+ *  other column is plain and stays on one line. */
+const resultCell = (column: string): string =>
+  ["S.No.", "In-Time", "Out-Time", "Total Working Hours"].includes(column) ? "whitespace-nowrap text-center tabular-nums"
+    : column === "Operator Name" ? "whitespace-nowrap font-semibold text-gray-900"
+      : column === "Leave Reason" || column === "Remarks" ? "min-w-[12rem] break-words"
+        : column === "Leave Type" ? "whitespace-nowrap font-semibold" : "whitespace-nowrap";
+/** Its heading: over the column as the column is set, on one line but for the
+ *  long one, which may take two so that a tablet on its side shows them all. */
+const resultHead = (column: string): string =>
+  `${resultCell(column).includes("text-center") ? "text-center" : ""} ${column === "Total Working Hours" ? "" : "whitespace-nowrap"}`;
+
 function Downloads({ api, operators, operatorsFailed }: { api: string; operators: Operator[]; operatorsFailed: boolean }) {
   const [type, setType] = useState<RecordType>("ATTENDANCE");
   const [operatorId, setOperatorId] = useState("");
@@ -1438,25 +1370,25 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
               <span className="font-medium text-gray-800">{result.rows.length}</span>
               {result.rows.length === 1 ? " record" : " records"} · {result.description}
             </p>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[44rem] text-sm">
+            <TableFrame>
+              <table className={`${table} min-w-[42rem]`}>
                 <thead>
-                  <tr className={thead}>{result.columns.map((c) => <th key={c} className={th}>{c}</th>)}</tr>
+                  <tr>{result.columns.map((c) => <th key={c} scope="col" className={`${headCell} ${resultHead(c)}`}>{c}</th>)}</tr>
                 </thead>
                 <tbody>
                   {result.rows.length === 0 ? (
-                    <tr><td colSpan={result.columns.length} className="py-10 text-center text-gray-400">
+                    <tr><td colSpan={result.columns.length} className={`${bodyCell} !py-10 text-center text-gray-500`}>
                       Nothing matches those filters.
                     </td></tr>
                   ) : result.rows.map((r, i) => (
-                    <tr key={i} className={tr}>
+                    <tr key={i} className={band(i)}>
                       {/* Dates read dd/mm/yyyy on screen, as everywhere in the
                           ERP (dmy); the sheet keeps the sortable yyyy-mm-dd. */}
                       {/* The one column that carries a colour carries it here
                           too — the same green and red as the register above. */}
                       {result.columns.map((c) => (
                         <td key={c}
-                          className={`${td} ${c === "Date" ? "whitespace-nowrap" : ""} ${c === "Leave Type" ? "font-semibold" : ""}`}
+                          className={`${bodyCell} ${recordLine} ${resultCell(c)}`}
                           style={c === "Leave Type" ? { color: leaveTypeHue(r[c]) } : undefined}>
                           {c === "Date" ? dmy(String(r[c] ?? "")) : String(r[c] ?? "") || "-"}
                         </td>
@@ -1469,14 +1401,14 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
                     downloaded sheet ends with (7 Nov 2026). */}
                 {result.sumOfHours != null && (
                   <tfoot>
-                    <tr className="border-t-2 border-gray-300 bg-gray-50">
-                      <td colSpan={result.columns.length - 1} className={`${td} font-semibold text-gray-900`}>{SUM_OF_HOURS_LABEL}</td>
-                      <td className={`${td} font-semibold text-gray-900`} data-sum-of-hours>{result.sumOfHours}</td>
+                    <tr>
+                      <td colSpan={result.columns.length - 1} className={footCell}>{SUM_OF_HOURS_LABEL}</td>
+                      <td className={`${footCell} text-center tabular-nums`} data-sum-of-hours>{result.sumOfHours}</td>
                     </tr>
                   </tfoot>
                 )}
               </table>
-            </div>
+            </TableFrame>
           </div>
         )}
       </Card>

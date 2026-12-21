@@ -13,6 +13,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 3 | Every operator listed again; last night's shifts in a block under the table, where the line tablet enters the hours after midnight only | Done |
 | 4 | The column Remarks / Notes is now Output / Productivity | Done |
 | 5 | Attendance in the look of the owner's picture: navy table head, banded rows, Enter and Edit buttons, a Date box and a blue note | Done |
+| 6 | The Production dashboard as design sample H: a dark board with the ring of places on the left and the same twelve KPIs, larger, on the right | Done |
 
 ---
 
@@ -225,4 +226,58 @@ The picture showed Daily Attendance:
 #### Main ERP notes
 
 - Pacific-ERP's copy of `tests/attendanceRoster.test.ts` pins `className={btnGhost}` on + Add Operator. Port this test file with the screen.
+
+---
+
+### Change #6: Production dashboard — design sample H
+
+#### Requirement (as given)
+
+> Build this Sample H and Slightly increase the size of each 12 KPIs
+
+Sample H came from the second set of design samples (E to I). The owner's limits for that set:
+- keep exactly the twelve KPIs (none added, none removed);
+- add no line or bar chart;
+- keep the look close to sample D (dark) with a little of sample A (cards).
+
+#### Implemented
+
+- **A dark board** in place of the light page, laid out as in the sample:
+  - a header: a cube icon, "Chromia · Production", the title, a green **Live** pill and a clock (IST, 24-hour, with the weekday and date);
+  - **Where every slab is**: a ring of the eight places in the ERP's own place colours, the total in the middle, and a key giving each place's count and share to one decimal. It replaces the coloured strip;
+  - **Overall Production** and **Today's Production** as two panels of six KPIs, three to a row. Today's has its date in a chip, and a line on how far today's slabs have got.
+- **The same twelve KPIs, larger.** The figures went from 30 px to 46 px and the labels from 11 px to 13 px, with roomier cards. Each card has one line saying what it counts (e.g. "19.6% of produced", "Dispatched today, made any day"). Zeros are shown dimmer.
+- **The three clickable KPIs** work as before (Total In Processing, Total Current Stock, Today In-Processing). The tables are unchanged and open under the board, which now scrolls them into view.
+- **Layout by width:**
+  - on a wide screen (2xl, 1536 px and up) the ring stands on the left and the panels on the right, as in the sample;
+  - narrower, the three stack: Overall, the ring (with its key beside it), then Today;
+  - on a phone, one card to a row.
+- **Wider page.** The dashboard alone uses the ERP's wide page (1600 px, as Shell's `wide` gives). Every other page keeps its width. This is a rule in `globals.css`.
+- **"Live" is real.** While the tab is in view, the page reads its figures again once a minute (`router.refresh`); a hidden tab waits until it is shown.
+- **Nothing counted differently:** `production-overview.ts` and `dashboard-repository.ts` are unchanged.
+
+#### Files
+
+- `src/app/chromia/dashboard/page.tsx`
+- `src/components/chromia/charts/place-donut.tsx` (new): the ring and its key.
+- `src/components/chromia/dashboard/live-clock.tsx` (new): the clock and the minute refresh.
+- `src/components/chromia/dashboard/show-on-open.tsx` (new): scrolls an opened table into view.
+- `src/app/globals.css`: the dashboard's wide page.
+
+`place-palette.tsx` is no longer used by the dashboard; it is kept.
+
+#### Verified
+
+- `tsc --noEmit` clean. Vitest 779 / 779 and node tests 149 / 149. The dashboard test's checks (two section headings, the twelve labels in order, the three KpiLinks) hold unchanged.
+- In the browser (local, Chromia):
+  - at 1920 px: the sample H layout;
+  - at about 1270 px: the stacked layout, with the key in two columns;
+  - at 375 px: one column, nothing wider than the screen;
+  - each clickable KPI opens and closes its table;
+  - one background refresh after a minute;
+  - no errors in the console or the server log.
+
+#### Main ERP notes
+
+- Port all five files. The `globals.css` rules name `.shell-main`, which Pacific-ERP's Shell carries as well.
 

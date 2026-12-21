@@ -2,13 +2,21 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { currentStatusOf } from '@/lib/chromia/current-status';
 
-import { PlacePalette } from '@/components/chromia/charts/place-palette';
-import { EmptyState, PageHeader, Stat } from '@/components/chromia/ui';
+import { PlaceDonut } from '@/components/chromia/charts/place-donut';
+import { LiveClock } from '@/components/chromia/dashboard/live-clock';
+import { ShowOnOpen } from '@/components/chromia/dashboard/show-on-open';
+import { EmptyState } from '@/components/chromia/ui';
 import { dataTable, SectionCard } from '@/components/chromia/ui/form';
 import { GradeBadge, StatusBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { PLACE_COLORS } from '@/lib/chromia/constants/production-places';
 import { PLANT_TIME_ZONE, formatPlantDay } from '@/lib/chromia/plant-time';
-import { parseDashboardView, type DashboardView, type ProcessingView } from '@/lib/chromia/production-overview';
+import {
+  parseDashboardView,
+  type DashboardView,
+  type ProcessingView,
+  type TodayProduction,
+} from '@/lib/chromia/production-overview';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 import { loadProductionDashboard, type ProcessingRow } from '@/lib/chromia/server/repositories/dashboard-repository';
 import { requirePageUser } from '@/lib/pageUser';
@@ -21,14 +29,42 @@ const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-d
 
 const { th, td, tdMuted, tdNum } = dataTable;
 
-/** A section's heading: centred, bold, larger, on a highlighted band. */
-function SectionHeading({ children, hint }: { children: React.ReactNode; hint?: string }) {
+/*
+ * THE DARK BOARD (21 Dec 2026 — the owner's pick of the design samples,
+ * sample H). The colours are the board's own, used only on this page; the
+ * production places keep the ERP's colours (PLACE_COLORS).
+ */
+const panel = 'rounded-[20px] border border-[#1e3a44] bg-[#11272f] p-5 sm:p-6';
+const count = new Intl.NumberFormat('en-IN');
+/** Total Produced and Today Produced are no place of their own: the board's teal. */
+const PRODUCED_DOT = '#5ec4d6';
+
+/** A panel's heading: its title, an optional date chip, and a line of context on the right. */
+function SectionHeading({ children, chip, aside }: { children: React.ReactNode; chip?: string; aside?: string }) {
   return (
-    <div className="bg-brand-50 border-brand-200 mb-4 rounded-xl border px-5 py-3 text-center">
-      <h2 className="text-brand-800 text-[22px] leading-tight font-bold tracking-tight">{children}</h2>
-      {hint ? <p className="text-brand-700 mt-0.5 text-xs font-medium">{hint}</p> : null}
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="m-0 text-[20px] leading-tight font-bold tracking-tight text-white">{children}</h2>
+        {chip ? <span className="rounded-full bg-[#133540] px-3 py-1 text-[13px] font-semibold text-[#7fd6e4]">{chip}</span> : null}
+      </div>
+      {aside ? <p className="m-0 text-[13px] text-[#9fb3bb]">{aside}</p> : null}
     </div>
   );
+}
+
+/** "2.9% of produced" — the share of every slab produced that a KPI holds. */
+function shareOf(n: number, produced: number): string {
+  return produced === 0 ? 'None produced yet' : `${((n / produced) * 100).toFixed(1)}% of produced`;
+}
+
+/** The line beside Today's Production: how far today's slabs have got. */
+function todayLine(t: TodayProduction): string {
+  if (t.produced === 0) return 'No slabs produced yet today';
+  if (t.inProcessing === 0) return `None of today’s ${t.produced} slabs is still in processing`;
+  if (t.inProcessing === t.produced) {
+    return t.produced === 1 ? 'Today’s one slab is still in processing' : `All ${t.produced} of today’s slabs are still in processing`;
+  }
+  return `${t.inProcessing} of today’s ${t.produced} slabs are still in processing`;
 }
 
 const PROCESSING_TITLE: Record<ProcessingView, string> = {
@@ -37,64 +73,151 @@ const PROCESSING_TITLE: Record<ProcessingView, string> = {
 };
 
 /**
- * Main Production Dashboard (rebuilt 27 Oct 2026).
+ * Main Production Dashboard (rebuilt 27 Oct 2026; the dark board of 21 Dec
+ * 2026 — the owner's pick of the design samples, sample H).
  *
+ *   Where every slab is  the ring: every produced slab in exactly one of the
+ *                        eight places, each in its own colour, with a key
+ *                        giving each place's count and share;
  *   Overall Production   six KPIs: Produced · In Processing · Current Stock ·
  *                        Dispatched · Approved · Sample Cutting;
- *                        the palette — every produced slab in one of six
- *                        places, each in its own colour;
  *   Today's Production   the same six, for today (IST).
  *
- * Every figure is a count of unique slabs (14567 and 14567-A are one), read
- * live; production-overview.ts says how each is counted. The two In-Processing
- * KPIs are links, as on the Recalibration page: each opens the table of the
- * slabs it counts, and a second click closes it. Total Current Stock Slabs
- * does the same (7 Nov 2026), with the same table of the slabs on the rack.
+ * The same twelve KPIs as before, larger, each with one line saying what it
+ * counts; nothing else is counted. Every figure is a count of unique slabs
+ * (14567 and 14567-A are one), read live; production-overview.ts says how each
+ * is counted. The two In-Processing KPIs are links, as on the Recalibration
+ * page: each opens the table of the slabs it counts, and a second click closes
+ * it. Total Current Stock Slabs does the same (7 Nov 2026), with the same table
+ * of the slabs on the rack. The tables open under the board, which scrolls
+ * them into view.
+ *
+ * On a wide screen the ring stands on the left and the two KPI panels on the
+ * right, as in the sample; narrower, the three stack — Overall, the ring,
+ * Today — the order the page has always read in. The board takes the ERP's
+ * wide page (globals.css); the clock keeps IST time, and the figures refresh
+ * every minute while the page is in view (live-clock.tsx).
  */
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   await requirePageUser();
   const params = await searchParams;
   const view = parseDashboardView(params.view);
-  const { today, overall, todays, processing, stock } = await loadProductionDashboard(view);
+  const now = new Date();
+  const { today, overall, todays, processing, stock } = await loadProductionDashboard(view, now);
+  const { produced } = overall;
 
   return (
     <>
-      <PageHeader title="Production dashboard" size="lg" />
+      <div data-board="production" className="rounded-[24px] bg-[#0a1c22] p-4 text-[#f1f5f9] sm:p-7">
+        {/* ------------------------------------------------------- header --- */}
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[#1d6b7c] text-white">
+              <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 2.8 20.2 7.4v9.2L12 21.2 3.8 16.6V7.4Z" />
+                <path d="M3.8 7.4 12 12l8.2-4.6M12 12v9.2" />
+              </svg>
+            </span>
+            <div className="min-w-0">
+              <p className="m-0 text-[12px] font-semibold tracking-[0.16em] text-[#9fb3bb] uppercase">Chromia · Production</p>
+              <h1 className="m-0 text-[28px] leading-tight font-bold tracking-tight text-white sm:text-[32px]">Production dashboard</h1>
+            </div>
+          </div>
+          <div className="flex items-center gap-5">
+            <span
+              className="inline-flex items-center gap-2 rounded-full border border-[#1e3a44] bg-[#11272f] px-4 py-1.5 text-[14px] font-semibold text-white"
+              title="The figures refresh every minute while this page is open"
+            >
+              <span className="inline-block size-2.5 rounded-full bg-[#22c55e]" />
+              Live
+            </span>
+            <LiveClock startedAt={now.toISOString()} />
+          </div>
+        </header>
 
-      {/* ------------------------------------------ 1 · overall production --- */}
-      <section className="mb-8">
-        <SectionHeading>Overall Production</SectionHeading>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <Stat label="Total Produced Slabs" value={overall.produced} tone="active" />
-          <KpiLink view="processing" current={view} label="Total In Processing Slabs" value={overall.inProcessing} />
-          <KpiLink view="stock" current={view} label="Total Current Stock Slabs" value={overall.currentStock} dot="bg-status-stock" />
-          <Stat label="Total Dispatched Slabs" value={overall.dispatched} tone="done" />
-          <Stat label="Total Approved Slabs" value={overall.approved} tone="approved" />
-          <Stat label="Total Sample Cutting Slabs" value={overall.sampleCutting} tone="hold" />
+        <div className="grid gap-5 2xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+          {/* ------------------------------------- 1 · overall production --- */}
+          <section className={`${panel} 2xl:col-start-2 2xl:row-start-1`}>
+            <SectionHeading aside="Since the start · each slab counted once">Overall Production</SectionHeading>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Kpi label="Total Produced Slabs" value={produced} dot={PRODUCED_DOT} hint="Each slab counted once" />
+              <KpiLink view="processing" current={view} label="Total In Processing Slabs" value={overall.inProcessing} dot={PLACE_COLORS.IN_PROCESSING} hint={shareOf(overall.inProcessing, produced)} />
+              <KpiLink view="stock" current={view} label="Total Current Stock Slabs" value={overall.currentStock} dot={PLACE_COLORS.STOCK} hint={shareOf(overall.currentStock, produced)} />
+              <Kpi label="Total Dispatched Slabs" value={overall.dispatched} dot={PLACE_COLORS.DISPATCHED} hint={shareOf(overall.dispatched, produced)} />
+              <Kpi label="Total Approved Slabs" value={overall.approved} dot={PLACE_COLORS.APPROVED} hint={shareOf(overall.approved, produced)} />
+              <Kpi label="Total Sample Cutting Slabs" value={overall.sampleCutting} dot={PLACE_COLORS.SAMPLE_CUTTING} hint={shareOf(overall.sampleCutting, produced)} />
+            </div>
+          </section>
+
+          {/* ------------------------------ 2 · the ring: where every slab is --- */}
+          <section className={`${panel} 2xl:col-start-1 2xl:row-span-2 2xl:row-start-1`}>
+            <div className="mb-5">
+              <h2 className="m-0 text-[20px] leading-tight font-bold tracking-tight text-white">Where every slab is</h2>
+              <p className="m-0 mt-1 text-[14px] text-[#c8d6db]">Each produced slab in exactly one place</p>
+            </div>
+            <PlaceDonut counts={overall.places} />
+          </section>
+
+          {/* --------------------------------------- 3 · today's production --- */}
+          <section className={`${panel} 2xl:col-start-2 2xl:row-start-2`}>
+            <SectionHeading chip={formatPlantDay(today)} aside={todayLine(todays)}>Today&rsquo;s Production</SectionHeading>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Kpi label="Today Produced" value={todays.produced} dot={PRODUCED_DOT} hint="Production Date today" />
+              <KpiLink view="today-processing" current={view} label="Today In-Processing" value={todays.inProcessing} dot={PLACE_COLORS.IN_PROCESSING} hint="Of today’s slabs, still on the line" />
+              <Kpi label="Today Stock" value={todays.stock} dot={PLACE_COLORS.STOCK} hint="Of today’s slabs, now in Stock" />
+              <Kpi label="Today Dispatched" value={todays.dispatched} dot={PLACE_COLORS.DISPATCHED} hint="Dispatched today, made any day" />
+              <Kpi label="Today Approved" value={todays.approved} dot={PLACE_COLORS.APPROVED} hint="Approved in the Stockyard today" />
+              <Kpi label="Today Sample Cutting" value={todays.sampleCutting} dot={PLACE_COLORS.SAMPLE_CUTTING} hint="Cut at QC or from the Stockyard" />
+            </div>
+          </section>
         </div>
-        {view === 'processing' ? <ProcessingTable view={view} rows={processing ?? []} /> : null}
-        {view === 'stock' ? <StockTable rows={stock ?? []} /> : null}
-      </section>
+      </div>
 
-      {/* ------------------------- 2 · the palette: where they are, untitled --- */}
-      <section className="border-line surface mb-8 rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)]">
-        <PlacePalette counts={overall.places} />
-      </section>
-
-      {/* ------------------------------------------- 3 · today's production --- */}
-      <section className="mb-8">
-        <SectionHeading hint={formatPlantDay(today)}>Today&rsquo;s Production</SectionHeading>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <Stat label="Today Produced" value={todays.produced} tone="active" />
-          <KpiLink view="today-processing" current={view} label="Today In-Processing" value={todays.inProcessing} />
-          <Stat label="Today Stock" value={todays.stock} tone="stock" />
-          <Stat label="Today Dispatched" value={todays.dispatched} tone="done" />
-          <Stat label="Today Approved" value={todays.approved} tone="approved" />
-          <Stat label="Today Sample Cutting" value={todays.sampleCutting} tone="hold" />
-        </div>
-        {view === 'today-processing' ? <ProcessingTable view={view} rows={processing ?? []} /> : null}
-      </section>
+      {/* The table a clickable KPI opened, under the board. */}
+      {view === 'processing' || view === 'today-processing' ? (
+        <ShowOnOpen key={view}>
+          <ProcessingTable view={view} rows={processing ?? []} />
+        </ShowOnOpen>
+      ) : null}
+      {view === 'stock' ? (
+        <ShowOnOpen key={view}>
+          <StockTable rows={stock ?? []} />
+        </ShowOnOpen>
+      ) : null}
     </>
+  );
+}
+
+/* ------------------------------------------------------------- the KPIs --- */
+
+const kpiCard = 'flex h-full flex-col rounded-2xl border bg-[#0d2128] p-5 sm:p-6';
+
+/** A KPI's label, figure and the one line saying what it counts. */
+function KpiBody({ label, value, dot, hint }: { label: string; value: number; dot: string; hint: string }) {
+  return (
+    <>
+      {/*
+       * The label wraps rather than truncating, as on every Chromia tile: a
+       * name cut short has to be guessed, and the grid evens the row anyway.
+       */}
+      <div className="flex items-start gap-2.5">
+        <span className="mt-[5px] inline-block size-2.5 shrink-0 rounded-full" style={{ background: dot }} />
+        <span className="text-[13px] leading-[1.35] font-semibold tracking-[0.08em] text-[#c8d6db] uppercase">{label}</span>
+      </div>
+      <p className={`m-0 mt-4 text-[46px] leading-none font-extrabold tracking-tight tabular-nums ${value === 0 ? 'text-[#8aa1aa]' : 'text-white'}`}>
+        {count.format(value)}
+      </p>
+      <p className="m-0 mt-3 text-[14px] leading-snug text-[#9fb3bb]">{hint}</p>
+    </>
+  );
+}
+
+/** A KPI that counts and nothing more. */
+function Kpi(props: { label: string; value: number; dot: string; hint: string }) {
+  return (
+    <div className={`${kpiCard} border-[#1e3a44]`}>
+      <KpiBody {...props} />
+    </div>
   );
 }
 
@@ -104,14 +227,16 @@ function KpiLink({
   current,
   label,
   value,
-  dot = 'bg-status-processing',
+  dot,
+  hint,
 }: {
   view: DashboardView;
   current: DashboardView | null;
   label: string;
   value: number;
-  /** The KPI's place colour — In-Processing slate unless given. */
-  dot?: string;
+  /** The KPI's place colour. */
+  dot: string;
+  hint: string;
 }) {
   const active = current === view;
   return (
@@ -121,16 +246,14 @@ function KpiLink({
       aria-current={active ? 'true' : undefined}
       data-kpi={view}
       title={active ? 'Showing these — click again to close the table' : 'Show these slabs in a table'}
-      className={`surface block h-full rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${
-        active ? 'border-brand-600 ring-brand-600 ring-2' : 'border-line'
+      className={`${kpiCard} transition-colors hover:border-[#5ec4d6] hover:bg-[#10303a] ${
+        active ? 'border-[#5ec4d6] ring-2 ring-[#5ec4d6]/60' : 'border-[#2f6b7a]'
       }`}
     >
-      <div className="flex items-start gap-2">
-        <span className={`mt-[6px] inline-block size-1.5 shrink-0 rounded-full ${dot}`} />
-        <span className="text-muted text-[11px] leading-[1.35] font-semibold tracking-[0.1em] uppercase">{label}</span>
-      </div>
-      <p className="mt-3 text-[30px] leading-none font-semibold tracking-tight tabular-nums">{value}</p>
-      <p className="text-brand-700 mt-2 text-xs font-medium">{active ? 'Shown below · click to close' : 'Click to see the slabs'}</p>
+      <KpiBody label={label} value={value} dot={dot} hint={hint} />
+      <p className="m-0 mt-auto pt-3 text-[14px] font-semibold text-[#5ec4d6]">
+        {active ? 'Shown below · click to close' : 'Click to see the slabs →'}
+      </p>
     </Link>
   );
 }

@@ -226,6 +226,16 @@ body {
    hand-rolled modals cover the page (bg-black/60 backdrop-blur-sm). */
 .lab-root dialog::backdrop { background: rgb(0 0 0 / 0.6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 
+/* The Chromia Production dashboard's dark board (21 Dec 2026) takes the wide
+   page, as the ERP's wide screens do (Shell's `wide`, 1600px), so its twelve
+   KPIs and the ring stand side by side as in the owner's chosen sample. Every
+   other page keeps the reading width. Class + attribute outranks Tailwind's
+   single-class max-w-6xl, so this wins wherever the stylesheets land. Where a
+   browser has no :has(), the board simply keeps the reading width. */
+@media screen {
+  .shell-main:has([data-board="production"]) { max-width: 1600px; }
+}
+
 /* CEO report full-width view (WidthToggle stamps the attribute; removed on
    leaving the page). Lives here because report.module.css cannot carry a
    selector without a local class. Screen only — print stays A4. */
@@ -250,6 +260,8 @@ body {
 @media screen and (min-width: 768px) {
   html[data-sidebar-hidden] .shell-main { padding-left: max(1.5rem, calc(60px - max(0px, (100vw - 72rem) / 2))); }
   html[data-sidebar-hidden][data-report-wide] .shell-main { padding-left: 3.75rem; }
+  /* The dashboard's wide page, centred in 1600px (100rem) rather than 72rem. */
+  html[data-sidebar-hidden] .shell-main:has([data-board="production"]) { padding-left: max(1.5rem, calc(60px - max(0px, (100vw - 100rem) / 2))); }
   /* A bar fixed to the bottom of the VIEWPORT would otherwise run under the
      sidebar and cover its foot — where the user card and Sign out live. The
      element carries md:left-64 to dock beside the rail; this puts it back to

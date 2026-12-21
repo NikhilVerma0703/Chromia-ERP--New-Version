@@ -2,7 +2,7 @@
 
 The running record of this round's changes, in the order they were asked for.
 Built on `30a3bbd` (the 19 Dec round, `main`), on branch `chromia-round-21-12-2026`.
-Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020 (`docs/change-requests/` in that repo).
+Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020, change 5 its CR-021 (`docs/change-requests/` in that repo).
 
 ## Status
 
@@ -12,6 +12,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 2 | The Daily Activities table in neutral greys, with taller rows and larger operator names | Done |
 | 3 | Every operator listed again; last night's shifts in a block under the table, where the line tablet enters the hours after midnight only | Done |
 | 4 | The column Remarks / Notes is now Output / Productivity | Done |
+| 5 | Attendance in the look of the owner's picture: navy table head, banded rows, Enter and Edit buttons, a Date box and a blue note | Done |
 
 ---
 
@@ -178,3 +179,50 @@ check.
 - Renamed in the Daily Activities table, the entry form (with the placeholder "Output or productivity for the shift"),
   the Downloads table and its Excel column, and the sentences that named it.
 - It is the same field: what was entered as remarks shows under the new name. No database change.
+
+---
+
+### Change #5: Attendance — the look of the owner's picture
+
+#### Requirement (as given)
+
+> Change the UI/UX of the "Attendance" section similar to this attached image in both ROBO AND CHROMIA ERP.
+
+The picture showed Daily Attendance:
+- a calendar icon beside the title;
+- the explanation in a pale blue box with an "i";
+- a Date box with its own calendar icon and a ▾, beside a navy **+ Add Operator**;
+- a table with a navy head in white capitals, ruled cells, rows banded white and pale blue, and operator names in bold;
+- an outlined **Enter** or a navy **Edit** with a pencil in the Action column.
+
+#### Implemented
+
+- **Daily Attendance** as in the picture, measured from it (head `#32405b`, buttons `#1c2540` / `#27344f`, note `#edf2fc`):
+  - icon heading, and the explanation in the blue note box;
+  - the Date in a box that opens the calendar wherever it is pressed (the tablet's box shows today, as before);
+  - the navy + Add Operator button;
+  - the navy head (S.No. in its own case, the rest in capitals), ruled cells, one band colour per operator, names in bold at 16 px, rows about 46 px tall;
+  - Enter outlined in blue and Edit navy with a pencil, one width, centred. Save and Mark out now are navy, Cancel and + Another shift plain.
+- **Leave Taken and Downloads** in the same look, so the page reads as one:
+  - icon headings and blue notes;
+  - navy table heads and banded rows;
+  - navy Add leave record and Show results buttons;
+  - Edit navy with a pencil, Remove outlined in red.
+- **Only the look changed.** Rights, the clock rules, saving, the night shift's line and the leave lines work as before. Daily Activities keeps its grey table (`RegisterTable.tsx` is untouched; the navy is drawn in the Attendance screen itself).
+- No icon library was added: the six small icons are drawn in the file.
+
+#### Files
+
+- `src/components/attendance/AttendanceClient.tsx`
+- `tests/attendanceRoster.test.ts`: the + Add Operator check accepts the button's new style (it pinned the old class name).
+
+#### Verified
+
+- `tsc --noEmit` clean. Node tests 149 / 149; `tests/chromia/save-performance.test.ts` 27 / 27.
+- Robo ERP, with the same two files: `npm test` 891 / 891, `tsc --noEmit` clean.
+- In the browser (both ERPs, local, In-Charge, 1368 px wide, as the picture): every part as above; an open row shows its time boxes with Cancel and a navy Save; the Date box opens the calendar; no errors in the console or the server log.
+
+#### Main ERP notes
+
+- Pacific-ERP's copy of `tests/attendanceRoster.test.ts` pins `className={btnGhost}` on + Add Operator. Port this test file with the screen.
+

@@ -143,7 +143,7 @@ test("+ Add Operator is the one panel on both pages, for a login that may keep t
   for (const p of ["components/attendance/AttendanceClient.tsx", "components/daily-activities/DailyActivitiesClient.tsx"]) {
     const s = src(p);
     assert.match(s, /import \{ OperatorManager, type Operator \} from "@\/components\/attendance\/OperatorManager";/, p);
-    assert.match(s, /\{rights\.roster && \(\s*<button type="button" onClick=\{\(\) => setManaging\(\(v\) => !v\)\} className=\{btnGhost\}>\s*\{managing \? "Done" : "\+ Add Operator"\}/, p);
+    assert.match(s, /\{rights\.roster && \(\s*<button type="button" onClick=\{\(\) => setManaging\(\(v\) => !v\)\} className=\{\w+\}>\s*\{managing \? "Done" : "\+ Add Operator"\}/, p);
     assert.match(s, /\{rights\.roster && managing && /, p);
   }
 });

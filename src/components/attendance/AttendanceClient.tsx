@@ -26,14 +26,16 @@
  * "hiding menu items alone is insufficient". What this layer is for is that
  * the tablet never offers a control whose answer would be no.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode,
+} from "react";
 import { Card } from "@/components/ui";
-import { TableFrame, band, bodyCell, footCell, headCell, recordLine, table } from "@/components/RegisterTable";
+import { TableFrame, bodyCell, footCell, recordLine, table } from "@/components/RegisterTable";
 import { OperatorManager, type Operator } from "@/components/attendance/OperatorManager";
 import { Toast } from "@/components/Toast";
 import { TimeInput } from "@/components/robo/TimeInput";
 import {
-  inp, lbl, btnPrimary, btnGhost, btnDanger, th as thBase, thead, errorBox, noteBox, dmy, today,
+  inp, lbl, btnGhost, errorBox, noteBox, dmy, today,
 } from "@/components/commercial/invoices/ui";
 import {
   INCOMPLETE_PREVIOUS_DAY, LEAVE_TYPES, LEAVE_TYPE_HUES, LEAVE_TYPE_LABELS, LINES, LINE_LABELS,
@@ -51,21 +53,41 @@ import {
   type PeriodMode, type RecordType,
 } from "@/lib/attendance/filters";
 
-/* The ERP's own form, button and register classes — the strings
-   components/commercial/invoices/ui.ts exports for the invoice register, which
-   the Lab and Accounts screens draw with too — so this screen cannot drift
-   into a look of its own. A button is 44px tall on a touch screen without
-   asking: globals.css sizes every button and rounded link under
-   `pointer: coarse`. What that file has no word for is composed here from the
-   same idiom (InvoiceRegister's body cell and row, the proforma register's
-   toggle chip). */
+/* The ERP's own form fields — the strings components/commercial/invoices/ui.ts
+   exports for the invoice register, which the Lab and Accounts screens draw
+   with too. A button is 44px tall on a touch screen without asking:
+   globals.css sizes every button and rounded link under `pointer: coarse`.
+
+   THE LOOK (owner, 21 Dec 2026, from a picture of the page they wanted). Each
+   card opens with an icon and its title, and its note sits in a pale blue box
+   with an "i". A register has a navy head in white capitals, ruled cells, and
+   rows banded white and the palest blue, one band to an operator however many
+   lines they have; the name is in strong type. A row's action is one button
+   of one width, centred: outlined to Enter, navy with a pencil to Edit. Drawn
+   here, not in RegisterTable.tsx, whose grey look Daily Activities keeps. */
 const label = lbl;
-/** A header cell; never wraps, so a narrow screen scrolls rather than stacks. */
-const th = `whitespace-nowrap ${thBase}`;
-const td = "py-2 pr-4 align-top text-gray-700";
-/** The S.No., clear of the coloured edge a leave's line has. */
-const serialTd = `${td} pl-2 tabular-nums`;
-const tr = "border-b border-gray-50 last:border-0";
+/** The navy of a register's head; its buttons are the deeper one. */
+const navyHead = "border-r border-white/15 bg-[#32405b] px-4 py-3.5 align-middle text-[13px] font-semibold tracking-wide text-white last:border-r-0";
+/** A head cell, in capitals unless told otherwise; never wraps, so a narrow
+ *  screen scrolls rather than stacks. */
+const th = (align: "left" | "center" = "left", capitals = true) =>
+  `${navyHead} whitespace-nowrap ${align === "center" ? "text-center" : "text-left"} ${capitals ? "uppercase" : ""}`;
+/** A body cell, ruled on its right and above. */
+const td = "border-r border-t border-slate-200 px-4 py-2 align-middle text-[15px] text-slate-700 last:border-r-0";
+/** The S.No., centred, clear of the coloured edge a leave's line has. */
+const serialTd = `${td} text-center font-semibold tabular-nums text-slate-800`;
+/** The operator's name, in strong type. */
+const nameTd = `${td} text-base font-semibold text-slate-900`;
+const timeTd = `${td} tabular-nums`;
+/** The row's action, centred under its heading. */
+const actionTd = `${td} text-center`;
+const tr = "transition-colors";
+/** White or the palest blue, in turn. */
+const bandOf = (n: number) => (n % 2 ? "bg-[#f4f7fc] hover:bg-[#edf2fa]" : "bg-white hover:bg-[#f8fafd]");
+/** The line open for entry. */
+const openRow = "bg-blue-50/70";
+/** A cell across the whole register: Loading, nothing yet, or a read that failed. */
+const wholeRow = "border-t border-slate-200 px-4";
 /** A message inside a register that scrolls sideways on a phone: held at the
  *  visible left edge and no wider than the screen (less the page's and the
  *  card's padding), so it is read whole without scrolling the table. */
@@ -74,7 +96,35 @@ const pinned = "sticky left-0 max-w-[calc(100vw-4.5rem)]";
  *  touch-height rule in globals.css does not reach it; it asks for its own. */
 const lineChip = (on: boolean) =>
   `flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition [@media_screen_and_(pointer:coarse)]:min-h-[44px] ${
-    on ? "border-brand bg-brand/5 font-medium text-brand" : "border-gray-200 bg-white text-gray-600 hover:border-brand"}`;
+    on ? "border-blue-500 bg-blue-50 font-medium text-blue-800" : "border-slate-300 bg-white text-slate-600 hover:border-blue-400"}`;
+/** Navy and filled: + Add Operator, Add leave record, Show results. */
+const navyBtn = "inline-flex items-center justify-center gap-2 rounded-lg bg-[#27344f] px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#1c2540] disabled:opacity-60";
+/** A row's buttons, one width. Enter, and anything else that opens a line: outlined. */
+const enterBtn = "inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-500 bg-white px-4 py-1 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-60";
+/** Edit, Save and Mark out now: navy. */
+const editBtn = "inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#1c2540] px-4 py-1 text-sm font-semibold text-white shadow-sm transition hover:bg-[#32405b] disabled:opacity-60";
+/** Cancel and + Another shift: plain. */
+const plainBtn = "inline-flex min-w-[5.5rem] items-center justify-center whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-1 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60";
+const removeBtn = "inline-flex min-w-[5.5rem] items-center justify-center whitespace-nowrap rounded-lg border border-red-300 bg-white px-4 py-1 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-60";
+/** The Date box beside the note. */
+const dateBox = "flex min-w-[15rem] items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm transition";
+const dateLabel = "text-xs font-medium text-slate-500";
+/** The date itself, borderless inside its box; the browser's own small
+ *  calendar icon gives way to the box's (openPicker). */
+const dateInput = "w-full cursor-pointer border-0 bg-transparent p-0 text-[15px] font-semibold text-slate-900 shadow-none outline-none focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-calendar-picker-indicator]:hidden";
+
+/** The whole Date box opens the calendar, not only the small icon a browser
+ *  puts at its end. Where there is no showPicker, or it is refused (inside a
+ *  frame, say), the date is typed into the box as before. */
+const openPicker = (e: ReactMouseEvent<HTMLInputElement>) => {
+  const input = e.currentTarget;
+  if (typeof input.showPicker !== "function") return;
+  try {
+    input.showPicker();
+  } catch {
+    // Typed instead.
+  }
+};
 
 /** Today on the device's own calendar — the register opens on today. */
 /**
@@ -657,6 +707,10 @@ function DailyAttendance(props: {
    *  is the same person's, and takes no number of its own. */
   const numbered = new Set<string>();
   const serialNo = (r: DayRow) => (numbered.has(r.operatorId) ? "" : numbered.add(r.operatorId).size);
+  /** Each operator's band, white or the palest blue in turn: a second shift
+   *  of theirs is in the same one. */
+  const bands = new Map<string, string>();
+  for (const r of rows) if (!bands.has(r.operatorId)) bands.set(r.operatorId, bandOf(bands.size));
   const [managing, setManaging] = useState(false);
   /* A failed save is said under its own row, and brought into view: the row
      can be far down a long roster, below the fold on a tablet. */
@@ -667,41 +721,53 @@ function DailyAttendance(props: {
 
   return (
     <section>
-      <Card>
-        <SectionHead
-          title="Daily Attendance"
-          subtitle={
-            `One line per operator per shift. An operator on both lines in a shift has one In and one Out; one called back later the same day gets another shift. ` +
+      <Card className="sm:p-6">
+        <SectionHead title="Daily Attendance" icon={<CalendarIcon />} />
+        <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center">
+          <InfoNote className="lg:flex-1">
+            {`One line per operator per shift. An operator on both lines in a shift has one In and one Out; one called back later the same day gets another shift. ` +
             `Leave recorded by the Plant In-Charge shows on the operator's line in its own colour; after leave for part of the day, mark in once it has ended. ` +
             (clockRules
               ? `Mark in as you arrive: an In-Time may be up to ${IN_TIME_GRACE_MINUTES} minutes old, and the Out-Time is stamped with the clock.`
               : isToday
                 ? `You are putting today right, so both times are typed. Neither may be later than now.`
-                : `This is an earlier day, so its times are filled in rather than marked — a shift that ended after midnight shows the date it ended on.`)
-          }
-        />
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div className="w-full sm:w-56">
-            <span className={label}>Date</span>
+                : `This is an earlier day, so its times are filled in rather than marked — a shift that ended after midnight shows the date it ended on.`)}
+          </InfoNote>
+          <div className="flex flex-wrap items-center gap-3">
             {/* THE TABLET SHOWS TODAY AND ONLY TODAY, so it shows the date
                 rather than offering it: a date field that cannot be changed
                 reads as a broken field, and a disabled one invites the tap
-                anyway. The register the supervisor keeps has the picker. */}
+                anyway. The register the supervisor keeps has the picker,
+                opened by pressing anywhere on the box. */}
             {rights.anyDate ? (
-              /* Held while a row saves: the save is for the date it was typed on. */
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={saving} className={inp} />
+              <label className={`${dateBox} cursor-pointer hover:border-slate-300 focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100`}>
+                <CalendarIcon className="h-6 w-6 shrink-0 text-slate-700" />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={dateLabel}>Date</span>
+                  {/* Held while a row saves: the save is for the date it was typed on. */}
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={saving}
+                    onClick={openPicker} className={dateInput} />
+                </span>
+                <ChevronIcon />
+              </label>
             ) : (
-              <div className={`${inp} font-medium text-gray-900`}>{dmy(date)}<span className="ml-2 text-xs font-normal text-gray-400">today</span></div>
+              <div className={dateBox}>
+                <CalendarIcon className="h-6 w-6 shrink-0 text-slate-700" />
+                <span className="flex flex-col">
+                  <span className={dateLabel}>Date</span>
+                  <span className="text-[15px] font-semibold text-slate-900">{dmy(date)}<span className="ml-2 text-xs font-normal text-slate-400">today</span></span>
+                </span>
+              </div>
+            )}
+            {/* The roster is the Plant In-Charge's. A tablet reads the list to
+                draw the register and does not add to, rename or remove from
+                it. */}
+            {rights.roster && (
+              <button type="button" onClick={() => setManaging((v) => !v)} className={navyBtn}>
+                {managing ? "Done" : "+ Add Operator"}
+              </button>
             )}
           </div>
-          {/* The roster is the Plant In-Charge's. A tablet reads the list to
-              draw the register and does not add to, rename or remove from
-              it. */}
-          {rights.roster && (
-            <button type="button" onClick={() => setManaging((v) => !v)} className={btnGhost}>
-              {managing ? "Done" : "+ Add Operator"}
-            </button>
-          )}
         </div>
 
         {props.error && <p role="alert" className={`mb-4 ${errorBox}`}>{props.error}</p>}
@@ -714,22 +780,23 @@ function DailyAttendance(props: {
           />
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[46rem] text-sm">
+        <TableFrame>
+          <table className={`${table} min-w-[52rem]`}>
             <thead>
-              <tr className={thead}>
+              <tr>
                 {["S.No.", "Operator Name", "Line", "In-Time", "Out-Time", "Total Working Hours", "Action"].map((h, i, a) => (
-                  <th key={h} className={`${th} ${i === 0 ? "pl-2" : i === a.length - 1 ? "pr-0 text-right" : ""}`}>{h}</th>
+                  <th key={h} scope="col"
+                    className={i === 0 ? `w-20 ${th("center", false)}` : th(i === a.length - 1 ? "center" : "left")}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={7} className="py-10 text-center text-gray-400">Loading…</td></tr>
+                <tr><td colSpan={7} className={`${wholeRow} py-10 text-center text-slate-400`}>Loading…</td></tr>
               )}
               {!loading && dayError && <UnreadRow cols={7} message={dayError} retry={props.retry} />}
               {!loading && !dayError && rows.length === 0 && (
-                <tr><td colSpan={7} className="py-10 text-center text-gray-400">
+                <tr><td colSpan={7} className={`${wholeRow} py-10 text-center text-slate-400`}>
                   {rights.roster
                     ? "No operators yet — add one with + Add Operator."
                     : "No operators on the roster yet. Ask the Plant In-Charge to add them."}
@@ -749,24 +816,27 @@ function DailyAttendance(props: {
                 const night = !r.saved ? r.overnight : null;
                 const nightEditing = editing === nightKey(r);
                 const nightFailed = rowError?.operatorId === nightKey(r) ? rowError.message : "";
+                /* The operator's band; the line open for entry has a shade of its own. */
+                const band = isEditing ? openRow : (bands.get(r.operatorId) ?? "");
+                const nightBand = nightEditing ? openRow : "bg-amber-50/60";
                 return (
                   <Fragment key={key}>
                   {night && (
                     <>
-                    <tr className={`${nightFailed ? "border-b-0" : tr} bg-amber-50/40`}>
+                    <tr className={`${tr} ${nightBand}`}>
                       <td className={serialTd}>{serialNo(r)}</td>
-                      <td className={`${td} font-medium text-gray-900`}>
+                      <td className={nameTd}>
                         {r.operatorName}
-                        <span className="block text-xs font-normal text-amber-700">Night shift from {dmy(night.date)}</span>
+                        <span className="block text-xs font-medium text-amber-700">Night shift from {dmy(night.date)}</span>
                       </td>
-                      <td className={td}>{linesLabel(night.lines)}</td>
-                      <td className={td}>
+                      <td className={`${td} whitespace-nowrap`}>{linesLabel(night.lines)}</td>
+                      <td className={timeTd}>
                         <span className="whitespace-nowrap">
                           {night.inTime}
                           <span className="ml-1.5 text-xs font-medium text-amber-700">{dmy(night.date)}</span>
                         </span>
                       </td>
-                      <td className={td}>
+                      <td className={timeTd}>
                         {nightEditing ? (
                           <div className="min-w-[8rem]">
                             <TimeInput value={draft.outTime} onChange={(v) => props.setDraft((d) => ({ ...d, outTime: v }))}
@@ -777,32 +847,32 @@ function DailyAttendance(props: {
                           </div>
                         ) : "-"}
                       </td>
-                      <td className={`${td} font-medium text-gray-900`}>{nightEditing ? draftWorked : "-"}</td>
-                      <td className={`${td} pr-0 text-right`}>
+                      <td className={`${td} font-medium tabular-nums text-slate-900`}>{nightEditing ? draftWorked : "-"}</td>
+                      <td className={actionTd}>
                         {nightEditing ? (
-                          <div className="flex justify-end gap-2 whitespace-nowrap">
-                            <button type="button" className={btnGhost} onClick={props.cancel} disabled={saving}>Cancel</button>
-                            <button type="button" className={btnPrimary} onClick={() => props.saveRow(nightKey(r))}
+                          <div className="flex justify-center gap-2 whitespace-nowrap">
+                            <button type="button" className={plainBtn} onClick={props.cancel} disabled={saving}>Cancel</button>
+                            <button type="button" className={editBtn} onClick={() => props.saveRow(nightKey(r))}
                               disabled={saving || !draft.outTime.trim() || Boolean(outError)}>
                               {saving ? "Saving…" : "Save"}
                             </button>
                           </div>
                         ) : lastNightOpen(r) ? (
                           /* The tablet: the Out-Time is stamped with the clock. */
-                          <button type="button" className={btnPrimary} onClick={() => props.markOutLastNight(r)} disabled={saving}>
+                          <button type="button" className={editBtn} onClick={() => props.markOutLastNight(r)} disabled={saving}>
                             {saving ? "Saving…" : "Mark out now"}
                           </button>
                         ) : rights.anyDate ? (
                           /* The Plant In-Charge types it. */
-                          <button type="button" className={btnGhost} onClick={() => props.startNightOut(r)} disabled={editing !== null}>
+                          <button type="button" className={enterBtn} onClick={() => props.startNightOut(r)} disabled={editing !== null}>
                             Enter Out-Time
                           </button>
                         ) : null}
                       </td>
                     </tr>
                     {nightFailed && (
-                      <tr ref={rowErrorRef} className={tr}>
-                        <td colSpan={7} className="pb-3 pr-0">
+                      <tr ref={rowErrorRef} className={nightBand}>
+                        <td colSpan={7} className="px-4 pb-3">
                           <p role="alert" className={`${pinned} ${errorBox}`}>{nightFailed}</p>
                         </td>
                       </tr>
@@ -817,16 +887,16 @@ function DailyAttendance(props: {
                       no attendance (the server refuses it too). */}
                   {!(r.onLeaveAllDay && !r.saved) && (
                   <>
-                  <tr className={failed ? "border-b-0" : tr}>
+                  <tr className={`${tr} ${band}`}>
                     <td className={serialTd}>{serialNo(r)}</td>
-                    <td className={`${td} font-medium text-gray-900`}>
+                    <td className={nameTd}>
                       {r.operatorName}
-                      {!r.isActive && <span className="ml-2 text-xs font-normal text-gray-400">(off the roster)</span>}
+                      {!r.isActive && <span className="ml-2 text-xs font-normal text-slate-400">(off the roster)</span>}
                       {(r.shiftNo > 1 || manyShifts(r.operatorId)) && (
-                        <span className="block text-xs font-normal text-gray-500">Shift {r.shiftNo}</span>
+                        <span className="block text-xs font-normal text-slate-500">Shift {r.shiftNo}</span>
                       )}
                     </td>
-                    <td className={td}>
+                    <td className={`${td} ${isEditing ? "" : "whitespace-nowrap"}`}>
                       {isEditing ? (
                         <div className="flex flex-wrap gap-2">
                           {LINES.map((code) => (
@@ -839,7 +909,7 @@ function DailyAttendance(props: {
                         </div>
                       ) : linesLabel(r.lines)}
                     </td>
-                    <td className={td}>
+                    <td className={timeTd}>
                       {isEditing ? (
                         <div className="min-w-[7rem]">
                           <TimeInput value={draft.inTime} onChange={(v) => props.setDraft((d) => ({ ...d, inTime: v }))}
@@ -860,7 +930,7 @@ function DailyAttendance(props: {
                         own clock, so this button is the convenience, not the
                         rule. The Plant In-Charge, and any earlier day, types
                         it instead — and the server refuses one still to come. */}
-                    <td className={td}>
+                    <td className={timeTd}>
                       {isEditing ? (
                         <div className="min-w-[8rem]">
                           {clockRules ? (
@@ -911,12 +981,12 @@ function DailyAttendance(props: {
                         </span>
                       ) : "-"}
                     </td>
-                    <td className={`${td} font-medium text-gray-900`}>{isEditing ? draftWorked : r.worked}</td>
-                    <td className={`${td} pr-0 text-right`}>
+                    <td className={`${td} font-medium tabular-nums text-slate-900`}>{isEditing ? draftWorked : r.worked}</td>
+                    <td className={actionTd}>
                       {isEditing ? (
-                        <div className="flex justify-end gap-2 whitespace-nowrap">
-                          <button type="button" className={btnGhost} onClick={props.cancel} disabled={saving}>Cancel</button>
-                          <button type="button" className={btnPrimary} onClick={() => props.saveRow(key)} disabled={saving || Boolean(inError) || Boolean(outError)}>
+                        <div className="flex justify-center gap-2 whitespace-nowrap">
+                          <button type="button" className={plainBtn} onClick={props.cancel} disabled={saving}>Cancel</button>
+                          <button type="button" className={editBtn} onClick={() => props.saveRow(key)} disabled={saving || Boolean(inError) || Boolean(outError)}>
                             {saving ? "Saving…" : "Save"}
                           </button>
                         </div>
@@ -925,20 +995,21 @@ function DailyAttendance(props: {
                            Nothing new may be entered for them until it is, and
                            the message says which day to go to — the date field
                            above is how to get there. */
-                        <span role="alert" className="inline-block max-w-[16rem] text-right text-xs font-medium text-red-600">
+                        <span role="alert" className="inline-block max-w-[16rem] text-center text-xs font-medium text-red-600">
                           {INCOMPLETE_PREVIOUS_DAY}
                           {r.blockedDate && <span className="block font-normal text-gray-500">({dmy(r.blockedDate)})</span>}
                         </span>
                       ) : night ? (
                         /* Still on last night's shift: its Out comes first. */
-                        <span className="inline-block max-w-[14rem] text-right text-xs text-gray-500">Mark last night&rsquo;s shift out first.</span>
+                        <span className="inline-block max-w-[14rem] text-center text-xs text-slate-500">Mark last night&rsquo;s shift out first.</span>
                       ) : rights.amendSaved || !r.saved ? (
-                        <div className="flex flex-wrap justify-end gap-2">
-                          <button type="button" className={btnGhost} onClick={() => props.startEdit(r)}>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <button type="button" className={r.saved ? editBtn : enterBtn} onClick={() => props.startEdit(r)}>
+                            {r.saved && <PencilIcon />}
                             {r.saved ? "Edit" : "Enter"}
                           </button>
                           {r.canAddShift && (
-                            <button type="button" className={btnGhost} onClick={() => props.addShift(r)} disabled={editing !== null}
+                            <button type="button" className={plainBtn} onClick={() => props.addShift(r)} disabled={editing !== null}
                               title="The operator was called back: enter another shift on this date">
                               + Another shift
                             </button>
@@ -950,25 +1021,25 @@ function DailyAttendance(props: {
                            another shift (7 Nov 2026). A correction is the
                            Plant In-Charge's, so there is no edit control. */
                         r.canAddShift ? (
-                          <button type="button" className={btnGhost} onClick={() => props.addShift(r)} disabled={editing !== null}>
+                          <button type="button" className={plainBtn} onClick={() => props.addShift(r)} disabled={editing !== null}>
                             + Another shift
                           </button>
                         ) : (
-                          <span className="text-xs text-gray-400">Done</span>
+                          <span className="text-xs text-slate-400">Done</span>
                         )
                       ) : (
                         /* Written, not yet out. ONE TAP, no editor: stamping
                            the Out-Time is the other half of marking
                            attendance, not an edit of what is already there. */
-                        <button type="button" className={btnPrimary} onClick={() => props.markOutRow(r)} disabled={saving}>
+                        <button type="button" className={editBtn} onClick={() => props.markOutRow(r)} disabled={saving}>
                           {saving ? "Saving…" : "Mark out now"}
                         </button>
                       )}
                     </td>
                   </tr>
                   {failed && (
-                    <tr ref={rowErrorRef} className={tr}>
-                      <td colSpan={7} className="pb-3 pr-0">
+                    <tr ref={rowErrorRef} className={band}>
+                      <td colSpan={7} className="px-4 pb-3">
                         <p role="alert" className={`${pinned} ${errorBox}`}>{failed}</p>
                       </td>
                     </tr>
@@ -981,7 +1052,7 @@ function DailyAttendance(props: {
               })}
             </tbody>
           </table>
-        </div>
+        </TableFrame>
       </Card>
     </section>
   );
@@ -998,7 +1069,7 @@ function LeaveLine({ sNo, operatorName, leave: l }: { sNo: number | string; oper
   return (
     <tr className={tr} style={{ backgroundColor: `${l.hue}0d` }}>
       <td className={serialTd} style={{ boxShadow: `inset 3px 0 0 ${l.hue}` }}>{sNo}</td>
-      <td className={`${td} font-medium text-gray-900`}>
+      <td className={nameTd}>
         {operatorName}
         <span className="block text-xs font-medium" style={{ color: l.hue }}>{l.fullDay ? "On leave all day" : "On leave"}</span>
       </td>
@@ -1015,9 +1086,9 @@ function LeaveLine({ sNo, operatorName, leave: l }: { sNo: number | string; oper
           )}
         </div>
       </td>
-      <td className={`${td} pr-0 text-right`}>
+      <td className={actionTd}>
         {l.fullDay
-          ? <span className="inline-block max-w-[14rem] text-right text-xs text-gray-500">No attendance on this date.</span>
+          ? <span className="inline-block max-w-[14rem] text-center text-xs text-gray-500">No attendance on this date.</span>
           : l.fromTime && l.toTime > l.fromTime && <span className="whitespace-nowrap text-xs text-gray-500">Mark in from {l.toTime}</span>}
       </td>
     </tr>
@@ -1113,9 +1184,9 @@ function LeaveTaken(props: {
 
   return (
     <section>
-      <Card>
-        <SectionHead title="Leave Taken"
-          subtitle="The leave an operator took, and whether they told anyone first. Shared with the other line's register." />
+      <Card className="sm:p-6">
+        <SectionHead title="Leave Taken" icon={<LeaveIcon />} />
+        <InfoNote className="mb-5">The leave an operator took, and whether they told anyone first. Shared with the other line&rsquo;s register.</InfoNote>
         {/* Three across on a wide screen (two on a tablet held upright): the
             Leave Time needs room for its choice and its two hours. */}
         <div ref={formRef} className="mb-5 grid scroll-mt-20 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1162,7 +1233,7 @@ function LeaveTaken(props: {
                 <button key={o.value} type="button" role="radio" aria-checked={form.span === o.value}
                   onClick={() => setForm({ ...form, span: o.value })}
                   className={`flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition ${
-                    form.span === o.value ? "bg-brand font-medium text-white shadow-sm" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}>
+                    form.span === o.value ? "bg-[#27344f] font-medium text-white shadow-sm" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}>
                   {o.label}
                 </button>
               ))}
@@ -1200,7 +1271,7 @@ function LeaveTaken(props: {
             {/* The type is as required as the operator: an absence is either
                 excused or it is not, and the server refuses a record that
                 cannot say which. */}
-            <button type="button" className={btnPrimary} disabled={busy || !form.operatorId || !form.leaveType || timesMissing || Boolean(timeProblem)} onClick={submit}>
+            <button type="button" className={navyBtn} disabled={busy || !form.operatorId || !form.leaveType || timesMissing || Boolean(timeProblem)} onClick={submit}>
               {editingId ? "Save changes" : "Add leave record"}
             </button>
             {editingId && (
@@ -1210,12 +1281,13 @@ function LeaveTaken(props: {
           {error && <p ref={errorRef} role="alert" className={`mt-3 ${errorBox}`}>{error}</p>}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[48rem] text-sm">
+        <TableFrame>
+          <table className={`${table} min-w-[52rem]`}>
             <thead>
-              <tr className={thead}>
+              <tr>
                 {["Date", "S.No.", "Operator Name", "Leave Type", "Leave Time", "Leave Reason", "Remarks", "Action"].map((h, i, a) => (
-                  <th key={h} className={`${th} ${i === a.length - 1 ? "pr-0 text-right" : ""}`}>{h}</th>
+                  <th key={h} scope="col"
+                    className={h === "S.No." ? th("center", false) : th(i === a.length - 1 ? "center" : "left")}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -1223,12 +1295,12 @@ function LeaveTaken(props: {
               {props.failed ? (
                 <UnreadRow cols={8} message={UNREAD} retry={props.retry} />
               ) : props.rows.length === 0 ? (
-                <tr><td colSpan={8} className="py-10 text-center text-gray-400">No leave records yet.</td></tr>
-              ) : props.rows.map((r) => (
-                <tr key={r.id} className={tr}>
-                  <td className={`${td} whitespace-nowrap`}>{dmy(r.date)}</td>
-                  <td className={td}>{r.serial}</td>
-                  <td className={`${td} font-medium text-gray-900`}>{r.operatorName}</td>
+                <tr><td colSpan={8} className={`${wholeRow} py-10 text-center text-slate-400`}>No leave records yet.</td></tr>
+              ) : props.rows.map((r, i) => (
+                <tr key={r.id} className={`${tr} ${bandOf(i)}`}>
+                  <td className={`${td} whitespace-nowrap tabular-nums`}>{dmy(r.date)}</td>
+                  <td className={serialTd}>{r.serial}</td>
+                  <td className={nameTd}>{r.operatorName}</td>
                   {/* In its own colour, and in words — a reader with no colour
                       vision loses nothing. */}
                   <td className={`${td} whitespace-nowrap`}>
@@ -1236,20 +1308,20 @@ function LeaveTaken(props: {
                       ? <span className="font-semibold" style={{ color: leaveTypeHue(r.leaveType) }}>{r.leaveTypeLabel}</span>
                       : "-"}
                   </td>
-                  <td className={`${td} whitespace-nowrap`}>{r.leaveTime}</td>
+                  <td className={`${td} whitespace-nowrap tabular-nums`}>{r.leaveTime}</td>
                   <td className={td}>{r.reason || "-"}</td>
                   <td className={td}>{r.remarks || "-"}</td>
-                  <td className={`${td} pr-0 text-right`}>
-                    <div className="flex justify-end gap-2 whitespace-nowrap">
-                      <button type="button" className={btnGhost} onClick={() => edit(r)}>Edit</button>
-                      <button type="button" className={btnDanger} disabled={busy} onClick={() => void remove(r)}>Remove</button>
+                  <td className={actionTd}>
+                    <div className="flex justify-center gap-2 whitespace-nowrap">
+                      <button type="button" className={editBtn} onClick={() => edit(r)}><PencilIcon />Edit</button>
+                      <button type="button" className={removeBtn} disabled={busy} onClick={() => void remove(r)}>Remove</button>
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableFrame>
       </Card>
     </section>
   );
@@ -1265,10 +1337,11 @@ const resultCell = (column: string): string =>
     : column === "Operator Name" ? "whitespace-nowrap font-semibold text-gray-900"
       : column === "Leave Reason" || column === "Remarks" ? "min-w-[12rem] break-words"
         : column === "Leave Type" ? "whitespace-nowrap font-semibold" : "whitespace-nowrap";
-/** Its heading: over the column as the column is set, on one line but for the
- *  long one, which may take two so that a tablet on its side shows them all. */
+/** Its heading, navy as the registers above: over the column as the column is
+ *  set, in capitals but the S.No., on one line but for the long one, which may
+ *  take two so that a tablet on its side shows them all. */
 const resultHead = (column: string): string =>
-  `${resultCell(column).includes("text-center") ? "text-center" : ""} ${column === "Total Working Hours" ? "" : "whitespace-nowrap"}`;
+  `${navyHead} ${resultCell(column).includes("text-center") ? "text-center" : "text-left"} ${column === "S.No." ? "" : "uppercase"} ${column === "Total Working Hours" ? "" : "whitespace-nowrap"}`;
 
 function Downloads({ api, operators, operatorsFailed }: { api: string; operators: Operator[]; operatorsFailed: boolean }) {
   const [type, setType] = useState<RecordType>("ATTENDANCE");
@@ -1315,8 +1388,9 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
 
   return (
     <section>
-      <Card>
-        <SectionHead title="Downloads" subtitle="Filter the register, read it here, then take the same rows as a spreadsheet." />
+      <Card className="sm:p-6">
+        <SectionHead title="Downloads" icon={<DownloadIcon />} />
+        <InfoNote className="mb-5">Filter the register, read it here, then take the same rows as a spreadsheet.</InfoNote>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <span className={label}>Record Type</span>
@@ -1357,7 +1431,7 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button type="button" className={btnPrimary} onClick={show} disabled={busy}>
+          <button type="button" className={navyBtn} onClick={show} disabled={busy}>
             {busy ? "Reading…" : "Show results"}
           </button>
           <a href={`${api}/export?${query}`} className={`inline-flex items-center ${btnGhost}`}>Download Excel</a>
@@ -1373,7 +1447,7 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
             <TableFrame>
               <table className={`${table} min-w-[42rem]`}>
                 <thead>
-                  <tr>{result.columns.map((c) => <th key={c} scope="col" className={`${headCell} ${resultHead(c)}`}>{c}</th>)}</tr>
+                  <tr>{result.columns.map((c) => <th key={c} scope="col" className={resultHead(c)}>{c}</th>)}</tr>
                 </thead>
                 <tbody>
                   {result.rows.length === 0 ? (
@@ -1381,7 +1455,7 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
                       Nothing matches those filters.
                     </td></tr>
                   ) : result.rows.map((r, i) => (
-                    <tr key={i} className={band(i)}>
+                    <tr key={i} className={`${tr} ${bandOf(i)}`}>
                       {/* Dates read dd/mm/yyyy on screen, as everywhere in the
                           ERP (dmy); the sheet keeps the sortable yyyy-mm-dd. */}
                       {/* The one column that carries a colour carries it here
@@ -1421,7 +1495,7 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
 function UnreadRow({ cols, message, retry }: { cols: number; message: string; retry: () => void }) {
   return (
     <tr>
-      <td colSpan={cols} className="py-8">
+      <td colSpan={cols} className={`${wholeRow} py-8`}>
         <div className={`${pinned} text-center`}>
           <p role="alert" className="text-sm text-red-700">{message}</p>
           <button type="button" className={`mt-3 ${btnGhost}`} onClick={retry}>Try again</button>
@@ -1431,13 +1505,80 @@ function UnreadRow({ cols, message, retry }: { cols: number; message: string; re
   );
 }
 
-/** A register's title, at the head of its card — the page's <h1> is the
- *  module page's own (app/robo/attendance, app/chromia/attendance). */
-function SectionHead({ title, subtitle }: { title: string; subtitle: string }) {
+/** A register's title and its icon, at the head of its card — the page's <h1>
+ *  is the module page's own (app/robo/attendance, app/chromia/attendance). */
+function SectionHead({ title, icon }: { title: string; icon: ReactNode }) {
   return (
-    <div className="mb-4">
-      <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-      <p className="mt-0.5 max-w-2xl text-sm text-gray-500">{subtitle}</p>
+    <div className="mb-4 flex items-center gap-3 text-[#1c2540]">
+      {icon}
+      <h2 className="text-xl font-bold tracking-tight">{title}</h2>
     </div>
+  );
+}
+
+/** A card's note — what the register is and how it is kept — in a pale blue
+ *  box with an "i". */
+function InfoNote({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`flex items-start gap-3 rounded-xl border border-blue-100 bg-[#edf2fc] px-4 py-3 ${className}`}>
+      <InfoIcon />
+      <p className="max-w-3xl text-[13px] leading-relaxed text-slate-700">{children}</p>
+    </div>
+  );
+}
+
+/* ── The page's icons ─────────────────────────────────────────────────
+   Drawn here: the ERP carries no icon library, and six small shapes do not
+   need one. Each is decoration (aria-hidden); the words beside it say what
+   it is. */
+const outline = { "aria-hidden": true, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6 } as const;
+
+function CalendarIcon({ className = "h-7 w-7" }: { className?: string }) {
+  return (
+    <svg {...outline} className={className}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5m-9-6h.008v.008H12v-.008ZM12 15h.008v.008H12V15Zm0 2.25h.008v.008H12v-.008ZM9.75 15h.008v.008H9.75V15Zm0 2.25h.008v.008H9.75v-.008ZM7.5 15h.008v.008H7.5V15Zm0 2.25h.008v.008H7.5v-.008Zm6.75-4.5h.008v.008h-.008v-.008Zm0 2.25h.008v.008h-.008V15Zm0 2.25h.008v.008h-.008v-.008Zm2.25-4.5h.008v.008H16.5v-.008Zm0 2.25h.008v.008H16.5V15Z" />
+    </svg>
+  );
+}
+
+function LeaveIcon() {
+  return (
+    <svg {...outline} className="h-7 w-7">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M22 10.5h-6m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM4 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 10.374 21c-2.331 0-4.512-.645-6.374-1.766Z" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg {...outline} className="h-7 w-7">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+    </svg>
+  );
+}
+
+function InfoIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0 text-blue-600">
+      <circle cx="10" cy="10" r="9" fill="currentColor" />
+      <circle cx="10" cy="6.2" r="1.2" fill="white" />
+      <rect x="9.1" y="8.6" width="1.8" height="6" rx="0.9" fill="white" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5 shrink-0">
+      <path d="M2.695 14.763l-1.262 3.154a.5.5 0 00.65.65l3.155-1.262a4 4 0 001.343-.885L17.5 5.5a2.121 2.121 0 00-3-3L3.58 13.42a4 4 0 00-.885 1.343z" />
+    </svg>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="pointer-events-none h-5 w-5 shrink-0 text-slate-500">
+      <path fillRule="evenodd" clipRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" />
+    </svg>
   );
 }

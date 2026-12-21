@@ -7,9 +7,12 @@
  * entered through one is what the other shows. This file is the SAME in both
  * repositories.
  *
- * The operators marked in on the day — an In-Time in Attendance on that date —
- * in the roster's own order (owner, 21 Dec 2026), for the plant's today. Line,
- * In-Time and Out-Time are read from Attendance and are never fields here. Each
+ * Every operator on the Attendance roster, in its own order, for the plant's
+ * today, with the shifts whose In-Time is on that date (owner, 21 Dec 2026). A
+ * night shift stays on the date it began; the next day it is listed apart,
+ * under the table, where the line tablet enters the hours after midnight and
+ * no more. Line, In-Time and Out-Time are read from Attendance and are never
+ * fields here. Each
  * operator's shift is divided into a few activities, entered whenever it suits
  * them; every time is worked out and checked by lib/daily-activities, the same
  * functions the API refuses a save with.
@@ -34,8 +37,8 @@ import { btnGhost, btnPrimary, dmy, errorBox, inp, lbl, noteBox } from "@/compon
 import type { PlantRights } from "@/lib/plantAccess";
 import {
   ACTIVITIES_MAX, CHANGED_ELSEWHERE, DESCRIPTION_MAX, REMARKS_MAX, TODAY_ONLY,
-  maskClock, problemSentence, readClock, readTimeline, toEdit, withTimeTo,
-  type ActivityField, type ActivityItem, type TimelineEntry,
+  afterMidnightProblem, maskClock, midnightLock, problemSentence, readClock, readTimeline, toEdit, withTimeTo,
+  type ActivityField, type ActivityItem, type Timeline, type TimelineEntry,
 } from "@/lib/daily-activities/activities";
 
 /* ── What the API sends (lib/daily-activities/server.ts, page) ─────── */
@@ -50,8 +53,9 @@ interface Shift {
 interface Day { date: string; version: number; remarks: string; onLeaveAllDay: boolean; shifts: Shift[] }
 interface Row { operatorId: string; operatorName: string; isActive: boolean; days: Day[] }
 /** `date`: the page's date; `today`: the plant's (IST), which the In-Charge's
- *  date picker stops at. */
-interface Page { date: string; today: string; rows: Row[] }
+ *  date picker stops at. `nights`: the day before's shifts that ran past
+ *  midnight into `date`, each on its own date's record. */
+interface Page { date: string; today: string; rows: Row[]; nights: Row[] }
 
 /* ── What is being typed ───────────────────────────────────────────── */
 
@@ -93,7 +97,7 @@ const COLUMNS: { label: string; look: string }[] = [
   { label: "In-Time", look: `w-[4.75rem] ${centred}` },
   { label: "Out-Time", look: `w-[5.5rem] ${centred}` },
   { label: "Today’s Activities", look: "" },
-  { label: "Remarks / Notes", look: "w-36 !border-r-0" },
+  { label: "Output / Productivity", look: "w-36 !border-r-0" },
   { label: "Action", look: `w-[5.5rem] ${centred} ${pinAction} border-l-slate-300` },
 ];
 /** Never narrower than this; a screen that is scrolls. */
@@ -178,7 +182,7 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
     setLoadError("");
     if (before && before.date !== next.date && !chosenRef.current) say(`A new day has started. The page now shows ${dmy(next.date)}.`);
     const o = open.current;
-    if (o && !next.rows.some((r) => r.operatorId === o.operatorId && r.days.some((d) => d.date === o.date && canEdit(d)))) {
+    if (o && ![...next.rows, ...next.nights].some((r) => r.operatorId === o.operatorId && r.days.some((d) => d.date === o.date && canEdit(d)))) {
       setEditing(null);
       setSaveError("");
       setNotice("The open entry was closed without saving: its shift is no longer on this page.");
@@ -293,10 +297,42 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
     const was = editing;
     const next = await load();
     if (!next) say("The latest could not be read. Please try again.");
-    const row = next?.rows.find((r) => r.operatorId === was?.operatorId);
+    const row = [...(next?.rows ?? []), ...(next?.nights ?? [])].find((r) => r.operatorId === was?.operatorId && r.days.some((d) => d.date === was?.date));
     const day = row?.days.find((d) => d.date === was?.date);
     if (row && day && canEdit(day)) startEdit(row, day);
   };
+
+  /** The column headings. Today's Activities is just Activities on another
+   *  date's page and on last night's shifts. */
+  const head = (other: boolean) => (
+    <thead>
+      <tr>
+        {COLUMNS.map((c) => (
+          <th key={c.label} scope="col" className={`${headCell} ${c.look}`}>
+            {c.label === "Today’s Activities" && other ? "Activities" : c.label}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+
+  /** The operators' rows. `night`: last night's shifts, which the line tablet
+   *  may enter after midnight only (afterMidnightProblem). */
+  const operatorRows = (list: readonly Row[], night: boolean) => list.map((row, i) => (
+    <OperatorRows
+      key={row.operatorId} row={row} sNo={i + 1} today={page?.date ?? ""}
+      editing={editing?.operatorId === row.operatorId ? editing : null} busy={editing !== null}
+      startEdit={(day, addTo) => startEdit(row, day, addTo)}
+      editor={(day) => editing && (
+        <Editor
+          row={row} day={day} editing={editing} change={setEditing} saving={saving} error={saveError}
+          afterMidnight={night && !rights.anyDate}
+          showLatest={saveError === CHANGED_ELSEWHERE ? () => void showLatest() : null}
+          cancel={() => { closedAt.current = performance.now(); setEditing(null); setSaveError(""); }} save={() => void save(row)}
+        />
+      )}
+    />
+  ));
 
   return (
     /* data-no-swipe while an entry is open: a sideways drag anywhere on the
@@ -306,9 +342,9 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
       <Card>
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <p className="max-w-2xl text-sm text-gray-500 xl:flex-1">
-            The operators marked in on this date are listed: a shift belongs to the date of its In-Time. Line, In-Time and
-            Out-Time come from Attendance. Divide the shift into its main activities, at any time of the day: the first
-            starts at the In-Time, and the last ends at the Out-Time.
+            Line, In-Time and Out-Time come from Attendance; a shift belongs to the date of its In-Time. Divide the shift
+            into its main activities, at any time of the day: the first starts at the In-Time, and the last ends at the
+            Out-Time.
           </p>
           <div className="flex w-full flex-wrap items-end justify-between gap-3 xl:w-auto">
             <div className="w-full sm:w-56">
@@ -352,7 +388,7 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
 
         {earlier && page && (
           <p className={`mb-4 ${noteBox}`}>
-            {dmy(page.date)}, an earlier date. Activities and remarks can be added and corrected here, under the same rules;
+            {dmy(page.date)}, an earlier date. Activities and the Output / Productivity can be added and corrected here, under the same rules;
             the Line and the times still come from Attendance.
           </p>
         )}
@@ -360,15 +396,7 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
         {page && loadError && <p role="status" className={`mb-4 ${noteBox}`}>This page may be out of date. {loadError}</p>}
         <TableFrame edge="[@container_(min-width:36rem)]:hidden">
           <table className={`${table} table-fixed ${atLeast}`}>
-            <thead>
-              <tr>
-                {COLUMNS.map((c) => (
-                  <th key={c.label} scope="col" className={`${headCell} ${c.look}`}>
-                    {c.label === "Today’s Activities" && page && page.date !== page.today ? "Activities" : c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
+            {head(page !== null && page.date !== page.today)}
             {!page ? (
               <tbody>
                 <tr>
@@ -385,26 +413,37 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
             ) : page.rows.length === 0 ? (
               <tbody>
                 <tr><td colSpan={COLUMNS.length} className={`${bodyCell} !py-10 text-center text-gray-500`}>
-                  {page.date === page.today ? "Nobody is marked in today yet." : `Nobody was marked in on ${dmy(page.date)}.`}
-                  {" "}An operator is listed here once their In-Time is entered in Attendance.
+                  {rights.roster
+                    ? "No operators yet — add one with + Add Operator."
+                    : "No operators on the roster yet. Ask the Plant In-Charge to add them."}
                 </td></tr>
               </tbody>
-            ) : page.rows.map((row, i) => (
-              <OperatorRows
-                key={row.operatorId} row={row} sNo={i + 1} today={page.date}
-                editing={editing?.operatorId === row.operatorId ? editing : null} busy={editing !== null}
-                startEdit={(day, addTo) => startEdit(row, day, addTo)}
-                editor={(day) => editing && (
-                  <Editor
-                    row={row} day={day} editing={editing} change={setEditing} saving={saving} error={saveError}
-                    showLatest={saveError === CHANGED_ELSEWHERE ? () => void showLatest() : null}
-                    cancel={() => { closedAt.current = performance.now(); setEditing(null); setSaveError(""); }} save={() => void save(row)}
-                  />
-                )}
-              />
-            ))}
+            ) : operatorRows(page.rows, false)}
           </table>
         </TableFrame>
+
+        {/* LAST NIGHT'S SHIFTS (owner, 21 Dec 2026): begun the day before and
+            run past midnight. Not in the table above, which is this date's; on
+            the record of the date they began, where they are shown in full. */}
+        {page && page.nights.length > 0 && (
+          <section className="mt-6 space-y-3" aria-labelledby="night-shifts">
+            <div>
+              <h3 id="night-shifts" className="text-base font-semibold text-slate-900">
+                Night shifts from {dmy(page.nights[0]?.days[0]?.date ?? "")}
+              </h3>
+              <p className="mt-0.5 text-sm text-gray-500">
+                Begun on {dmy(page.nights[0]?.days[0]?.date ?? "")} and run past midnight; they stay on that date&rsquo;s record.
+                {rights.anyDate ? "" : " Enter the hours after midnight here."}
+              </p>
+            </div>
+            <TableFrame edge="[@container_(min-width:36rem)]:hidden">
+              <table className={`${table} table-fixed ${atLeast}`}>
+                {head(true)}
+                {operatorRows(page.nights, true)}
+              </table>
+            </TableFrame>
+          </section>
+        )}
       </Card>
       {/* The Plant In-Charge's and above only; the API refuses the tablet. */}
       {rights.downloads && plantToday && <ActivityDownloads api={api} attendance={attendance} today={plantToday} />}
@@ -415,7 +454,7 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
 /* ── The operator list ─────────────────────────────────────────────── */
 
 /** + Add Operator, as Attendance has it. The table is read again after every
- *  change; a new operator is listed once marked in, in the roster's order. */
+ *  change, so a new operator is its last row at once. */
 function Operators({ attendance, say, reload }: { attendance: string; say: (text: string) => void; reload: () => Promise<unknown> }) {
   const [operators, setOperators] = useState<Operator[]>([]);
   const [failed, setFailed] = useState(false);
@@ -450,7 +489,7 @@ function Operators({ attendance, say, reload }: { attendance: string; say: (text
 /**
  * An operator's row — one for nearly everyone. It has a part per shift: an
  * operator called back the same day has two. They share the S.No., the one
- * Remarks and the one Edit of the date's record.
+ * Output / Productivity and the one Edit of the date's record.
  */
 function OperatorRows({ row, sNo, today, editing, busy, startEdit, editor }: {
   row: Row; sNo: number; today: string;
@@ -496,7 +535,7 @@ function OperatorRows({ row, sNo, today, editing, busy, startEdit, editor }: {
                 <span className="block text-xs font-medium text-amber-700">{dmy(shift.outDate)}</span>
               )}
             </td>
-            {/* !border-r: a second shift's row ends here, its Remarks and Action
+            {/* !border-r: a second shift's row ends here, its Output / Productivity and Action
                 being the first one's, and still needs the line. */}
             <td className={`${td} !border-r`}>
               <Activities day={day} shift={shift} whose={whose} isOpen={isOpen} busy={busy} add={() => startEdit(day, shift?.shiftNo)} />
@@ -574,10 +613,13 @@ const Step = ({ n }: { n: number }) => (
 
 /* ── Entering and editing ──────────────────────────────────────────── */
 
-function Editor({ row, day, editing, change, saving, error, showLatest, cancel, save }: {
+function Editor({ row, day, editing, change, saving, error, afterMidnight, showLatest, cancel, save }: {
   row: Row; day: Day; editing: Editing;
   change: (e: Editing) => void;
   saving: boolean; error: string;
+  /** The line tablet on last night's shift: what ended by midnight stays as
+   *  entered (afterMidnightProblem, which the API asks too). */
+  afterMidnight: boolean;
   /** Offered when somebody else saved first. */
   showLatest: (() => void) | null;
   cancel: () => void; save: () => void;
@@ -613,7 +655,14 @@ function Editor({ row, day, editing, change, saving, error, showLatest, cancel, 
   const set = (shiftNo: number, list: Draft[]) => change({ ...editing, shifts: { ...editing.shifts, [shiftNo]: list } });
   const shifts = day.shifts.filter((s) => s.inTime || editing.shifts[s.shiftNo]?.length).map((shift) => {
     const list = editing.shifts[shift.shiftNo] ?? [];
-    return { shift, list, timeline: readTimeline(shift, list) };
+    const timeline = readTimeline(shift, list);
+    if (!afterMidnight) return { shift, list, timeline, lock: null };
+    // Held to what is on record: the activities shown on the page.
+    const lock = midnightLock(shift, shift.activities);
+    const held = timeline.problem ? null : afterMidnightProblem(shift, shift.activities, list);
+    if (!held) return { shift, list, timeline, lock };
+    const entries = timeline.entries.map((e, i) => (i === held.index ? { ...e, errors: { ...e.errors, [held.field]: held.message } } : e));
+    return { shift, list, timeline: { ...timeline, entries, problem: held } satisfies Timeline, lock };
   });
 
   const trySave = () => {
@@ -635,8 +684,14 @@ function Editor({ row, day, editing, change, saving, error, showLatest, cancel, 
       <p className="text-base font-bold text-slate-900">
         {row.operatorName} <span className="text-sm font-medium text-gray-500">· {dmy(day.date)}</span>
       </p>
+      {afterMidnight && (
+        <p className={noteBox}>
+          Last night&rsquo;s shift, on the record of {dmy(day.date)}. Enter the time after midnight here; what ended by midnight
+          stays as it was entered.
+        </p>
+      )}
 
-      {shifts.map(({ shift, list, timeline }) => (
+      {shifts.map(({ shift, list, timeline, lock }) => (
         <section key={shift.shiftNo} className="space-y-3">
           <p className="w-fit rounded-md bg-slate-100 px-2.5 py-1 text-[13px] text-slate-600">
             {shifts.length > 1 && <span className="mr-2 font-semibold text-gray-700">Shift {shift.shiftNo}</span>}
@@ -650,6 +705,7 @@ function Editor({ row, day, editing, change, saving, error, showLatest, cancel, 
               {list.map((a, i) => (
                 <ActivityFields
                   key={a.id} n={i + 1} draft={a} entry={timeline.entries[i] as TimelineEntry} shift={shift}
+                  locked={lock !== null && i < lock.locked} fromKept={lock?.keptFrom != null && i === lock.locked}
                   isLast={i === list.length - 1} tried={tried} saving={saving} keep={(field) => keep(`${a.id}:${field}`)}
                   setDescription={(description) => set(shift.shiftNo, list.map((x) => (x.id === a.id ? { ...x, description } : x)))}
                   setFrom={(fromTime) => set(shift.shiftNo, list.map((x) => (x.id === a.id ? { ...x, fromTime, typedFrom: "" } : x)))}
@@ -672,8 +728,8 @@ function Editor({ row, day, editing, change, saving, error, showLatest, cancel, 
       ))}
 
       <label className="block">
-        <span className={lbl}>Remarks / Notes</span>
-        <textarea rows={2} maxLength={REMARKS_MAX} value={editing.remarks} disabled={saving} placeholder="Anything else worth noting"
+        <span className={lbl}>Output / Productivity</span>
+        <textarea rows={2} maxLength={REMARKS_MAX} value={editing.remarks} disabled={saving} placeholder="Output or productivity for the shift"
           onChange={(e) => change({ ...editing, remarks: e.target.value })} className={inp} />
       </label>
 
@@ -700,8 +756,13 @@ const firstEmpty = (list: readonly Draft[], i: number): string => {
 };
 
 /** One activity being typed: what was done, and its Time From and Time To. */
-function ActivityFields({ n, draft, entry, shift, isLast, tried, saving, keep, setDescription, setFrom, setTo, remove }: {
-  n: number; draft: Draft; entry: TimelineEntry; shift: Shift; isLast: boolean; tried: boolean; saving: boolean;
+function ActivityFields({ n, draft, entry, shift, locked, fromKept, isLast, tried, saving, keep, setDescription, setFrom, setTo, remove }: {
+  n: number; draft: Draft; entry: TimelineEntry; shift: Shift;
+  /** Ended by midnight, on the tablet after it: shown, not changed. */
+  locked: boolean;
+  /** Running at midnight, on the tablet after it: its Time From stays. */
+  fromKept: boolean;
+  isLast: boolean; tried: boolean; saving: boolean;
   keep: (field: ActivityField) => (el: HTMLElement | null) => void;
   setDescription: (v: string) => void; setFrom: (v: string) => void; setTo: (v: string) => void;
   remove: () => void;
@@ -722,6 +783,17 @@ function ActivityFields({ n, draft, entry, shift, isLast, tried, saving, keep, s
 
   const said = `activity-${draft.id}-times`;
 
+  if (locked) {
+    return (
+      <li className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-100/70 p-3">
+        <Step n={n} />
+        <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-gray-700">{entry.description}</span>
+        <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-slate-600">{entry.from} – {entry.to}</span>
+        <span className="w-full pl-[1.875rem] text-xs text-gray-500 sm:w-auto sm:pl-0">Ended by midnight</span>
+      </li>
+    );
+  }
+
   return (
     <li className="rounded-lg border border-slate-200 bg-slate-50 p-3">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
@@ -736,19 +808,19 @@ function ActivityFields({ n, draft, entry, shift, isLast, tried, saving, keep, s
             {tried && errors.description && <span role="alert" className="mt-1 block text-xs font-medium text-red-600">{errors.description}</span>}
             {/* Above the box but after it in order, so Tab goes from a time to the
                 next description; and its touch area stops short of the box. */}
-            <span className="absolute right-0 top-0 flex">
+            {!fromKept && <span className="absolute right-0 top-0 flex">
               <button type="button" onClick={remove} disabled={saving} aria-label={`Remove activity ${n}`}
                 className="tap-area min-h-0 text-xs font-medium text-gray-500 transition before:!-bottom-1 hover:text-red-700 disabled:opacity-50">
                 Remove
               </button>
-            </span>
+            </span>}
           </div>
         </div>
         <div className="w-[19.5rem] max-w-full">
           <div className="flex flex-wrap gap-x-4 gap-y-3">
-            {n === 1 ? (
+            {n === 1 || fromKept ? (
               <div>
-                <TimeLabel auto="In-Time">Time From</TimeLabel>
+                <TimeLabel auto={n === 1 ? "In-Time" : "Before midnight"}>Time From</TimeLabel>
                 <div className={`${inp} ${TIME_WIDTH} bg-gray-100 text-center [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:text-base font-medium tabular-nums text-gray-700`}>{entry.from}</div>
               </div>
             ) : (

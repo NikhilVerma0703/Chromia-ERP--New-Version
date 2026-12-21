@@ -31,7 +31,7 @@ const look: Record<(typeof ACTIVITY_COLUMNS)[number], string> = {
   "Activity": "min-w-[14rem] whitespace-pre-wrap break-words",
   "Time From": "w-[5rem] text-center tabular-nums",
   "Time To": "w-[6rem] text-center tabular-nums",
-  "Remarks / Notes": "min-w-[12rem] whitespace-pre-wrap break-words",
+  "Output / Productivity": "min-w-[12rem] whitespace-pre-wrap break-words",
 };
 const head = (c: (typeof ACTIVITY_COLUMNS)[number]) => `${headCell} whitespace-nowrap ${look[c].includes("text-center") ? "text-center" : ""}`;
 const cell = (c: (typeof ACTIVITY_COLUMNS)[number]) => `${bodyCell} align-top ${look[c]}`;
@@ -197,7 +197,7 @@ export function ActivityDownloads({ api, attendance, today }: {
                                   <td className={`${cell("Activity")} ${line}`}>{a?.description ?? "-"}</td>
                                   <td className={`${cell("Time From")} ${line}`}>{a?.from ?? "-"}</td>
                                   <td className={`${cell("Time To")} ${line}`}>{a?.to ?? "-"}</td>
-                                  {first && <td rowSpan={span} className={`${cell("Remarks / Notes")} ${line}`}>{r.remarks || "-"}</td>}
+                                  {first && <td rowSpan={span} className={`${cell("Output / Productivity")} ${line}`}>{r.remarks || "-"}</td>}
                                 </tr>
                               );
                             })}

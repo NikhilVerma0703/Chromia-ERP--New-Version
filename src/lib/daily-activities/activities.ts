@@ -27,7 +27,7 @@
  * typed as Attendance has them: there is no AM or PM (owner, 19 Dec 2026).
  */
 import { clockMinutes } from "../attendance/clock.ts";
-import { outDate, outDaysOf, parseLines, shiftDate, type LineCode } from "../attendance/attendance.ts";
+import { outDate, outDaysOf, overnightAwaitingOut, parseLines, shiftDate, type LineCode } from "../attendance/attendance.ts";
 
 export const DESCRIPTION_MAX = 300;
 export const REMARKS_MAX = 1000;
@@ -40,7 +40,10 @@ export const TODAY_ONLY = "Activities are entered for today only. This page now 
 export const NO_IN_TIME = "Mark the In-Time in Attendance first.";
 export const CHANGED_ELSEWHERE =
   "This operator's activities were changed on another screen while this one was open, so nothing was saved here.";
-export const NOTHING_TO_SAVE = "Add an activity or a remark first.";
+export const NOTHING_TO_SAVE = "Add an activity or the Output / Productivity first.";
+/** The line tablet, on last night's shift after midnight (afterMidnightProblem). */
+export const BEFORE_MIDNIGHT =
+  "Here only the time after midnight can be entered. What ended by midnight stays as it was entered; the Plant In-Charge can change it.";
 
 /* ── The Line column ───────────────────────────────────────────────── */
 
@@ -316,24 +319,96 @@ export function toEdit(items: readonly ActivityItem[]): { description: string; f
 export interface AttendanceShift extends ShiftFrame { shiftNo: number; lines?: string | null }
 
 /**
- * One operator's shifts on the page for `date`: the shifts whose In-Time is on
+ * One operator's shifts in the row for `date`: the shifts whose In-Time is on
  * that date, and no others (owner, 21 Dec 2026). A shift that began the day
  * before stays with that date, however late its Out-Time — a night shift
- * marked out this morning is on yesterday's page, never on today's. Its
- * activities are entered on its own date: by the line tablet while that date
- * is still today, and by the In-Charge and above afterwards.
+ * marked out this morning is on yesterday's record and page (nightShiftsInto
+ * says where the tablet enters its hours after midnight).
  */
 export function shiftsOnPage<S extends AttendanceShift>(rows: readonly S[], date: string): S[] {
   return rows.filter((r) => r.date === date).sort((a, b) => a.shiftNo - b.shiftNo);
 }
 
+/* ── Last night's shift, the morning after (owner, 21 Dec 2026) ───────── */
+
 /**
- * Whether an operator is on the page for a date: marked in on it — an In-Time
- * on one of its shifts (owner, 21 Dec 2026: only the operators whose In-Time
- * was recorded that day). Also one whose In-Time has since been taken back in
- * Attendance while activities or remarks entered on it are still on record,
- * so they can be taken off.
+ * The shifts of the day before `date` that ran into it: marked out on `date`,
+ * or still running — the last shift of that day, with an In-Time and no
+ * Out-Time, while the operator has no shift on `date` yet (Attendance's own
+ * overnightAwaitingOut). One that ended before midnight is not among them.
+ *
+ * They stay on their own date's record and page. The page for `date` lists
+ * them in a block of its own under the table, so the line tablet — which has
+ * only today — can enter the hours after midnight (afterMidnightProblem).
+ * `rows`: one operator's attendance on `date` and the day before.
  */
-export function isOnPage(shifts: readonly AttendanceShift[], record?: { remarks: string; entries: readonly unknown[] } | null): boolean {
-  return shifts.some((s) => text(s.inTime) !== "") || Boolean(record && (record.remarks !== "" || record.entries.length > 0));
+export function nightShiftsInto<S extends AttendanceShift>(rows: readonly S[], date: string): S[] {
+  const before = shiftsOnPage(rows, shiftDate(date, -1));
+  const last = before[before.length - 1];
+  const hasOwn = rows.some((r) => r.date === date);
+  return before.filter((r) => text(r.inTime) !== "" && (text(r.outTime) !== ""
+    ? outDate(r.date, r.inTime, r.outTime, r.outDate) === date
+    : r === last && !hasOwn && overnightAwaitingOut(r, { isToday: false, now: "00:00" })));
+}
+
+/** Minutes from midnight of the shift's own date: 24:00 is DAY. */
+function minutesOf(shift: ShiftFrame, clock: string, on: string): number | null {
+  const t = clockMinutes(clock);
+  const days = outDaysOf(shift.date, on);
+  return t === null || days === undefined ? null : days * DAY + t;
+}
+
+/**
+ * What the line tablet may not change on last night's shift, from what is on
+ * record: `locked`, the activities that had ended by midnight (the first so
+ * many, the list being in order); and `keptFrom`, the Time From of the one
+ * running at midnight, which stays — or null when none was.
+ */
+export function midnightLock(shift: ShiftFrame, stored: readonly ActivityItem[]): { locked: number; keptFrom: string | null } {
+  const entries = readTimeline(shift, stored).entries;
+  let locked = 0;
+  while (locked < entries.length) {
+    const e = entries[locked] as TimelineEntry;
+    const end = minutesOf(shift, e.to, e.toDate);
+    if (end === null || end > DAY) break;
+    locked += 1;
+  }
+  const next = entries[locked];
+  const start = next ? minutesOf(shift, next.from, next.fromDate) : null;
+  return { locked, keptFrom: next && start !== null && start < DAY ? next.from : null };
+}
+
+/**
+ * The line tablet, after midnight, on last night's shift: only the hours after
+ * midnight are its to enter (owner, 21 Dec 2026). Every activity that had
+ * ended by 24:00 stays exactly as it was entered; the one running at midnight
+ * keeps its Time From; whatever is added or changed ends after midnight, and
+ * starts where the activities before it ended, or after midnight. The Plant
+ * In-Charge and above are not held to it. The problem, as readTimeline gives
+ * one, or null; the screen and the API ask the same.
+ */
+export function afterMidnightProblem(shift: ShiftFrame, stored: readonly ActivityItem[], sent: readonly ActivityItem[]): Timeline["problem"] {
+  const before = readTimeline(shift, stored).entries;
+  const now = readTimeline(shift, sent).entries;
+  const { locked, keptFrom } = midnightLock(shift, stored);
+  const problem = (index: number, field: ActivityField) => ({ index, field, message: BEFORE_MIDNIGHT });
+  for (let i = 0; i < locked; i += 1) {
+    const was = before[i] as TimelineEntry;
+    const is = now[i];
+    if (!is || is.description !== was.description) return problem(i, "description");
+    if (is.from !== was.from || is.fromDate !== was.fromDate) return problem(i, "from");
+    if (is.to !== was.to || is.toDate !== was.toDate) return problem(i, "to");
+  }
+  for (let i = locked; i < now.length; i += 1) {
+    const is = now[i] as TimelineEntry;
+    const end = minutesOf(shift, is.to, is.toDate);
+    if (end !== null && end <= DAY) return problem(i, "to");
+    const start = minutesOf(shift, is.from, is.fromDate);
+    if (i !== locked || start === null || start >= DAY) continue;
+    // Before midnight only as it was: from where the ones before it ended,
+    // or from the Time From of the one that was running at midnight.
+    const from = keptFrom ?? (i === 0 ? is.from : (now[i - 1] as TimelineEntry).to);
+    if (is.from !== from) return problem(i, "from");
+  }
+  return null;
 }

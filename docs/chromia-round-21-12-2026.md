@@ -2,7 +2,7 @@
 
 The running record of this round's changes, in the order they were asked for.
 Built on `30a3bbd` (the 19 Dec round, `main`), on branch `chromia-round-21-12-2026`.
-Shared with Robo ERP: the same work there is CR-019 (`docs/change-requests/CR-019-daily-activities-in-time-date-and-look-2026-12-21.md` in that repo).
+Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020 (`docs/change-requests/` in that repo).
 
 ## Status
 
@@ -10,6 +10,8 @@ Shared with Robo ERP: the same work there is CR-019 (`docs/change-requests/CR-01
 |---|--------|-------|
 | 1 | Daily Activities lists only the operators whose In-Time is on the page's date; a shift stays with the date it began | Done |
 | 2 | The Daily Activities table in neutral greys, with taller rows and larger operator names | Done |
+| 3 | Every operator listed again; last night's shifts in a block under the table, where the line tablet enters the hours after midnight only | Done |
+| 4 | The column Remarks / Notes is now Output / Productivity | Done |
 
 ---
 
@@ -103,3 +105,76 @@ The same files as in Pacific-ERP. No database change.
 
 At 1257 px wide with the sidebar the table fits without scrolling. The header is `rgb(241, 245, 249)`, the names 16 px, and
 a row with two activities is 138 px tall.
+
+---
+
+### Change #3: Daily Activities — every operator, and last night's shift the morning after
+
+#### Requirement (as given, condensed)
+
+> If someone's In-Time was on 20 December (16:00) and the Out-Time on 21 December (07:00), the whole shift's activities show
+> on 20 December, but operators should be able to enter the 7 hours of 21 December. And show all the operators in the Daily
+> Activities table.
+
+Asked before building, and answered by the owner:
+- **Where** the tablet enters those hours: in a block under the table (not back in today's table).
+- **What** it may change after midnight: only the hours after midnight.
+
+#### Implemented
+
+- **Every operator on the roster** is in the table again, in Attendance's order. Each row has only the shifts whose In-Time
+  is on the date. An operator not marked in shows "Not marked in yet"; one on leave all day says so. Someone taken off the
+  roster still shows while they have a shift, a leave or a record on the date, as before 21 Dec.
+- **Last night's shifts, in a block under the table:** "Night shifts from dd/mm/yyyy" (`nightShiftsInto`). It lists the
+  shifts begun the day before that ran past midnight: marked out that morning, or still running.
+  - A shift that ended before midnight (14:00 to 23:50) is not listed: nothing after midnight is left to enter.
+  - The record stays on the date the shift began, and that date's page and Downloads show the whole shift.
+- **The line tablet, after midnight, enters only the time after midnight** (`afterMidnightProblem`; the screen and the API
+  ask the same):
+  - an activity that had ended by 24:00 stays as it was entered, and cannot be changed or taken off;
+  - the activity running at midnight keeps its Time From; its Time To and its name can be given;
+  - whatever is added ends after midnight, and starts where the activities before it ended, or after midnight;
+  - if nothing was entered before midnight, the first activity starts at the In-Time as every first activity does, and has
+    to end after midnight;
+  - the Output / Productivity of the record can be written;
+  - in the entry form the locked activities are shown greyed, "Ended by midnight", with no Remove.
+- The In-Charge and above see the same block and may change anything in it, as on that date's own page.
+- The tablet still has no other earlier record: yesterday's shift that ended before midnight, or anything older, is
+  refused (`TODAY_ONLY`).
+
+#### Files
+
+`activities.ts` (`nightShiftsInto`, `midnightLock`, `afterMidnightProblem`, `BEFORE_MIDNIGHT`), `server.ts` (the roster,
+`nights`, the tablet's save), `DailyActivitiesClient.tsx` (the block, the locked activities), the unit tests and the API
+check.
+
+#### Verified
+
+- `npm run test:activities` on `chromia_erp_test`: 83 / 83, including:
+  - every operator listed, in Attendance's order;
+  - a night shift begun at 22:00 listed apart at 02:00 (still running) and after its Out at 06:10;
+  - the tablet ending the activity running at midnight and entering the rest;
+  - the tablet refused a change to what ended by midnight, its removal, a new Time From for the activity at midnight, and a
+    new activity ending before midnight;
+  - the In-Charge changing the evening;
+  - the late-evening shift not listed;
+  - Saturday's page with the whole shift.
+- `tests/dailyActivities.test.ts` 31 / 31 (the owner's 16:00 to 07:00 example among them). The Attendance tests pass, and
+  `tsc` is clean.
+- In the browser (local, In-Charge): 12 operators in the table, and "Night shifts from 20/12/2026" under it with a shift
+  from 15:00 to 08:00 on 21/12/2026.
+
+---
+
+### Change #4: Output / Productivity
+
+#### Requirement (as given)
+
+> Rename the column from "Remarks / Notes" to "output/Productivity".
+
+#### Implemented
+
+- Written **Output / Productivity**, in the same style as the other headings.
+- Renamed in the Daily Activities table, the entry form (with the placeholder "Output or productivity for the shift"),
+  the Downloads table and its Excel column, and the sentences that named it.
+- It is the same field: what was entered as remarks shows under the new name. No database change.

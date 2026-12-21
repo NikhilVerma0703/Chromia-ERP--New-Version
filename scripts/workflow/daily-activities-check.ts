@@ -12,7 +12,7 @@ import * as XLSX from 'xlsx-js-style';
 import { attendanceApi } from '@/lib/attendance/server';
 import { NOT_YOURS, ONLY_TODAY } from '@/lib/plantAccess';
 import { sheetRows, type RecordLines } from '@/lib/daily-activities/downloads';
-import { CHANGED_ELSEWHERE, NOTHING_TO_SAVE, NO_IN_TIME, TODAY_ONLY } from '@/lib/daily-activities/activities';
+import { BEFORE_MIDNIGHT, CHANGED_ELSEWHERE, NOTHING_TO_SAVE, NO_IN_TIME, TODAY_ONLY } from '@/lib/daily-activities/activities';
 import { NOT_YET, dailyActivitiesApi } from '@/lib/daily-activities/server';
 import { prisma } from '@/lib/prisma';
 
@@ -104,8 +104,11 @@ const mark = (who: Who, operatorId: string, date: string, fields: object) =>
   send(attendanceApi, who, 'PUT', 'day', { operatorId, date, ...fields });
 const rowsOf = async (who: Who) => ((await send(dailyActivitiesApi, who, 'GET', 'day')).body.rows as Row[]);
 const rowOf = async (who: Who, id: string) => (await rowsOf(who)).find((r) => r.operatorId === id) as Row;
-/** Which of this check's own operators the page lists, in its order. */
-const ours = async (who: Who) => (await rowsOf(who)).map((r) => r.operatorId).filter((id) => made.includes(id));
+/** Last night's shifts, listed apart under the table (owner, 21 Dec 2026). */
+const nightsOf = async (who: Who) => ((await send(dailyActivitiesApi, who, 'GET', 'day')).body.nights as Row[]);
+const nightOf = async (who: Who, id: string) => (await nightsOf(who)).find((r) => r.operatorId === id);
+/** One operator's row on today's page: its date and how many shifts. */
+const today = async (who: Who, id: string) => (await rowOf(who, id))?.days.map((d) => [d.date, d.shifts.length]);
 const put = (who: Who, operatorId: string, date: string, version: number, activities: Activity[], remarks = '', shiftNo = 1) =>
   send(dailyActivitiesApi, who, 'PUT', 'day', { operatorId, date, version, remarks, shifts: [{ shiftNo, activities }] });
 const shown = (s: Shift | undefined) => s?.activities.map((a) => `${a.description} ${a.fromTime || 'In'}-${a.toTime || 'Out'}`);
@@ -119,16 +122,18 @@ function testDatabaseOnly() {
 }
 
 async function main() {
-  // ── Only the operators marked in on the date (owner, 21 Dec 2026) ──
+  // ── Every operator on the roster, in Attendance's own order (owner, 21 Dec 2026) ──
   const two = await operator('second', 9002);
   const one = await operator('first', 9001);
   at(SAT, '06:15');
-  expect('nobody marked in yet: neither is on the page', await ours(ROBO), []);
+  const register = (await send(attendanceApi, ROBO, 'GET', `day?date=${SAT}`)).body.rows as { operatorId: string }[];
+  expect('the same operators, in the same order, as Attendance', (await rowsOf(ROBO)).map((r) => r.operatorId), [...new Set(register.map((r) => r.operatorId))]);
+  expect('one not marked in yet is listed, with no shift', await today(ROBO, one), [[SAT, 0]]);
 
   // ── The owner's example, entered on one tablet and read on the other ──
   expect('nothing can be entered before the In-Time', (await put(ROBO, one, SAT, 0, [{ description: 'x' }])).body.error, NO_IN_TIME);
   expect('In 06:15 marked in Attendance', (await mark(ROBO, one, SAT, { lines: ['ROBO', 'CHROMIA'], inTime: '06:15' })).status, 200);
-  expect('marked in, they are listed on both ERPs’ pages; the other is not', [await ours(ROBO), await ours(CHROMIA)], [[one], [one]]);
+  expect('marked in, the shift is on both ERPs’ pages', [await today(ROBO, one), await today(CHROMIA, one)], [[[SAT, 1]], [[SAT, 1]]]);
   const before = (await rowOf(CHROMIA, one)).days[0];
   expect('Chromia shows the Line and the In-Time from Attendance', [before?.shifts[0]?.line, before?.shifts[0]?.inTime, before?.shifts[0]?.outTime], ['Robo + Chromia', '06:15', '']);
   at(SAT, '15:00');
@@ -186,23 +191,35 @@ async function main() {
   const both = await rowOf(ROBO, one);
   expect('one row, one date, two shifts', [both.days.length, both.days[0]?.shifts.map(shown)], [1, [['x In-08:00', 'y 08:00-Out'], ['Night work In-Out']]]);
 
-  // ── A night shift: on the date of its In-Time, never the next ──
+  // ── A night shift: on the date of its In-Time; the next day, apart (owner, 21 Dec 2026) ──
   at(SAT, '22:00');
   await mark(ROBO, two, SAT, { lines: ['ROBO'], inTime: '22:00' });
-  const register = (await send(attendanceApi, ROBO, 'GET', `day?date=${SAT}`)).body.rows as { operatorId: string }[];
-  expect('both marked in: listed in Attendance’s own order', await ours(ROBO), [...new Set(register.map((r) => r.operatorId))].filter((id) => id === one || id === two));
+  expect('before midnight the tablet enters the evening', (await put(ROBO, two, SAT, 0, [{ description: 'Robo line', toTime: '23:00' }, { description: 'Packing' }])).status, 200);
+  expect('nothing is listed apart yet', (await nightsOf(ROBO)).filter((r) => made.includes(r.operatorId)), []);
   at(SUN, '02:00');
-  expect('after midnight a shift begun yesterday is not on today’s page', (await ours(ROBO)).includes(two), false);
+  expect('after midnight the shift is not in today’s row', await today(ROBO, two), [[SUN, 0]]);
+  const running = await nightOf(CHROMIA, two);
+  expect('it is listed apart, still running, on its own date’s record', running?.days.map((d) => [d.date, d.shifts.map((s) => [s.inTime, s.outTime]), shown(d.shifts[0])]),
+    [[SAT, [['22:00', '']], ['Robo line In-23:00', 'Packing 23:00-Out']]]);
+  expect('so is the second shift still open of the operator called back', (await nightOf(ROBO, one))?.days.map((d) => [d.date, d.shifts.map((s) => s.shiftNo)]), [[SAT, [2]]]);
   at(SUN, '06:10');
   await mark(ROBO, two, SAT, { lines: ['ROBO'], inTime: '22:00', outTime: '06:10' });
-  expect('nor once its Out-Time is marked this morning', (await ours(CHROMIA)).includes(two), false);
-  expect('so the tablet cannot enter it the next morning', (await put(ROBO, two, SAT, 0, [{ description: 'Robo line' }])).body.error, TODAY_ONLY);
-  const nightly = await put(INCHARGE, two, SAT, 0, [{ description: 'Robo line', toTime: '01:30' }, { description: 'Cleaning' }]);
-  expect('the In-Charge enters it on its own date', nightly.status, 200);
-  expectMatch('held to its own times', (await put(INCHARGE, two, SAT, 1, [{ description: 'x', toTime: '07:00' }])).body.error, /outside the Attendance time \(22:00 to 06:10\)/);
+  expect('and once its Out-Time is marked this morning', (await nightOf(ROBO, two))?.days[0]?.shifts[0]?.outTime, '06:10');
+  const after = await put(ROBO, two, SAT, 1, [{ description: 'Robo line', toTime: '23:00' }, { description: 'Packing', toTime: '01:30' }, { description: 'Cleaning' }]);
+  expect('the tablet ends the activity running at midnight, and enters the hours after it', after.status, 200);
+  expect('on Saturday’s record, read on the other ERP', shown((await nightOf(CHROMIA, two))?.days[0]?.shifts[0]), ['Robo line In-23:00', 'Packing 23:00-01:30', 'Cleaning 01:30-Out']);
+  const tablet = async (activities: Activity[], v = 2) => (await put(ROBO, two, SAT, v, activities)).body.error;
+  expect('what ended by midnight stays as it was entered', await tablet([{ description: 'Robo line', toTime: '23:30' }, { description: 'Packing', toTime: '01:30' }, { description: 'Cleaning' }]), `Activity 1: ${BEFORE_MIDNIGHT}`);
+  expect('and is not taken off', await tablet([{ description: 'Packing', toTime: '01:30' }, { description: 'Cleaning' }]), `Activity 1: ${BEFORE_MIDNIGHT}`);
+  expect('the one running at midnight keeps its Time From', await tablet([{ description: 'Robo line', toTime: '23:00' }, { description: 'Packing', fromTime: '23:20', toTime: '01:30' }, { description: 'Cleaning' }]), `Activity 2: ${BEFORE_MIDNIGHT}`);
+  expect('nothing new ends before midnight', await tablet([{ description: 'Robo line', toTime: '23:00' }, { description: 'Packing', toTime: '23:40' }, { description: 'Cleaning' }]), `Activity 2: ${BEFORE_MIDNIGHT}`);
+  expect('a screen opened before the last save is told so, as anywhere', await tablet([{ description: 'Robo line', toTime: '23:00' }, { description: 'Packing' }], 1), CHANGED_ELSEWHERE);
+  expect('nothing refused was stored', shown((await nightOf(ROBO, two))?.days[0]?.shifts[0]), ['Robo line In-23:00', 'Packing 23:00-01:30', 'Cleaning 01:30-Out']);
+  expect('yesterday’s shift that ended before midnight is not the tablet’s', (await put(ROBO, one, SAT, 6, [{ description: 'late' }], '', 1)).body.error, TODAY_ONLY);
+  expect('the In-Charge may change the evening too', (await put(INCHARGE, two, SAT, 2, [{ description: 'Robo line', toTime: '23:30' }, { description: 'Packing', toTime: '01:30' }, { description: 'Cleaning' }])).status, 200);
+  expectMatch('held to its own times', (await put(INCHARGE, two, SAT, 3, [{ description: 'x', toTime: '07:00' }])).body.error, /outside the Attendance time \(22:00 to 06:10\)/);
   const saturday = ((await send(dailyActivitiesApi, INCHARGE, 'GET', `day?date=${SAT}`)).body.rows as Row[]).find((r) => r.operatorId === two);
-  expect('and its record stays with that date', saturday?.days.map((d) => [d.date, d.shifts.map(shown)]), [[SAT, [['Robo line In-01:30', 'Cleaning 01:30-Out']]]]);
-  expect('yesterday’s shift of another operator is refused to the tablet too', (await put(ROBO, one, SAT, 6, [{ description: 'late' }], '', 1)).body.error, TODAY_ONLY);
+  expect('and Saturday’s page has the whole shift', saturday?.days.map((d) => [d.date, d.shifts.map(shown)]), [[SAT, [['Robo line In-23:30', 'Packing 23:30-01:30', 'Cleaning 01:30-Out']]]]);
 
   // ── A shift that ended late in the evening: entered on its own date ──
   const late = await operator('late', 9005);
@@ -210,14 +227,15 @@ async function main() {
   await mark(CHROMIA, late, SAT, { lines: ['CHROMIA'], inTime: '14:00' });
   at(SAT, '23:50');
   await mark(CHROMIA, late, SAT, { lines: ['CHROMIA'], inTime: '14:00', outTime: '23:50' });
-  expect('before midnight it is on the page, and entered there', [(await ours(ROBO)).includes(late), (await put(ROBO, late, SAT, 0, [{ description: 'Chromia line', toTime: '19:00' }, { description: 'Packing' }])).status], [true, 200]);
+  expect('before midnight it is on the page, and entered there', [await today(ROBO, late), (await put(ROBO, late, SAT, 0, [{ description: 'Chromia line', toTime: '19:00' }, { description: 'Packing' }])).status], [[[SAT, 1]], 200]);
   expectMatch('held to its own times', (await put(ROBO, late, SAT, 1, [{ description: 'x', toTime: '23:55' }])).body.error, /outside the Attendance time \(14:00 to 23:50\)/);
   at(SUN, '08:30');
-  expect('the next morning it is not on the page', (await ours(ROBO)).includes(late), false);
+  expect('the next morning it is neither in today’s row nor listed apart: nothing ran past midnight', [await today(ROBO, late), Boolean(await nightOf(ROBO, late))], [[[SUN, 0]], false]);
+  expect('and the tablet cannot reach it', (await put(ROBO, late, SAT, 1, [{ description: 'Chromia line' }])).body.error, TODAY_ONLY);
 
   // ── A new date is a new record ──
   at(MON, '06:00');
-  expect('two days later neither is on the page', (await ours(ROBO)).filter((id) => id === two || id === late), []);
+  expect('two days later neither has a shift on the page, nor is listed apart', [await today(ROBO, two), await today(ROBO, late), (await nightsOf(ROBO)).some((r) => r.operatorId === two || r.operatorId === late)], [[[MON, 0]], [[MON, 0]], false]);
   expect('an earlier date is refused, and a date still to come', [(await put(ROBO, two, SAT, 1, [{ description: 'late' }])).body.error, (await put(ROBO, two, '2032-01-20', 0, [{ description: 'early' }])).body.error], [TODAY_ONLY, NOT_YET]);
   await mark(ROBO, two, MON, { lines: ['ROBO'], inTime: '06:00' });
   expect('nothing at all is not saved', (await put(ROBO, two, MON, 0, [])).body.error, NOTHING_TO_SAVE);
@@ -241,7 +259,7 @@ async function main() {
   expect('the In-Charge can, and is answered with that date’s page', [fixed.status, fixed.body.date], [200, SAT]);
   expectMatch('under the same rules', (await fix({ version: v + 1, shifts: [{ shiftNo: 1, activities: [{ description: 'x', toTime: '23:58' }] }] })).body.error, /outside the Attendance time \(14:00 to 23:50\)/);
   expect('and never for a date still to come', (await fix({ date: '2032-01-13', version: 0, shifts: [] })).body.error, NOT_YET);
-  expect('and the tablets’ page for today is as it was: they are not on it', (await ours(CHROMIA)).includes(late), false);
+  expect('and the tablets’ page for today is as it was', await today(CHROMIA, late), [[MON, 0]]);
 
   // ── Downloads: the In-Charge's only, from the shared records ──
   const raw = async (who: Who, path: string) => {
@@ -274,24 +292,25 @@ async function main() {
   const name = `WF-ACT new ${RealDate.now()}`;
   expect('the line tablet cannot add an operator', (await send(attendanceApi, ROBO, 'POST', 'operators', { name })).status, 403);
   const added = await send(attendanceApi, INCHARGE, 'POST', 'operators', { name });
-  const newcomer = String(added.body.id);
-  made.push(newcomer);
-  expect('one the In-Charge adds joins the roster, and is not listed until marked in', [added.status, (await ours(ROBO)).includes(newcomer)], [201, false]);
-  await mark(ROBO, newcomer, MON, { lines: ['ROBO'], inTime: '06:00' });
+  made.push(String(added.body.id));
   const last = async () => [(await rowsOf(ROBO)).at(-1)?.operatorName, (await rowsOf(CHROMIA)).at(-1)?.operatorName];
-  expect('marked in, they are the last row on both ERPs’ pages', await last(), [name, name]);
-  await send(attendanceApi, INCHARGE, 'PATCH', `operators/${newcomer}`, { name: `${name} B` });
+  expect('one the In-Charge adds is the last row on both ERPs’ pages', [added.status, ...(await last())], [201, name, name]);
+  await send(attendanceApi, INCHARGE, 'PATCH', `operators/${added.body.id}`, { name: `${name} B` });
   expect('a new name shows', await last(), [`${name} B`, `${name} B`]);
-  await send(attendanceApi, INCHARGE, 'PATCH', `operators/${newcomer}`, { isActive: false });
-  expect('taken off the roster that day, their shift keeps them on the page, marked so', (await rowsOf(ROBO)).find((r) => r.operatorId === newcomer)?.isActive, false);
+  await send(attendanceApi, INCHARGE, 'PATCH', `operators/${added.body.id}`, { isActive: false });
+  expect('and taken off the roster, they are off the page', (await rowsOf(ROBO)).some((r) => r.operatorId === added.body.id), false);
 
   // ── Leave, and the trail ──
   const away = await operator('away', 9003);
   await prisma.attendanceLeave.create({ data: { date: MON, operatorId: away, leaveType: 'INFORMED' } });
-  expect('an operator on leave all day, not marked in, is not listed', (await ours(ROBO)).includes(away), false);
-  const list = (await send(attendanceApi, ROBO, 'GET', `day?date=${MON}`)).body.rows as { operatorId: string; inTime: string }[];
-  expect('the page lists exactly the operators Attendance has marked in that day, in its order',
-    (await rowsOf(ROBO)).map((r) => r.operatorId), [...new Set(list.filter((r) => r.inTime).map((r) => r.operatorId))]);
+  expect('an operator on leave all day says so', (await rowOf(ROBO, away)).days.map((d) => [d.onLeaveAllDay, d.shifts.length]), [[true, 0]]);
+  const people = async () => {
+    const list = (await send(attendanceApi, ROBO, 'GET', `day?date=${MON}`)).body.rows as { operatorId: string }[];
+    return [(await rowsOf(ROBO)).map((r) => r.operatorId), [...new Set(list.map((r) => r.operatorId))]];
+  };
+  await send(attendanceApi, INCHARGE, 'PATCH', `operators/${away}`, { isActive: false });
+  const [here, there] = await people();
+  expect('taken off the roster on a day of leave, they are in both lists, so the numbers agree', [here?.includes(away), here], [true, there]);
 
   // ── The In-Time taken back in Attendance ──
   const wrong = await operator('wrong', 9004);
@@ -300,7 +319,7 @@ async function main() {
   await prisma.attendanceDay.updateMany({ where: { operatorId: wrong, date: MON }, data: { inTime: null } });
   expect('nothing more is entered', (await put(ROBO, wrong, MON, 1, [{ description: 'Robo line' }, { description: 'More' }])).body.error, NO_IN_TIME);
   expect('what was entered still shows, so it can be taken off', shown((await rowOf(CHROMIA, wrong))?.days[0]?.shifts[0]), ['Robo line In-Out']);
-  expect('and taken off, nothing is left and they are off the page', [(await put(ROBO, wrong, MON, 1, [])).status, (await ours(CHROMIA)).includes(wrong)], [200, false]);
+  expect('and taken off', [(await put(ROBO, wrong, MON, 1, [])).status, shown((await rowOf(CHROMIA, wrong)).days[0]?.shifts[0])], [200, []]);
 
   const trail = await ourSaves();
   expect('every save left its trail, the first as a new record', [trail.length > 5, trail[0], trail[1]], [true, 'dailyActivities.day.add', 'dailyActivities.day.edit']);

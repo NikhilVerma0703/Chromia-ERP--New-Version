@@ -110,7 +110,7 @@ export function activityFileName(f: ActivityFilter, today: string, operatorName:
 
 /** The columns of the table and of the sheet, in this order. */
 export const ACTIVITY_COLUMNS = [
-  "Date", "Operator Name", "Line", "In-Time", "Out-Time", "No.", "Activity", "Time From", "Time To", "Remarks / Notes",
+  "Date", "Operator Name", "Line", "In-Time", "Out-Time", "No.", "Activity", "Time From", "Time To", "Output / Productivity",
 ] as const;
 export const ACTIVITY_WIDTHS = [12, 22, 16, 9, 18, 6, 46, 10, 14, 40];
 
@@ -168,11 +168,11 @@ export function sheetRows(records: readonly RecordLines[]): Record<string, strin
   return records.flatMap((r): Record<string, string | number>[] => {
     const base = { "Date": r.date, "Operator Name": r.operatorName };
     if (r.shifts.length === 0) {
-      return [{ ...base, "Line": "-", "In-Time": "-", "Out-Time": "-", "No.": "", "Activity": "", "Time From": "", "Time To": "", "Remarks / Notes": r.remarks }];
+      return [{ ...base, "Line": "-", "In-Time": "-", "Out-Time": "-", "No.": "", "Activity": "", "Time From": "", "Time To": "", "Output / Productivity": r.remarks }];
     }
     return r.shifts.flatMap((s) => s.activities.map((a) => ({
       ...base, "Line": s.line, "In-Time": s.inTime, "Out-Time": s.outTime,
-      "No.": a.no, "Activity": a.description, "Time From": a.from, "Time To": a.to, "Remarks / Notes": r.remarks,
+      "No.": a.no, "Activity": a.description, "Time From": a.from, "Time To": a.to, "Output / Productivity": r.remarks,
     })));
   });
 }

@@ -9,7 +9,9 @@
  * This file is the SAME in both repositories.
  *
  *   GET day      today's page: the Attendance roster in its own order, each
- *                operator with their shifts and the activities entered on them.
+ *                operator with the shifts whose In-Time is today and the
+ *                activities entered on them; and, apart, last night's shifts
+ *                that ran into today (`nights`).
  *                ?date= another date's page, for the Plant In-Charge only.
  *   PUT day      one operator's activities and remarks for one date.
  *   GET records  Downloads: the records an In-Charge filtered, as a table.
@@ -39,10 +41,10 @@ import { NOT_YOURS, ONLY_TODAY, plantRightsOfUser, type PlantRights } from "@/li
 import { styleRoboSheet } from "@/lib/robo/exportStyle";
 import { unlessViewing, viewAsBlocked } from "@/lib/viewAsServer";
 import { toPlantDateInput } from "@/lib/chromia/plant-time";
-import { isFullDayLeave, outDate } from "@/lib/attendance/attendance";
+import { isFullDayLeave, outDate, shiftDate } from "@/lib/attendance/attendance";
 import {
   ACTIVITIES_MAX, CHANGED_ELSEWHERE, NOTHING_TO_SAVE, NO_IN_TIME, REMARKS_MAX, TODAY_ONLY,
-  isOnPage, lineNames, problemSentence, readTimeline, shiftsOnPage, toStore, type ActivityItem,
+  afterMidnightProblem, lineNames, nightShiftsInto, problemSentence, readTimeline, shiftsOnPage, toStore, type ActivityItem,
 } from "./activities.ts";
 import {
   ACTIVITY_COLUMNS, ACTIVITY_WIDTHS, activityBounds, activityFileName, describeActivityFilter, readActivityFilter,
@@ -67,20 +69,43 @@ export const NOT_YET = "That date is still to come. Pick today or an earlier dat
 const SHIFT = { date: true, operatorId: true, shiftNo: true, lines: true, inTime: true, outTime: true, outDate: true } as const;
 const ENTRY = { shiftNo: true, position: true, description: true, fromTime: true, toTime: true } as const;
 
-/** The attendance rows on a date's page: the shifts whose In-Time is on that
- *  date (shiftsOnPage), however late their Out-Time. */
-function attendanceFor(today: string, operatorId?: string) {
+/** The attendance rows a date's page reads: the date's own (shiftsOnPage),
+ *  and the day before's, for the shifts that ran into it (nightShiftsInto). */
+function attendanceFor(date: string, operatorId?: string) {
   return prisma.attendanceDay.findMany({
-    where: { ...(operatorId ? { operatorId } : {}), date: today },
+    where: { ...(operatorId ? { operatorId } : {}), date: { in: [shiftDate(date, -1), date] } },
     select: SHIFT,
   });
 }
 
+type Shift = Awaited<ReturnType<typeof attendanceFor>>[number];
+type StoredDay = { version: number; remarks: string; entries: { shiftNo: number; description: string; fromTime: string | null; toTime: string | null }[] };
+
+/** One operator's record for one date, with the shifts shown for it. `today`:
+ *  the page's date, which a shift still running is read up to. */
+function dayOf(date: string, today: string, shifts: readonly Shift[], record: StoredDay | undefined, onLeaveAllDay: boolean) {
+  return {
+    date,
+    /** Counts the saves: sent back with the next one, so a screen
+     *  opened before somebody else's save cannot write over it. */
+    version: record?.version ?? 0,
+    remarks: record?.remarks ?? "",
+    onLeaveAllDay,
+    shifts: shifts.map((s) => {
+      const frame = { date, today, inTime: s.inTime ?? "", outTime: s.outTime ?? "", outDate: outDate(date, s.inTime, s.outTime, s.outDate) };
+      const activities = (record?.entries ?? [])
+        .filter((e) => e.shiftNo === s.shiftNo)
+        .map((e) => ({ description: e.description, fromTime: e.fromTime ?? "", toTime: e.toTime ?? "" }));
+      return { ...frame, shiftNo: s.shiftNo, line: lineNames(s.lines), activities };
+    }),
+  };
+}
+
 /** The page for `today` — the plant's today, or the earlier date an In-Charge
- *  picked: the operators marked in on that date, with that date's shifts, as
- *  the tablet saw the page that day. */
+ *  picked — as the tablet saw it that day. */
 async function page(today: string) {
-  const [operators, attendance, leaves] = await Promise.all([
+  const yesterday = shiftDate(today, -1);
+  const [operators, attendance, leaves, records] = await Promise.all([
     /* The roster's own order, the owner's list: never re-sorted
        (listOperators in lib/attendance/server.ts). */
     prisma.attendanceOperator.findMany({
@@ -89,53 +114,44 @@ async function page(today: string) {
     }),
     attendanceFor(today),
     prisma.attendanceLeave.findMany({ where: { date: today }, select: { operatorId: true, fromTime: true, toTime: true } }),
+    prisma.dailyActivityDay.findMany({
+      where: { date: { in: [yesterday, today] } },
+      include: { entries: { select: ENTRY, orderBy: [{ shiftNo: "asc" }, { position: "asc" }] } },
+    }),
   ]);
-  const shiftsOf = new Map<string, typeof attendance>();
-  for (const s of attendance) shiftsOf.set(s.operatorId, [...(shiftsOf.get(s.operatorId) ?? []), s]);
-  for (const [id, rows] of shiftsOf) shiftsOf.set(id, shiftsOnPage(rows, today));
-
-  const records = await prisma.dailyActivityDay.findMany({
-    where: { date: today },
-    include: { entries: { select: ENTRY, orderBy: [{ shiftNo: "asc" }, { position: "asc" }] } },
-  });
+  const attendanceOf = new Map<string, Shift[]>();
+  for (const s of attendance) attendanceOf.set(s.operatorId, [...(attendanceOf.get(s.operatorId) ?? []), s]);
   const recordOf = new Map(records.map((r) => [`${r.operatorId} ${r.date}`, r]));
   const away = new Set(leaves.filter(isFullDayLeave).map((l) => l.operatorId));
+  const onRecord = (r?: StoredDay) => Boolean(r && (r.remarks !== "" || r.entries.length > 0));
 
+  /* EVERY OPERATOR ON THE ROSTER (owner, 21 Dec 2026), in its own order, with
+     the shifts whose In-Time is on the date: one not marked in yet, or on leave
+     all day, says so. One taken off the roster still shows while a shift, a
+     leave or a record of theirs is on the date, as in Attendance: the S.No. of
+     everybody after them is the same on both. */
   const rows = operators
-    /* ONLY THE OPERATORS MARKED IN ON THE DATE (owner, 21 Dec 2026), in the
-       roster's order; one taken off the roster since is still among them.
-       Nobody else is listed — not yet marked in, on leave all day — and the
-       S.No. counts the rows shown. */
-    .filter((o) => isOnPage(shiftsOf.get(o.id) ?? [], recordOf.get(`${o.id} ${today}`)))
-    .map((o) => {
-      const shifts = shiftsOf.get(o.id) ?? [];
-      /* One record: the date's. */
-      const on = [today];
-      return {
-        operatorId: o.id,
-        operatorName: o.name,
-        isActive: o.isActive,
-        days: on.map((date) => {
-          const record = recordOf.get(`${o.id} ${date}`);
-          return {
-            date,
-            /** Counts the saves: sent back with the next one, so a screen
-             *  opened before somebody else's save cannot write over it. */
-            version: record?.version ?? 0,
-            remarks: record?.remarks ?? "",
-            onLeaveAllDay: date === today && away.has(o.id),
-            shifts: shifts.filter((s) => s.date === date).map((s) => {
-              const frame = { date, today, inTime: s.inTime ?? "", outTime: s.outTime ?? "", outDate: outDate(date, s.inTime, s.outTime, s.outDate) };
-              const activities = (record?.entries ?? [])
-                .filter((e) => e.shiftNo === s.shiftNo)
-                .map((e) => ({ description: e.description, fromTime: e.fromTime ?? "", toTime: e.toTime ?? "" }));
-              return { ...frame, shiftNo: s.shiftNo, line: lineNames(s.lines), activities };
-            }),
-          };
-        }),
-      };
-    });
-  return { date: today, today: todayPlant(), rows };
+    .filter((o) => o.isActive || shiftsOnPage(attendanceOf.get(o.id) ?? [], today).length > 0
+      || leaves.some((l) => l.operatorId === o.id) || onRecord(recordOf.get(`${o.id} ${today}`)))
+    .map((o) => ({
+      operatorId: o.id,
+      operatorName: o.name,
+      isActive: o.isActive,
+      days: [dayOf(today, today, shiftsOnPage(attendanceOf.get(o.id) ?? [], today), recordOf.get(`${o.id} ${today}`), away.has(o.id))],
+    }));
+  /* LAST NIGHT'S SHIFTS, apart (owner, 21 Dec 2026): begun the day before and
+     run past midnight. Each stays on its own date's record; listed here, the
+     line tablet can enter the hours after midnight (afterMidnightProblem). */
+  const nights = operators.flatMap((o) => {
+    const shifts = nightShiftsInto(attendanceOf.get(o.id) ?? [], today);
+    return shifts.length === 0 ? [] : [{
+      operatorId: o.id,
+      operatorName: o.name,
+      isActive: o.isActive,
+      days: [dayOf(yesterday, today, shifts, recordOf.get(`${o.id} ${yesterday}`), false)],
+    }];
+  });
+  return { date: today, today: todayPlant(), rows, nights };
 }
 
 /* ── Saving ────────────────────────────────────────────────────────── */
@@ -176,7 +192,7 @@ async function save(body: Record<string, unknown>, rights: PlantRights): Promise
   const version = Number(body.version ?? 0);
   if (!Number.isInteger(version) || version < 0) return bad("Reload the page and try again.");
   const remarks = text(body.remarks);
-  if (remarks.length > REMARKS_MAX) return bad(`Keep the remarks under ${REMARKS_MAX} characters.`);
+  if (remarks.length > REMARKS_MAX) return bad(`Keep the Output / Productivity under ${REMARKS_MAX} characters.`);
   const shifts = readShifts(body.shifts);
   if (typeof shifts === "string") return bad(shifts);
 
@@ -185,14 +201,24 @@ async function save(body: Record<string, unknown>, rights: PlantRights): Promise
   if (!operator) return bad("That operator is not on the list any more. Reload the page.", 404);
 
   /* THE TABLET: THE PAGE'S OWN SHIFTS, AND NO OTHERS — today's, those whose
-     In-Time is today. Read here, so a request made without the screen is held
-     to it. The In-Charge may put right any date up to today: every shift
-     of that date. */
+     In-Time is today; and on yesterday's record, last night's shifts that ran
+     into today, for the hours after midnight only. Read here, so a request
+     made without the screen is held to it. The In-Charge may put right any
+     date up to today: every shift of that date. */
   if (date > today) return bad(NOT_YET);
+  const night = !rights.anyDate && date === shiftDate(today, -1);
   const onPage = rights.anyDate
     ? (await prisma.attendanceDay.findMany({ where: { operatorId, date }, select: SHIFT, orderBy: { shiftNo: "asc" } }))
-    : shiftsOnPage(await attendanceFor(today, operatorId), today).filter((s) => s.date === date);
+    : date === today ? shiftsOnPage(await attendanceFor(today, operatorId), today)
+      : night ? nightShiftsInto(await attendanceFor(today, operatorId), today) : [];
   if (!rights.anyDate && date !== today && onPage.length === 0) return bad(TODAY_ONLY, 403);
+  /* What is on record, for the tablet's after-midnight rule — read as the
+     screen read it. A record saved since is refused below (CHANGED_ELSEWHERE). */
+  const record = night ? await prisma.dailyActivityDay.findUnique({
+    where: { date_operatorId: { date, operatorId } },
+    include: { entries: { select: ENTRY, orderBy: [{ shiftNo: "asc" }, { position: "asc" }] } },
+  }) : null;
+  const holdToMidnight = night && (record?.version ?? 0) === version;
   /* With the In-Time taken back in Attendance nothing more is entered, but what
      was entered on it can still be taken off. */
   const onlyTakesOff = version > 0 && shifts.every((s) => s.activities.length === 0);
@@ -201,7 +227,14 @@ async function save(body: Record<string, unknown>, rights: PlantRights): Promise
   const entries: Prisma.DailyActivityEntryCreateManyDayInput[] = [];
   for (const { shiftNo, activities } of shifts) {
     const frame = onPage.find((s) => s.shiftNo === shiftNo);
-    if (!frame) return bad("That shift is not in Attendance. Reload the page.", 409);
+    // On yesterday's record the tablet has last night's shifts and no others.
+    if (!frame) return night ? bad(TODAY_ONLY, 403) : bad("That shift is not in Attendance. Reload the page.", 409);
+    if (holdToMidnight) {
+      const stored = (record?.entries ?? []).filter((e) => e.shiftNo === shiftNo)
+        .map((e) => ({ description: e.description, fromTime: e.fromTime ?? "", toTime: e.toTime ?? "" }));
+      const held = afterMidnightProblem({ ...frame, today }, stored, activities);
+      if (held) return bad(problemSentence(held), 403);
+    }
     if (activities.length === 0) continue;
     if (!text(frame.inTime)) return bad(NO_IN_TIME, 409);
     const { problem } = readTimeline({ ...frame, today }, activities);
@@ -235,7 +268,7 @@ async function save(body: Record<string, unknown>, rights: PlantRights): Promise
       await logActionTx(tx, {
         kind: "edit",
         model: "DailyActivityDay",
-        summary: `Daily Activities: ${operator.name}, ${dmy(date)} — ${n} ${n === 1 ? "activity" : "activities"}${remarks ? ", with remarks" : ""}`,
+        summary: `Daily Activities: ${operator.name}, ${dmy(date)} — ${n} ${n === 1 ? "activity" : "activities"}${remarks ? ", with Output / Productivity" : ""}`,
         payload: { action: before ? "dailyActivities.day.edit" : "dailyActivities.day.add", before, after },
       });
     });
@@ -295,7 +328,7 @@ async function records(p: URLSearchParams): Promise<Response> {
 function styleBody(ws: XLSX.WorkSheet, rowCount: number) {
   const border = { style: "thin", color: { rgb: "BCCDD4" } };
   const centred = new Set(["In-Time", "Out-Time", "No.", "Time From", "Time To"]);
-  const wrapped = new Set(["Activity", "Remarks / Notes"]);
+  const wrapped = new Set(["Activity", "Output / Productivity"]);
   ACTIVITY_COLUMNS.forEach((c, col) => {
     for (let row = 1; row <= rowCount; row += 1) {
       const cell = ws[XLSX.utils.encode_cell({ r: row, c: col })] as XLSX.CellObject | undefined;

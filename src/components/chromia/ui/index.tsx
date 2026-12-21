@@ -1,6 +1,7 @@
 import { cn } from '@/lib/chromia/utils/cn';
 import { label as labelClass } from '@/lib/chromia/ui';
 import { ClearButton } from './clear-button';
+import { BoardIcon, BoardKpiHead, boardCount, boardHint, boardTile, boardTileCompact, boardValue, BOARD_TEXT, type BoardIconName } from './kpi-board';
 
 /**
  * Small presentational primitives shared by every screen.
@@ -175,12 +176,52 @@ export function Stat({
   value,
   hint,
   tone = 'neutral',
+  board = false,
+  icon,
+  compact = false,
+  wide = false,
 }: {
   label: string;
   value: React.ReactNode;
   hint?: string;
   tone?: Tone;
+  /**
+   * On the dark KPI band (`SectionCard variant="board"`, 21 Dec 2026): the
+   * same label, figure and hint as a dark tile. The rest are for the band only.
+   */
+  board?: boolean;
+  /** The tile's icon, in its colour, beside the name. */
+  icon?: BoardIconName;
+  /** For the rows of five or six: no icon, the name a size smaller. */
+  compact?: boolean;
+  /** A page's only KPI (Approved Slabs): one wide tile, the figure on the right. */
+  wide?: boolean;
 }) {
+  if (board) {
+    const shown = typeof value === 'number' ? boardCount(value) : value;
+    if (wide) {
+      return (
+        <div className={cn(boardTile, 'flex-row flex-wrap items-center gap-5 px-6 py-[22px]')}>
+          <span aria-hidden className={cn('grid size-14 shrink-0 place-items-center rounded-2xl bg-[#133540]', BOARD_TEXT[tone])}>
+            {icon ? <BoardIcon name={icon} className="size-7" /> : null}
+          </span>
+          <div className="min-w-0 flex-[1_1_16rem]">
+            <p className="m-0 text-[13px] font-semibold tracking-[0.08em] text-[#c8d6db] uppercase">{label}</p>
+            {hint ? <p className="m-0 mt-1.5 text-[13px] text-[#9fb3bb]">{hint}</p> : null}
+          </div>
+          <p className={cn(boardValue(value === 0), 'mt-0 text-[52px]')}>{shown}</p>
+        </div>
+      );
+    }
+    return (
+      <div className={cn(boardTile, compact && boardTileCompact)}>
+        <BoardKpiHead label={label} tone={tone} icon={icon} compact={compact} />
+        <p className={boardValue(value === 0)}>{shown}</p>
+        {hint ? <p className={boardHint}>{hint}</p> : null}
+      </div>
+    );
+  }
+
   return (
     <div className="border-line surface h-full rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06),0_1px_2px_rgba(16,24,40,0.04)]">
       {/*

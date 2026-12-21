@@ -1,5 +1,7 @@
 import { cn } from '@/lib/chromia/utils/cn';
 
+import { BoardIcon } from './kpi-board';
+
 /**
  * Data-entry presentation kit.
  *
@@ -44,6 +46,7 @@ export function SectionCard({
   size = 'md',
   actions,
   padded = true,
+  variant = 'card',
   children,
 }: {
   /** Optional step chip — omit for a plain titled card. */
@@ -59,9 +62,30 @@ export function SectionCard({
   actions?: React.ReactNode;
   /** Off when the body is a full-bleed table. */
   padded?: boolean;
+  /**
+   * `board` is the dark KPI band (the owner's pick, 21 Dec 2026 — sample B):
+   * a page's Dashboard in the Production dashboard's dark look. The accent,
+   * step, size and padding are the light card's and do not apply to it.
+   */
+  variant?: 'card' | 'board';
   children: React.ReactNode;
 }) {
   const large = size === 'lg';
+
+  if (variant === 'board') {
+    return (
+      <section data-kpi-board="" className="rounded-[20px] bg-[#0a1c22] px-4 pt-5 pb-5 text-[#f1f5f9] sm:px-6 sm:pt-[22px] sm:pb-6">
+        <header className="mb-[18px] flex flex-wrap items-center gap-3">
+          <span aria-hidden className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-[#133540] text-[#5ec4d6]">
+            <BoardIcon name="grid" className="size-[18px]" />
+          </span>
+          <h2 className="m-0 text-[17px] font-bold tracking-tight text-white">{title}</h2>
+          {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
+        </header>
+        {children}
+      </section>
+    );
+  }
 
   return (
     <section className="border-line surface relative overflow-hidden rounded-xl border shadow-[0_1px_3px_rgba(16,24,40,0.06),0_1px_2px_rgba(16,24,40,0.04)]">

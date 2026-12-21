@@ -14,6 +14,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 4 | The column Remarks / Notes is now Output / Productivity | Done |
 | 5 | Attendance in the look of the owner's picture: navy table head, banded rows, Enter and Edit buttons, a Date box and a blue note | Done |
 | 6 | The Production dashboard as design sample H: a dark board with the ring of places on the left and the same twelve KPIs, larger, on the right | Done |
+| 7 | The Dashboard (KPI section) of seven pages as design sample B, a dark band like the Production dashboard's; "Recal. Tracking" renamed "Recalibration Tracking" | Done |
 
 ---
 
@@ -281,3 +282,62 @@ Sample H came from the second set of design samples (E to I). The owner's limits
 
 - Port all five files. The `globals.css` rules name `.shell-main`, which Pacific-ERP's Shell carries as well.
 
+### Change #7: Page KPI sections — design sample B
+
+#### Requirement (as given, condensed)
+
+> Redesign the top Dashboard/KPI subsection of Stockyard, Dispatched, Approved Slabs, Trimming, Recalibration, Recalibration Tracking and Orders — more professional, modern and polished. Rename the existing label "Recal. Tracking" to "Recalibration Tracking".
+
+The owner's limits, as given:
+- keep the exact KPIs of every page: no KPI added or removed, and no name, value, calculation, data source or description changed;
+- keep every click, drill-down, navigation and workflow working exactly as now;
+- add no new feature;
+- touch only the KPI section, not the rest of the page.
+
+Samples came first: 17 of them (A, B and C for Trimming, Recalibration and Recalibration Tracking; A and B for the others), on a design canvas. The owner chose **B**: "Build B".
+
+#### Implemented
+
+- **One dark band on all seven pages**, in the look of the Production dashboard's board (change 6):
+  - `SectionCard variant="board"`: the band itself (#0a1c22), headed by an icon and "Dashboard";
+  - `Stat board`: a dark counting tile;
+  - `kpi-board.tsx` (new): the colours, the line icons and the tile classes, so the seven bands stay one design.
+- **The tiles:** a colour dot, the KPI's name in capitals and its icon, then the figure (38 px, white; a zero dimmer), then the same hint as before. Clickable tiles have a brighter edge and the same click line with an arrow ("Click to View Slabs →"). The open tile lights up and reads "Shown below · click to show all" (Orders: "… click to close"), as before.
+- **Trimming and Recalibration:** OVERALL STATUS and CURRENT STATUS each become a panel inside the band, with the same headings and descriptions. Recalibration's Current Status stays five in one row; those tiles have no icon and slightly smaller names, and their dot sits in the name's first line, so a long word such as RECALIBRATION keeps the tile's full width on a laptop.
+- **Approved Slabs:** its one KPI is one wide tile: icon, name and hint on the left, the figure on the right.
+- **Recalibration Tracking:**
+  - renamed in the sidebar (`navModel.ts`, `navigation.ts`) and in the page title (was "Recalibration tracking");
+  - its KPIs, which had no heading, are now in the band under "Dashboard" like the other pages;
+  - the six attempt / waste tiles are the compact kind.
+- **Orders:** the same search (dark input with a search icon, a cyan Search button, "Clear search") and the same four KPIs. Each figure is in its KPI's own colour (green, red, cyan, amber), with its PI and order line under it.
+- **Figures are grouped** (1,807), as on the Production dashboard; the numbers themselves are unchanged.
+- **Unchanged:**
+  - every label, hint, link and query string;
+  - the tables the cards open, the slab search, and Find a Slab;
+  - every count and repository.
+
+#### Files
+
+- `src/components/chromia/ui/kpi-board.tsx` (new)
+- `src/components/chromia/ui/form.tsx`: `SectionCard`'s `variant="board"`.
+- `src/components/chromia/ui/index.tsx`: `Stat`'s `board`, `icon`, `compact` and `wide`.
+- `src/app/chromia/{stockyard,dispatch,approved,trimming,recalibrations,recalibration-tracking,orders}/page.tsx`
+- `src/lib/navModel.ts`, `src/lib/chromia/config/navigation.ts`: the rename.
+- `tests/chromia/swipe-nav.test.ts`, `tests/chromia/trimming.test.ts`: expect "Recalibration Tracking".
+
+#### Verified
+
+- `tsc --noEmit` clean. Vitest 779 / 779 and node tests 149 / 149. The page tests' checks (section order, the Stat labels, the card links, the five-a-row grid, Orders' structure) hold unchanged.
+- In the browser (local, Chromia):
+  - all seven bands carry each KPI's exact name, hint and click line, with the same link targets as before;
+  - at 1024, 1280 and 1440 px no text runs out of a tile;
+  - at 375 px nothing is wider than the screen;
+  - a Recalibration card opens its rows and lights up;
+  - an Orders card opens its list, and a search keeps the open card and shows Clear search;
+  - "Recalibration Tracking" fits the sidebar on one line;
+  - no errors in the console or the server log.
+
+#### Main ERP notes
+
+- Port `kpi-board.tsx`, the two UI files, the seven pages, the two nav files and the two tests.
+- Pacific-ERP's own nav labels, if separate, need the same rename.

@@ -95,7 +95,7 @@ export const CHROMIA_ITEMS: NavItem[] = [
   // First of RECALIBRATION & TRIMMING (7 Nov 2026): slabs graded C → Trimming.
   { href: "/chromia/trimming",               icon: I.scissors, label: "Trimming" },
   { href: "/chromia/recalibrations",         icon: I.spanner,  label: "Recalibration" },
-  { href: "/chromia/recalibration-tracking", icon: I.live,     label: "Recal. Tracking" },
+  { href: "/chromia/recalibration-tracking", icon: I.live,     label: "Recalibration Tracking" },
   { href: "/chromia/reports",                icon: I.ceo,      label: "Reports" },
   { href: "/chromia/downloads",              icon: I.box,      label: "Downloads" },
   { href: "/chromia/import",                 icon: I.entry,    label: "Import" },
@@ -114,7 +114,7 @@ const sections = (...blocks: NavBlock[][]): NavModel => ({ kind: "sections", blo
 export function chromiaNav(): NavModel {
   return sections(
     section("Production", CHROMIA_ITEMS.filter((t) => ["/chromia/dashboard", "/chromia/operator", "/chromia/slabs", "/chromia/stockyard", "/chromia/dispatch", "/chromia/approved"].includes(t.href))),
-    // Trimming, Recalibration, Recal. Tracking — in that order (7 Nov 2026).
+    // Trimming, Recalibration, Recalibration Tracking — in that order (7 Nov 2026; renamed from "Recal. Tracking" 21 Dec 2026).
     section("Recalibration & Trimming", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/trimming" || t.href.startsWith("/chromia/recalibration"))),
     section("Reports", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/reports" || t.href === "/chromia/downloads")),
     section("Setup", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/import")),

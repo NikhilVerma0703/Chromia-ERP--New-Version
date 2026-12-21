@@ -1,10 +1,23 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { EmptyState, PageHeader } from '@/components/chromia/ui';
+import { EmptyState, PageHeader, type Tone } from '@/components/chromia/ui';
 import { EditLink } from '@/components/chromia/ui/edit-link';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import {
+  BoardKpiHead,
+  boardCount,
+  boardCta,
+  boardGroup,
+  boardGroupAbout,
+  boardGroupHead,
+  boardGroupHeading,
+  boardHint,
+  boardTileLink,
+  boardValue,
+  type BoardIconName,
+} from '@/components/chromia/ui/kpi-board';
 import { KpiSlabSearch } from '@/components/chromia/ui/kpi-slab-search';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
@@ -53,15 +66,27 @@ const STAGE_CLASS: Record<TrimmingStage, string> = {
   DONE: 'text-status-done font-medium',
 };
 
-const CARD_TONE: Record<TrimBoardView, string> = {
-  trimmed: 'bg-status-trimming',
-  sent: 'bg-status-hold',
-  received: 'bg-status-active',
-  pending: 'bg-status-waste',
-  ready: 'bg-status-trimming',
-  out: 'bg-status-hold',
-  returned: 'bg-status-active',
-  available: 'bg-status-done',
+const CARD_TONE: Record<TrimBoardView, Tone> = {
+  trimmed: 'trimming',
+  sent: 'hold',
+  received: 'active',
+  pending: 'waste',
+  ready: 'trimming',
+  out: 'hold',
+  returned: 'active',
+  available: 'done',
+};
+
+/** Each card's icon on the dark band (21 Dec 2026). */
+const CARD_ICON: Record<TrimBoardView, BoardIconName> = {
+  trimmed: 'crop',
+  sent: 'send',
+  received: 'receive',
+  pending: 'hourglass',
+  ready: 'clipboard',
+  out: 'truck',
+  returned: 'inbox',
+  available: 'package',
 };
 
 /** What each card counts, under its number. */
@@ -132,20 +157,23 @@ export default async function TrimmingPage({ searchParams }: { searchParams: Pro
       />
 
       {/* ------------------------------------------------------ Dashboard --- */}
+      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B): each status its own panel. */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" accent="brand" padded>
+        <SectionCard title="Dashboard" variant="board">
           {(
             [
               ['OVERALL STATUS', 'All trimming from the beginning — Total Trimming counts each slab once; Sent, Received and Pending count every send and receipt (a slab trimmed twice counts twice).', TRIM_OVERALL_VIEWS],
               ['CURRENT STATUS', 'Where each slab is now — by its latest trimming, each slab in one card; Available is the part of Received not yet reprinted.', TRIM_CURRENT_VIEWS],
             ] as const
           ).map(([heading, about, views], i) => (
-            <section key={heading} aria-labelledby={`trim-${i}`} className={i === 0 ? 'mb-6' : ''}>
-              <h3 id={`trim-${i}`} className="text-foreground text-xs font-semibold tracking-[0.14em]">
-                {heading}
-              </h3>
-              <p className="text-muted mt-1 mb-3 text-xs">{about}</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <section key={heading} aria-labelledby={`trim-${i}`} className={`${boardGroup} ${i === 0 ? 'mb-4' : ''}`}>
+              <div className={boardGroupHead}>
+                <h3 id={`trim-${i}`} className={boardGroupHeading}>
+                  {heading}
+                </h3>
+                <p className={boardGroupAbout}>{about}</p>
+              </div>
+              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                 {views.map((view) => {
                   const active = filters.view === view;
                   const slabs = (TRIM_CURRENT_VIEWS as readonly string[]).includes(view);
@@ -156,18 +184,14 @@ export default async function TrimmingPage({ searchParams }: { searchParams: Pro
                       aria-current={active ? 'true' : undefined}
                       data-kpi={view}
                       title={active ? 'Showing these — click again to show every slab' : `Show ${TRIM_VIEW_LABELS[view].toLowerCase()} in the table`}
-                      className={`surface block h-full rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${
-                        active ? 'border-brand-600 ring-brand-600 ring-2' : 'border-line'
-                      }`}
+                      className={boardTileLink(active)}
                     >
-                      <div className="flex items-start gap-2">
-                        <span className={`mt-[6px] inline-block size-1.5 shrink-0 rounded-full ${CARD_TONE[view]}`} />
-                        <span className="text-muted text-[11px] leading-[1.35] font-semibold tracking-[0.1em] uppercase">{TRIM_VIEW_LABELS[view]}</span>
-                      </div>
-                      <p className="mt-3 text-[30px] leading-none font-semibold tracking-tight tabular-nums">{kpis[view]}</p>
-                      <p className="text-muted mt-2 text-xs">{CARD_HINT[view]}</p>
-                      <p className="text-brand-700 mt-2 text-xs font-semibold">
+                      <BoardKpiHead label={TRIM_VIEW_LABELS[view]} tone={CARD_TONE[view]} icon={CARD_ICON[view]} />
+                      <p className={boardValue(kpis[view] === 0)}>{boardCount(kpis[view])}</p>
+                      <p className={boardHint}>{CARD_HINT[view]}</p>
+                      <p className={boardCta}>
                         {active ? 'Shown below · click to show all' : slabs ? 'Click to View Slabs' : 'Click to view'}
+                        {active ? null : <span aria-hidden="true"> →</span>}
                       </p>
                     </Link>
                   );

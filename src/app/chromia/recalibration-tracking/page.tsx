@@ -119,50 +119,62 @@ export default async function RecalibrationTrackingPage({
 
   return (
     <>
-      <PageHeader eyebrow="Monitoring" title="Recalibration tracking" />
+      {/* "Recalibration Tracking", as the sidebar now names it (21 Dec 2026; was "Recal. Tracking"). */}
+      <PageHeader eyebrow="Monitoring" title="Recalibration Tracking" />
 
       {/* ------------------------------------------------------------ KPIs --- */}
-      <section className="mb-8">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {/*
-           * The figures follow the search rather than ignoring it: filter to
-           * one material and the cards tell you how that material behaves,
-           * which is the question worth asking. The hint says so out loud, so
-           * a number that has changed is never mistaken for the plant total.
-           */}
-          <Stat
-            label="Total Recalibration Slabs"
-            value={kpis.total}
-            tone="recalibration"
-            hint={filtered ? 'Matching the current filters' : undefined}
-          />
-          <Stat
-            label="Waiting In Plant"
-            value={kpis.waiting}
-            tone="hold"
-            hint="Condemned by QC, not yet sent"
-          />
-          <Stat label="Out For Recalibration" value={kpis.out} tone="active" />
-          <Stat
-            label="Cleared After Recalibration"
-            value={kpis.cleared}
-            tone="done"
-            hint="Passed QC on a later pass"
-          />
-        </div>
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          {kpis.completed.map((bucket) => (
+      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B), headed Dashboard as on the other pages. */}
+      <div className="mb-8">
+        <SectionCard title="Dashboard" variant="board">
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            {/*
+             * The figures follow the search rather than ignoring it: filter to
+             * one material and the cards tell you how that material behaves,
+             * which is the question worth asking. The hint says so out loud, so
+             * a number that has changed is never mistaken for the plant total.
+             */}
             <Stat
-              key={bucket.attempt}
-              label={bucket.label}
-              value={bucket.count}
-              tone={bucket.attempt >= 4 ? 'waste' : 'neutral'}
+              label="Total Recalibration Slabs"
+              value={kpis.total}
+              tone="recalibration"
+              hint={filtered ? 'Matching the current filters' : undefined}
+              board
+              icon="recal"
             />
-          ))}
-          <Stat label="Written Off / Waste" value={kpis.writtenOff} tone="waste" />
-        </div>
-      </section>
+            <Stat
+              label="Waiting In Plant"
+              value={kpis.waiting}
+              tone="hold"
+              hint="Condemned by QC, not yet sent"
+              board
+              icon="clock"
+            />
+            <Stat label="Out For Recalibration" value={kpis.out} tone="active" board icon="truck" />
+            <Stat
+              label="Cleared After Recalibration"
+              value={kpis.cleared}
+              tone="done"
+              hint="Passed QC on a later pass"
+              board
+              icon="shield"
+            />
+          </div>
+
+          <div className="mt-3.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            {kpis.completed.map((bucket) => (
+              <Stat
+                key={bucket.attempt}
+                label={bucket.label}
+                value={bucket.count}
+                tone={bucket.attempt >= 4 ? 'waste' : 'neutral'}
+                board
+                compact
+              />
+            ))}
+            <Stat label="Written Off / Waste" value={kpis.writtenOff} tone="waste" board compact />
+          </div>
+        </SectionCard>
+      </div>
 
       <FilterBar filters={filters} baseMaterials={baseMaterials} designs={designs} />
 

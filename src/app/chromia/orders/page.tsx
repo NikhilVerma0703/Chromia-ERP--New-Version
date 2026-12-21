@@ -1,8 +1,21 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { EmptyState, PageHeader } from '@/components/chromia/ui';
+import { EmptyState, PageHeader, type Tone } from '@/components/chromia/ui';
 import { field, SectionCard } from '@/components/chromia/ui/form';
+import {
+  BoardIcon,
+  BoardKpiHead,
+  boardButton,
+  boardCount,
+  boardCta,
+  boardField,
+  boardLabel,
+  boardSub,
+  boardTileLink,
+  BOARD_TEXT,
+  type BoardIconName,
+} from '@/components/chromia/ui/kpi-board';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/access';
 import { API_ROUTES, APP_ROUTES } from '@/lib/chromia/constants/app';
 import {
@@ -85,13 +98,14 @@ const clearButton =
   'border-line surface hover:border-line-strong inline-flex h-11 items-center justify-center rounded-lg border px-5 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]';
 
 /** Each KPI card: its colour, the words on it, and what it counts. */
-const KPI: Record<OrderView, { title: string; tone: string; ring: string; dot: string; slabs?: boolean; units?: boolean; empty: string }> = {
+// Each KPI's colour and icon on the dark band (21 Dec 2026): green, red, cyan and amber as before.
+const KPI: Record<OrderView, { title: string; status: Tone; icon: BoardIconName; slabs?: boolean; units?: boolean; empty: string }> = {
   // PI-based (the owner, 7 Dec 2026, change 2): each PI/Reference Number once — see countOrders.
-  completed: { title: 'Total Completed Orders', tone: 'text-status-done', ring: 'border-status-done ring-status-done ring-2', dot: 'bg-status-done', units: true, empty: 'No PI has every design delivered yet.' },
-  pending: { title: 'Total Pending Orders', tone: 'text-status-waste', ring: 'border-status-waste ring-status-waste ring-2', dot: 'bg-status-waste', units: true, empty: 'No order is pending.' },
+  completed: { title: 'Total Completed Orders', status: 'done', icon: 'clipboardCheck', units: true, empty: 'No PI has every design delivered yet.' },
+  pending: { title: 'Total Pending Orders', status: 'waste', icon: 'clock', units: true, empty: 'No order is pending.' },
   // Printing Status (2 Dec 2026, change 3): these two count SLABS — see printingKpiOf.
-  printed: { title: 'Total Printing Completed', tone: 'text-status-approved', ring: 'border-status-approved ring-status-approved ring-2', dot: 'bg-status-approved', slabs: true, empty: 'No order has its printing completed yet.' },
-  notPrinted: { title: 'Total Not Printing', tone: 'text-status-hold', ring: 'border-status-hold ring-status-hold ring-2', dot: 'bg-status-hold', slabs: true, empty: 'Every order has its printing completed.' },
+  printed: { title: 'Total Printing Completed', status: 'approved', icon: 'printer', slabs: true, empty: 'No order has its printing completed yet.' },
+  notPrinted: { title: 'Total Not Printing', status: 'hold', icon: 'printerOff', slabs: true, empty: 'Every order has its printing completed.' },
 };
 
 /** The order count under a slab KPI: "slabs · 3 orders". */
@@ -175,30 +189,34 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
       {/* ------------------------------------------------------ Dashboard --- */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" accent="brand">
+        <SectionCard title="Dashboard" variant="board">
+          {/* The dark band (21 Dec 2026, the owner's pick of the samples, B): the same search and four KPIs. */}
           <div className="flex flex-col gap-5">
             <form action={APP_ROUTES.orders} method="get" className="flex flex-wrap items-end gap-3" role="search">
               <KeepQuery query={{ view, ordersDesign }} />
               <label className="flex min-w-[240px] flex-1 flex-col gap-1.5 sm:max-w-md">
-                <span className="text-muted text-[13px] font-medium">{full ? `Search Customer Name or ${PI_LABEL}` : `Search Design Name or ${PI_LABEL}`}</span>
-                {full ? (
-                  <input name="customer" type="search" defaultValue={customer} placeholder="Customer name or PI" maxLength={100} className={field} />
-                ) : (
-                  <input name="design" type="search" defaultValue={design} placeholder="Design name or PI" maxLength={100} className={field} />
-                )}
+                <span className={boardLabel}>{full ? `Search Customer Name or ${PI_LABEL}` : `Search Design Name or ${PI_LABEL}`}</span>
+                <span className="relative block">
+                  <BoardIcon name="search" className="pointer-events-none absolute top-[13px] left-3 size-[18px] text-[#9fb3bb]" />
+                  {full ? (
+                    <input name="customer" type="search" defaultValue={customer} placeholder="Customer name or PI" maxLength={100} className={boardField} />
+                  ) : (
+                    <input name="design" type="search" defaultValue={design} placeholder="Design name or PI" maxLength={100} className={boardField} />
+                  )}
+                </span>
               </label>
-              <button type="submit" className={searchButton}>
+              <button type="submit" className={boardButton}>
                 Search
               </button>
               {searched ? (
-                <Link href={ordersHref({ view, ordersDesign })} className="text-brand-700 inline-flex h-11 items-center text-sm font-medium hover:underline">
+                <Link href={ordersHref({ view, ordersDesign })} className="inline-flex h-11 items-center text-sm font-medium text-[#5ec4d6] hover:underline">
                   Clear search
                 </Link>
               ) : null}
             </form>
 
             {/* Four KPIs (2 Dec 2026): two a row on a tablet, four from a laptop up. */}
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
               {(['completed', 'pending', 'printed', 'notPrinted'] as const).map((kpi) => {
                 const active = view === kpi;
                 const k = KPI[kpi];
@@ -210,26 +228,26 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     data-kpi={kpi}
                     aria-current={active ? 'true' : undefined}
                     title={active ? `Showing the orders of ${k.title} — click again to close` : `Show the orders of ${k.title}`}
-                    className={`surface block rounded-xl border p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${active ? k.ring : 'border-line'}`}
+                    className={boardTileLink(active)}
                   >
-                    <div className="flex items-start gap-2">
-                      <span className={`${k.dot} mt-[6px] inline-block size-2 shrink-0 rounded-full`} />
-                      <span className="text-muted text-[12px] font-semibold tracking-[0.1em] uppercase">{k.title}</span>
-                    </div>
-                    <p className={`${k.tone} mt-3 text-[34px] leading-none font-bold tabular-nums`}>{counts[kpi]}</p>
+                    <BoardKpiHead label={k.title} tone={k.status} icon={k.icon} />
+                    <p className={`${BOARD_TEXT[k.status]} m-0 mt-3.5 text-[38px] leading-none font-extrabold tracking-tight tabular-nums`}>{boardCount(counts[kpi])}</p>
                     {k.slabs ? (
-                      <p className="text-muted mt-1 text-xs font-medium tabular-nums">
+                      <p className={boardSub}>
                         {ordersOf(kpi === 'printed' ? counts.printedOrders : counts.notPrintedOrders)}
                       </p>
                     ) : null}
                     {k.units ? (
-                      <p className="text-muted mt-1 text-xs font-medium tabular-nums" title="Each PI/Reference Number once, however many designs; an order with no PI yet counts on its own">
+                      <p className={boardSub} title="Each PI/Reference Number once, however many designs; an order with no PI yet counts on its own">
                         {kpi === 'completed'
                           ? designsOf(counts.completed, withoutPi.completed, counts.completedOrders)
                           : designsOf(counts.pending, withoutPi.pending, counts.pendingOrders)}
                       </p>
                     ) : null}
-                    <p className={`${k.tone} mt-2 text-xs font-semibold`}>{active ? 'Shown below · click to close' : 'Click to See Orders'}</p>
+                    <p className={boardCta}>
+                      {active ? 'Shown below · click to close' : 'Click to See Orders'}
+                      {active ? null : <span aria-hidden="true"> →</span>}
+                    </p>
                   </Link>
                 );
               })}

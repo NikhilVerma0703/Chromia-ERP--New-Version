@@ -153,14 +153,15 @@ export default async function StockyardPage({
 
       {/* ------------------------------------------------------ Dashboard --- */}
       {/* Four KPIs (7 Nov 2026, change 10): Total Stock Slabs is gone. Current
-          Stock Available is the In Stock Records table's own count. */}
+          Stock Available is the In Stock Records table's own count. The dark
+          band (21 Dec 2026, the owner's pick of the samples, B). */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" accent="brand" padded>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Current Stock Available" value={kpis.currentStock} hint="On the racks now" tone="stock" />
-            <Stat label="Total Dispatched Slabs" value={kpis.dispatched} tone="done" />
-            <Stat label="Total Approved Slabs" value={kpis.approved} tone="approved" />
-            <Stat label="Total Sample Cutting Slabs" value={kpis.sampleCutting} tone="hold" />
+        <SectionCard title="Dashboard" variant="board">
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            <Stat label="Current Stock Available" value={kpis.currentStock} hint="On the racks now" tone="stock" board icon="stack" />
+            <Stat label="Total Dispatched Slabs" value={kpis.dispatched} tone="done" board icon="truck" />
+            <Stat label="Total Approved Slabs" value={kpis.approved} tone="approved" board icon="check" />
+            <Stat label="Total Sample Cutting Slabs" value={kpis.sampleCutting} tone="hold" board icon="scissors" />
           </div>
         </SectionCard>
       </div>

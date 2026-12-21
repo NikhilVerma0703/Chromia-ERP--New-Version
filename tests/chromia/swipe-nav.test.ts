@@ -32,7 +32,7 @@ describe('which section the swipe starts from', () => {
   it('does not mistake one section for another that starts the same way', () => {
     // "/recalibration-tracking" must not be read as "/recalibrations".
     expect(SECTIONS[sectionIndex(SECTIONS, '/chromia/recalibration-tracking')]?.title).toBe(
-      'Recal. Tracking',
+      'Recalibration Tracking',
     );
   });
 

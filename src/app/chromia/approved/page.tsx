@@ -61,11 +61,10 @@ export default async function ApprovedSlabsPage({ searchParams }: { searchParams
       <PageHeader title="Approved Slabs" description={`${total} ${total === 1 ? 'slab' : 'slabs'} approved in the Stockyard`} />
 
       {/* ------------------------------------------------------ Dashboard --- */}
+      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B): the one KPI as one wide tile. */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" accent="brand" padded>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Total Approved Slabs" value={total} hint="Marked as Approved in the Stockyard" tone="approved" />
-          </div>
+        <SectionCard title="Dashboard" variant="board">
+          <Stat label="Total Approved Slabs" value={total} hint="Marked as Approved in the Stockyard" tone="approved" board icon="check" wide />
         </SectionCard>
       </div>
 

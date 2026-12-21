@@ -1,8 +1,21 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { EmptyState, PageHeader } from '@/components/chromia/ui';
+import { EmptyState, PageHeader, type Tone } from '@/components/chromia/ui';
 import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import {
+  BoardKpiHead,
+  boardCount,
+  boardCta,
+  boardGroup,
+  boardGroupAbout,
+  boardGroupHead,
+  boardGroupHeading,
+  boardHint,
+  boardTileLink,
+  boardValue,
+  type BoardIconName,
+} from '@/components/chromia/ui/kpi-board';
 import { KpiSlabSearch } from '@/components/chromia/ui/kpi-slab-search';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
@@ -52,16 +65,29 @@ const STAGE_CLASS: Record<string, string> = {
   REJECTED: 'text-status-rejected font-semibold',
 };
 
-const CARD_TONE: Record<BoardView, string> = {
-  recalibrated: 'bg-status-recalibration',
-  sent: 'bg-status-hold',
-  received: 'bg-status-active',
-  pending: 'bg-status-waste',
-  ready: 'bg-status-recalibration',
-  out: 'bg-status-hold',
-  returned: 'bg-status-active',
-  available: 'bg-status-done',
-  rejected: 'bg-status-rejected',
+const CARD_TONE: Record<BoardView, Tone> = {
+  recalibrated: 'recalibration',
+  sent: 'hold',
+  received: 'active',
+  pending: 'waste',
+  ready: 'recalibration',
+  out: 'hold',
+  returned: 'active',
+  available: 'done',
+  rejected: 'rejected',
+};
+
+/** Each card's icon on the dark band (21 Dec 2026) — shown on the four-a-row cards; the row of five goes without. */
+const CARD_ICON: Record<BoardView, BoardIconName> = {
+  recalibrated: 'recal',
+  sent: 'send',
+  received: 'receive',
+  pending: 'hourglass',
+  ready: 'clipboard',
+  out: 'truck',
+  returned: 'inbox',
+  available: 'package',
+  rejected: 'xCircle',
 };
 
 /** What each card counts, under its number. */
@@ -144,19 +170,22 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
       />
 
       {/* ------------------------------------------------------ Dashboard --- */}
+      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B): each status its own panel. */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" accent="brand" padded>
+        <SectionCard title="Dashboard" variant="board">
           {(
             [
               ['OVERALL STATUS', 'All recalibration from the beginning — Total Recalibrated counts each slab once; Sent, Received and Pending count every send and receipt (a slab sent twice counts twice).', OVERALL_VIEWS],
               ['CURRENT STATUS', 'Where each slab is now — each slab in one card; Available is the part of Received not yet reprinted.', CURRENT_VIEWS],
             ] as const
           ).map(([heading, about, views], i) => (
-            <section key={heading} aria-labelledby={`recal-${i}`} className={i === 0 ? 'mb-6' : ''}>
-              <h3 id={`recal-${i}`} className="text-foreground text-xs font-semibold tracking-[0.14em]">
-                {heading}
-              </h3>
-              <p className="text-muted mt-1 mb-3 text-xs">{about}</p>
+            <section key={heading} aria-labelledby={`recal-${i}`} className={`${boardGroup} ${i === 0 ? 'mb-4' : ''}`}>
+              <div className={boardGroupHead}>
+                <h3 id={`recal-${i}`} className={boardGroupHeading}>
+                  {heading}
+                </h3>
+                <p className={boardGroupAbout}>{about}</p>
+              </div>
               {/* Five Current Status cards in one row (Rejected Slabs, 1 Dec 2026): a little narrower and tighter. */}
               <div className={views.length > 4 ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-5' : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4'}>
                 {views.map((view) => {
@@ -169,22 +198,14 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                       aria-current={active ? 'true' : undefined}
                       data-kpi={view}
                       title={active ? 'Showing these — click again to show every slab' : `Show ${BOARD_VIEW_LABELS[view].toLowerCase()} in the table`}
-                      className={`surface block h-full rounded-xl border ${views.length > 4 ? 'p-4' : 'p-5'} shadow-[0_1px_3px_rgba(16,24,40,0.06)] transition-colors hover:border-brand-400 ${
-                        active ? 'border-brand-600 ring-brand-600 ring-2' : 'border-line'
-                      }`}
+                      className={boardTileLink(active, views.length > 4)}
                     >
-                      <div className="flex items-start gap-2">
-                        <span className={`mt-[6px] inline-block size-1.5 shrink-0 rounded-full ${CARD_TONE[view]}`} />
-                        <span
-                          className={`text-muted leading-[1.35] font-semibold uppercase ${views.length > 4 ? 'text-[10px] tracking-[0.05em]' : 'text-[11px] tracking-[0.1em]'}`}
-                        >
-                          {BOARD_VIEW_LABELS[view]}
-                        </span>
-                      </div>
-                      <p className={`mt-3 leading-none font-semibold tracking-tight tabular-nums ${views.length > 4 ? 'text-[26px]' : 'text-[30px]'}`}>{kpis[view]}</p>
-                      <p className="text-muted mt-2 text-xs">{CARD_HINT[view]}</p>
-                      <p className="text-brand-700 mt-2 text-xs font-semibold">
+                      <BoardKpiHead label={BOARD_VIEW_LABELS[view]} tone={CARD_TONE[view]} icon={CARD_ICON[view]} compact={views.length > 4} />
+                      <p className={boardValue(kpis[view] === 0)}>{boardCount(kpis[view])}</p>
+                      <p className={boardHint}>{CARD_HINT[view]}</p>
+                      <p className={boardCta}>
                         {active ? 'Shown below · click to show all' : slabs ? 'Click to View Slabs' : 'Click to view'}
+                        {active ? null : <span aria-hidden="true"> →</span>}
                       </p>
                     </Link>
                   );

@@ -101,21 +101,26 @@ export default async function DispatchedPage({
       />
 
       {/* ------------------------------------------------------ Dashboard --- */}
+      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B). */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" accent="brand" padded>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Total Dispatched Slabs" value={kpis.total} hint="All dispatched to date" tone="done" />
+        <SectionCard title="Dashboard" variant="board">
+          <div className="grid gap-3.5 sm:grid-cols-3">
+            <Stat label="Total Dispatched Slabs" value={kpis.total} hint="All dispatched to date" tone="done" board icon="truck" />
             <Stat
               label="Current Month Dispatched Slabs"
               value={kpis.currentMonth}
               hint={monthLabel(thisMonth)}
               tone="done"
+              board
+              icon="calendar"
             />
             <Stat
               label="Previous Month Dispatched Slabs"
               value={kpis.previousMonth}
               hint={monthLabel(months[1] ?? thisMonth)}
               tone="done"
+              board
+              icon="calendarPrev"
             />
           </div>
         </SectionCard>

@@ -86,11 +86,11 @@ describe('Trimming — Current Status follows what is saved', () => {
 });
 
 describe('Trimming — sidebar and table', () => {
-  it('RECALIBRATION & TRIMMING: Trimming, Recalibration, Recal. Tracking; Production unchanged', () => {
+  it('RECALIBRATION & TRIMMING: Trimming, Recalibration, Recalibration Tracking (renamed from Recal. Tracking, 21 Dec 2026); Production unchanged', () => {
     const model = chromiaNav();
     if (model.kind !== 'sections') throw new Error('sections expected');
     const block = (label: string) => model.blocks.find((b) => b.label === label)?.items.map((i) => i.label);
-    expect(block('Recalibration & Trimming')).toEqual(['Trimming', 'Recalibration', 'Recal. Tracking']);
+    expect(block('Recalibration & Trimming')).toEqual(['Trimming', 'Recalibration', 'Recalibration Tracking']);
     expect(block('Production')).toEqual(['Dashboard', 'Slab Entry', 'Slab Records', 'Stockyard', 'Dispatched', 'Approved Slabs']);
     expect(navigation.map((n) => n.title).indexOf('Trimming')).toBe(navigation.map((n) => n.title).indexOf('Recalibration') - 1);
   });

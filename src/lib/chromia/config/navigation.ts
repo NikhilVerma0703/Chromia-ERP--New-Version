@@ -34,7 +34,8 @@ export const navigation: readonly NavItem[] = [
   // Grade C → Trimming, first of Recalibration & Trimming (7 Nov 2026).
   { title: 'Trimming', href: '/chromia/trimming', icon: 'trimming' },
   { title: 'Recalibration', href: '/chromia/recalibrations', icon: 'recalibration' },
-  { title: 'Recal. Tracking', href: '/chromia/recalibration-tracking', icon: 'tracking' },
+  // "Recalibration Tracking" in full (the owner, 21 Dec 2026; was "Recal. Tracking").
+  { title: 'Recalibration Tracking', href: '/chromia/recalibration-tracking', icon: 'tracking' },
   { title: 'Reports', href: '/chromia/reports', icon: 'reports' },
   { title: 'Downloads', href: '/chromia/downloads', icon: 'downloads' },
   { title: 'Import', href: '/chromia/import', icon: 'import' },

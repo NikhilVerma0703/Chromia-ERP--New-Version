@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import {
-  LATE_EVENING, lineNames, maskClock, problemSentence, readClock, readTimeline, shiftsOnPage, toEdit, toStore, withTimeTo,
+  isOnPage, lineNames, maskClock, problemSentence, readClock, readTimeline, shiftsOnPage, toEdit, toStore, withTimeTo,
   type ActivityItem, type AttendanceShift, type ShiftFrame,
 } from "../src/lib/daily-activities/activities.ts";
 import {
@@ -205,34 +205,39 @@ test("no time is shown or typed with AM or PM", () => {
   }
 });
 
-test("today's page has today's shifts, and last night's before them", () => {
+test("a date's page has the shifts whose In-Time is on that date, and no others", () => {
   const row = (date: string, shiftNo: number, inTime: string, outTime = "", out: string | null = null): AttendanceShift =>
     ({ date, shiftNo, inTime, outTime, outDate: out });
   const on = (rows: AttendanceShift[]) => shiftsOnPage(rows, DAY).map((r) => `${r.date.slice(-2)}#${r.shiftNo}`);
   assert.deepEqual(on([row(DAY, 2, "16:00"), row(DAY, 1, "06:00", "14:00")]), ["19#1", "19#2"]);
-  // Yesterday's day shift is finished with; the night shift that ended this morning is not.
-  assert.deepEqual(on([row("2026-12-18", 1, "06:00", "14:00", "2026-12-18"), row("2026-12-18", 2, "22:00", "06:10", "2026-12-19")]), ["18#2"]);
-  assert.deepEqual(on([row("2026-12-18", 1, "22:00", "06:10"), row(DAY, 1, "18:00")]), ["18#1", "19#1"], "read from the times when no Out date is recorded");
-  // Still running: its Out-Time is not marked yet.
-  assert.deepEqual(on([row("2026-12-18", 1, "22:00")]), ["18#1"]);
-  // An earlier day left open is Attendance's to put right, not this page's.
-  assert.deepEqual(on([row("2026-12-17", 1, "22:00")]), []);
-  assert.deepEqual(on([row("2026-12-17", 1, "14:00", "01:00", DAY)]), ["17#1"], "a shift of a day and more that ended today");
+  // The owner's example (21 Dec 2026): In 14:15 yesterday, Out 06:03 this
+  // morning. The shift is yesterday's, and stays on yesterday's page.
+  assert.deepEqual(on([row("2026-12-18", 1, "14:15", "06:03", DAY)]), []);
+  assert.deepEqual(on([row("2026-12-18", 1, "22:00", "06:10"), row(DAY, 1, "18:00")]), ["19#1"], "read from the date, not the times");
+  assert.deepEqual(on([row("2026-12-18", 1, "22:00")]), [], "still running, but begun yesterday");
+  assert.deepEqual(on([row("2026-12-18", 1, "14:00", "23:50", "2026-12-18")]), [], "ended late yesterday evening");
+  assert.deepEqual(on([row("2026-12-17", 1, "14:00", "01:00", DAY)]), [], "a shift of a day and more that ended today");
+  // And on yesterday's own page it is there, with every shift of that date.
+  assert.deepEqual(shiftsOnPage([row("2026-12-18", 2, "22:00", "06:03", DAY), row("2026-12-18", 1, "06:00", "14:00"), row(DAY, 1, "07:43")], "2026-12-18")
+    .map((r) => `${r.date.slice(-2)}#${r.shiftNo}`), ["18#1", "18#2"]);
+  assert.doesNotMatch(readFileSync("src/lib/daily-activities/activities.ts", "utf8"), /LATE_EVENING|Night shift from|Evening shift of/);
+  assert.doesNotMatch(readFileSync("src/components/daily-activities/DailyActivitiesClient.tsx", "utf8"), /LATE_EVENING|Night shift from|Evening shift of/);
 });
 
-test("a shift that ended late yesterday evening is on today's page too", () => {
-  const row = (shiftNo: number, inTime: string, outTime: string): AttendanceShift => ({ date: "2026-12-18", shiftNo, inTime, outTime, outDate: "2026-12-18" });
-  const on = (rows: AttendanceShift[]) => shiftsOnPage(rows, DAY).map((r) => `${r.date.slice(-2)}#${r.shiftNo}`);
-  assert.equal(LATE_EVENING, "20:00");
-  assert.deepEqual(on([row(1, "14:00", "23:50")]), ["18#1"]);
-  assert.deepEqual(on([row(1, "14:00", "20:00")]), ["18#1"], "from 20:00 itself");
-  assert.deepEqual(on([row(1, "06:15", "19:59")]), [], "an evening that ends earlier is not");
-  assert.deepEqual(on([row(1, "06:00", "14:00"), row(2, "16:00", "22:10"), { date: DAY, shiftNo: 1, inTime: "06:05", outTime: "" }]), ["18#2", "19#1"], "only the shift that ended late, before today's");
-  assert.deepEqual(on([{ ...row(1, "14:00", "23:00"), date: "2026-12-17", outDate: "2026-12-17" }]), [], "the day before yesterday's is not");
-  // Its activities are held to its own times, as on the day.
-  const shift = { ...row(1, "14:00", "23:50"), today: DAY };
-  assert.equal(problem(shift, [a("Robo line", "18:00"), a("Cleaning")]), null);
-  assert.match(problem(shift, [a("x", "23:55")]) ?? "", /outside the Attendance time \(14:00 to 23:50\)/);
+test("only the operators marked in on the date are listed", () => {
+  const s = (inTime: string): AttendanceShift => ({ date: DAY, shiftNo: 1, inTime, outTime: "", outDate: null });
+  assert.equal(isOnPage([s("07:43")]), true);
+  assert.equal(isOnPage([]), false, "no attendance that date: not yet marked in, or on leave all day");
+  assert.equal(isOnPage([s("")]), false, "a shift with no In-Time");
+  assert.equal(isOnPage([s(""), { ...s("21:00"), shiftNo: 2 }]), true, "called back: the second shift has one");
+  // The In-Time taken back with something still on record: kept, so it can be taken off.
+  assert.equal(isOnPage([s("")], { remarks: "", entries: [{}] }), true);
+  assert.equal(isOnPage([], { remarks: "A note", entries: [] }), true);
+  assert.equal(isOnPage([s("")], { remarks: "", entries: [] }), false, "an emptied record keeps nobody");
+  // The page filters by it, reading only that date's attendance.
+  const server = readFileSync("src/lib/daily-activities/server.ts", "utf8");
+  assert.match(server, /\.filter\(\(o\) => isOnPage\(shiftsOf\.get\(o\.id\) \?\? \[\], recordOf\.get\(`\$\{o\.id\} \$\{today\}`\)\)\)/);
+  assert.match(server, /where: \{ \.\.\.\(operatorId \? \{ operatorId \} : \{\}\), date: today \},/);
 });
 
 /* ── Downloads, and who may see earlier dates ───────────────────────── */

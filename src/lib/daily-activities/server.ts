@@ -39,10 +39,10 @@ import { NOT_YOURS, ONLY_TODAY, plantRightsOfUser, type PlantRights } from "@/li
 import { styleRoboSheet } from "@/lib/robo/exportStyle";
 import { unlessViewing, viewAsBlocked } from "@/lib/viewAsServer";
 import { toPlantDateInput } from "@/lib/chromia/plant-time";
-import { isFullDayLeave, outDate, shiftDate } from "@/lib/attendance/attendance";
+import { isFullDayLeave, outDate } from "@/lib/attendance/attendance";
 import {
   ACTIVITIES_MAX, CHANGED_ELSEWHERE, NOTHING_TO_SAVE, NO_IN_TIME, REMARKS_MAX, TODAY_ONLY,
-  lineNames, problemSentence, readTimeline, shiftsOnPage, toStore, type ActivityItem,
+  isOnPage, lineNames, problemSentence, readTimeline, shiftsOnPage, toStore, type ActivityItem,
 } from "./activities.ts";
 import {
   ACTIVITY_COLUMNS, ACTIVITY_WIDTHS, activityBounds, activityFileName, describeActivityFilter, readActivityFilter,
@@ -67,27 +67,18 @@ export const NOT_YET = "That date is still to come. Pick today or an earlier dat
 const SHIFT = { date: true, operatorId: true, shiftNo: true, lines: true, inTime: true, outTime: true, outDate: true } as const;
 const ENTRY = { shiftNo: true, position: true, description: true, fromTime: true, toTime: true } as const;
 
-/**
- * The attendance rows that may be on today's page (shiftsOnPage picks): the
- * last two dates, and any longer shift that ended today — Attendance allows a
- * shift of a day and more.
- */
+/** The attendance rows on a date's page: the shifts whose In-Time is on that
+ *  date (shiftsOnPage), however late their Out-Time. */
 function attendanceFor(today: string, operatorId?: string) {
   return prisma.attendanceDay.findMany({
-    where: {
-      ...(operatorId ? { operatorId } : {}),
-      OR: [
-        { date: { in: [today, shiftDate(today, -1)] } },
-        { date: { gte: shiftDate(today, -14), lt: today }, outDate: today },
-      ],
-    },
+    where: { ...(operatorId ? { operatorId } : {}), date: today },
     select: SHIFT,
   });
 }
 
 /** The page for `today` — the plant's today, or the earlier date an In-Charge
- *  picked: that date's shifts, and the one that ran into it, as the tablet saw
- *  the page that day. */
+ *  picked: the operators marked in on that date, with that date's shifts, as
+ *  the tablet saw the page that day. */
 async function page(today: string) {
   const [operators, attendance, leaves] = await Promise.all([
     /* The roster's own order, the owner's list: never re-sorted
@@ -103,24 +94,23 @@ async function page(today: string) {
   for (const s of attendance) shiftsOf.set(s.operatorId, [...(shiftsOf.get(s.operatorId) ?? []), s]);
   for (const [id, rows] of shiftsOf) shiftsOf.set(id, shiftsOnPage(rows, today));
 
-  const dates = [...new Set([today, ...[...shiftsOf.values()].flat().map((s) => s.date)])];
   const records = await prisma.dailyActivityDay.findMany({
-    where: { date: { in: dates } },
+    where: { date: today },
     include: { entries: { select: ENTRY, orderBy: [{ shiftNo: "asc" }, { position: "asc" }] } },
   });
   const recordOf = new Map(records.map((r) => [`${r.operatorId} ${r.date}`, r]));
   const away = new Set(leaves.filter(isFullDayLeave).map((l) => l.operatorId));
 
   const rows = operators
-    /* An operator taken off the roster still shows while a shift of theirs is
-       on the page, or a leave of today's, as in Attendance: the S.No. of
-       everybody after them is the same on both. */
-    .filter((o) => o.isActive || (shiftsOf.get(o.id) ?? []).length > 0 || leaves.some((l) => l.operatorId === o.id))
+    /* ONLY THE OPERATORS MARKED IN ON THE DATE (owner, 21 Dec 2026), in the
+       roster's order; one taken off the roster since is still among them.
+       Nobody else is listed — not yet marked in, on leave all day — and the
+       S.No. counts the rows shown. */
+    .filter((o) => isOnPage(shiftsOf.get(o.id) ?? [], recordOf.get(`${o.id} ${today}`)))
     .map((o) => {
       const shifts = shiftsOf.get(o.id) ?? [];
-      /* One record per date: last night's, when its shift ran into today, and
-         today's — which every operator has a place for, entered or not. */
-      const on = [...new Set([...shifts.map((s) => s.date), today])].sort();
+      /* One record: the date's. */
+      const on = [today];
       return {
         operatorId: o.id,
         operatorName: o.name,
@@ -194,9 +184,9 @@ async function save(body: Record<string, unknown>, rights: PlantRights): Promise
   const operator = await prisma.attendanceOperator.findUnique({ where: { id: operatorId }, select: { name: true } });
   if (!operator) return bad("That operator is not on the list any more. Reload the page.", 404);
 
-  /* THE TABLET: THE PAGE'S OWN SHIFTS, AND NO OTHERS — today's, and the one
-     that ran into today. Read here, so a request made without the screen is
-     held to it. The In-Charge may put right any date up to today: every shift
+  /* THE TABLET: THE PAGE'S OWN SHIFTS, AND NO OTHERS — today's, those whose
+     In-Time is today. Read here, so a request made without the screen is held
+     to it. The In-Charge may put right any date up to today: every shift
      of that date. */
   if (date > today) return bad(NOT_YET);
   const onPage = rights.anyDate

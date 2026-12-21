@@ -7,8 +7,9 @@
  * entered through one is what the other shows. This file is the SAME in both
  * repositories.
  *
- * The Attendance roster, in its own order, for the plant's today. Line, In-Time
- * and Out-Time are read from Attendance and are never fields here. Each
+ * The operators marked in on the day — an In-Time in Attendance on that date —
+ * in the roster's own order (owner, 21 Dec 2026), for the plant's today. Line,
+ * In-Time and Out-Time are read from Attendance and are never fields here. Each
  * operator's shift is divided into a few activities, entered whenever it suits
  * them; every time is worked out and checked by lib/daily-activities, the same
  * functions the API refuses a save with.
@@ -20,12 +21,13 @@
  * ONE TABLE AT EVERY WIDTH (owner, 19 Dec 2026). Eight columns that are never
  * squeezed: a screen too narrow for them scrolls the table sideways, with the
  * operator's name pinned so it is always clear whose row it is. The entry
- * under a row does not scroll with it. The look is components/RegisterTable's.
+ * under a row does not scroll with it. The look is components/RegisterTable's,
+ * in neutral greys, with roomy rows and the names large (owner, 21 Dec 2026).
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui";
 import { Toast } from "@/components/Toast";
-import { TableFrame, band, bodyCell, headCell, recordLine, table } from "@/components/RegisterTable";
+import { TableFrame, band, bodyCell, headCell, recordLine, roomyCell, table } from "@/components/RegisterTable";
 import { OperatorManager, type Operator } from "@/components/attendance/OperatorManager";
 import { ActivityDownloads } from "@/components/daily-activities/ActivityDownloads";
 import { btnGhost, btnPrimary, dmy, errorBox, inp, lbl, noteBox } from "@/components/commercial/invoices/ui";
@@ -78,30 +80,30 @@ const blank = (): Draft => ({ id: ++lastId, description: "", fromTime: "", toTim
    and where there is room (36rem, a tablet on its side) the S.No. beside it and
    the Action at the right, so Edit is always within reach. */
 const pinNo = "[@container_(min-width:36rem)]:sticky left-0 z-[1]";
-const pinName = "sticky left-0 z-[1] [@container_(min-width:36rem)]:left-12 group-data-[scrolled]/frame:shadow-[6px_0_8px_-6px_rgba(10,53,64,0.35)]";
-const pinAction = "[@container_(min-width:36rem)]:sticky right-0 z-[1] border-l [@container_(min-width:36rem)]:group-data-[more]/frame:shadow-[-6px_0_8px_-6px_rgba(10,53,64,0.35)]";
+const pinName = "sticky left-0 z-[1] [@container_(min-width:36rem)]:left-12 group-data-[scrolled]/frame:shadow-[6px_0_8px_-6px_rgba(15,23,42,0.18)]";
+const pinAction = "[@container_(min-width:36rem)]:sticky right-0 z-[1] border-l [@container_(min-width:36rem)]:group-data-[more]/frame:shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]";
 const centred = "!px-1.5 text-center";
 
 /** The columns. Today's Activities has no width of its own: it takes all that
  *  the others leave. Action draws the line on its left, being pinned. */
 const COLUMNS: { label: string; look: string }[] = [
   { label: "S.No.", look: `w-12 ${centred} ${pinNo}` },
-  { label: "Operator Name", look: `w-[8.5rem] ${pinName}` },
-  { label: "Line", look: "w-20" },
-  { label: "In-Time", look: `w-[4.25rem] ${centred}` },
-  { label: "Out-Time", look: `w-[4.75rem] ${centred}` },
+  { label: "Operator Name", look: `w-44 ${pinName}` },
+  { label: "Line", look: "w-24" },
+  { label: "In-Time", look: `w-[4.75rem] ${centred}` },
+  { label: "Out-Time", look: `w-[5.5rem] ${centred}` },
   { label: "Today’s Activities", look: "" },
-  { label: "Remarks / Notes", look: "w-[8.5rem] !border-r-0" },
-  { label: "Action", look: `w-[4.75rem] ${centred} ${pinAction} border-l-[#bccdd4]` },
+  { label: "Remarks / Notes", look: "w-36 !border-r-0" },
+  { label: "Action", look: `w-[5.5rem] ${centred} ${pinAction} border-l-slate-300` },
 ];
 /** Never narrower than this; a screen that is scrolls. */
-const atLeast = "min-w-[57rem]";
+const atLeast = "min-w-[58rem]";
 
-const time = "whitespace-nowrap font-semibold tabular-nums text-gray-900";
-const none = <span className="text-gray-400">-</span>;
+const time = "whitespace-nowrap text-[15px] font-semibold tabular-nums text-slate-900";
+const none = <span className="text-slate-400">-</span>;
 const button = "inline-flex items-center justify-center whitespace-nowrap rounded-lg border text-[13px] font-semibold transition disabled:opacity-40";
-const btnAdd = `${button} border-brand-200 bg-white px-3 py-1.5 text-brand enabled:hover:border-brand enabled:hover:bg-brand-50`;
-const btnEdit = `${button} border-brand bg-brand px-3.5 py-1.5 text-white enabled:hover:border-brand-dark enabled:hover:bg-brand-dark`;
+const btnAdd = `${button} border-dashed border-slate-300 bg-white px-3 py-1.5 text-slate-700 enabled:hover:border-slate-400 enabled:hover:bg-slate-50 enabled:hover:text-slate-900`;
+const btnEdit = `${button} border-slate-300 bg-white px-4 py-1.5 text-slate-800 shadow-sm enabled:hover:border-slate-400 enabled:hover:bg-slate-50`;
 const badge = "inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium";
 
 /** There is a shift to enter on, or — its In-Time taken back in Attendance —
@@ -304,8 +306,9 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
       <Card>
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <p className="max-w-2xl text-sm text-gray-500 xl:flex-1">
-            Line, In-Time and Out-Time come from Attendance. Divide the shift into its main activities, at any time of the
-            day: the first starts at the In-Time, and the last ends at the Out-Time.
+            The operators marked in on this date are listed: a shift belongs to the date of its In-Time. Line, In-Time and
+            Out-Time come from Attendance. Divide the shift into its main activities, at any time of the day: the first
+            starts at the In-Time, and the last ends at the Out-Time.
           </p>
           <div className="flex w-full flex-wrap items-end justify-between gap-3 xl:w-auto">
             <div className="w-full sm:w-56">
@@ -382,9 +385,8 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
             ) : page.rows.length === 0 ? (
               <tbody>
                 <tr><td colSpan={COLUMNS.length} className={`${bodyCell} !py-10 text-center text-gray-500`}>
-                  {rights.roster
-                    ? "No operators yet — add one with + Add Operator."
-                    : "No operators on the roster yet. Ask the Plant In-Charge to add them."}
+                  {page.date === page.today ? "Nobody is marked in today yet." : `Nobody was marked in on ${dmy(page.date)}.`}
+                  {" "}An operator is listed here once their In-Time is entered in Attendance.
                 </td></tr>
               </tbody>
             ) : page.rows.map((row, i) => (
@@ -413,7 +415,7 @@ export function DailyActivitiesClient({ api, attendance, rights }: {
 /* ── The operator list ─────────────────────────────────────────────── */
 
 /** + Add Operator, as Attendance has it. The table is read again after every
- *  change, so a new operator is its last row at once. */
+ *  change; a new operator is listed once marked in, in the roster's order. */
 function Operators({ attendance, say, reload }: { attendance: string; say: (text: string) => void; reload: () => Promise<unknown> }) {
   const [operators, setOperators] = useState<Operator[]>([]);
   const [failed, setFailed] = useState(false);
@@ -447,10 +449,8 @@ function Operators({ attendance, say, reload }: { attendance: string; say: (text
 
 /**
  * An operator's row — one for nearly everyone. It has a part per shift: an
- * operator called back the same day has two, and the morning after a night
- * shift last night's comes first, on the date it started, as in Attendance; so
- * does a shift that ended late yesterday evening.
- * They share the S.No., and each date has one Remarks and one Edit.
+ * operator called back the same day has two. They share the S.No., the one
+ * Remarks and the one Edit of the date's record.
  */
 function OperatorRows({ row, sNo, today, editing, busy, startEdit, editor }: {
   row: Row; sNo: number; today: string;
@@ -474,23 +474,19 @@ function OperatorRows({ row, sNo, today, editing, busy, startEdit, editor }: {
   }, [open]);
 
   return (
-    <tbody ref={rows} className={open ? "bg-[#e4eff2]" : band(sNo - 1)}>
+    <tbody ref={rows} className={open ? "bg-slate-100" : band(sNo - 1)}>
       {parts.map(({ day, shift, firstOfDay, ofDay }, p) => {
         const isOpen = open?.date === day.date;
-        // From yesterday: through the night, or ended late in the evening.
-        const night = day.shifts.some((s) => !s.outTime || s.outDate !== day.date);
-        const about = day.date !== today ? `${night ? "Night shift from" : "Evening shift of"} ${dmy(day.date)}`
-          : ofDay > 1 ? `Shift ${shift?.shiftNo}`
-            : parts.length > 1 ? "Today" : "";
+        const about = ofDay > 1 ? `Shift ${shift?.shiftNo}` : "";
         const whose = `${row.operatorName}${day.date !== today ? `, ${dmy(day.date)}` : ""}`;
-        const td = `${bodyCell} ${p === 0 ? recordLine : ""}`;
+        const td = `${roomyCell} ${p === 0 ? recordLine : ""}`;
         return (
           <tr key={`${day.date}:${shift?.shiftNo ?? 0}`} className="bg-inherit">
             {p === 0 && <td rowSpan={parts.length} className={`${td} ${centred} ${pinNo} font-medium tabular-nums text-gray-500`}>{sNo}</td>}
-            <td className={`${td} ${pinName} break-words font-semibold text-gray-900`}>
+            <td className={`${td} ${pinName} break-words text-base font-semibold leading-snug text-slate-900`}>
               {p === 0 && row.operatorName}
-              {p === 0 && !row.isActive && <span className="block text-xs font-normal text-gray-500">(off the roster)</span>}
-              {about && <span className={`block text-xs font-medium ${day.date !== today ? "text-amber-700" : "text-gray-500"}`}>{about}</span>}
+              {p === 0 && !row.isActive && <span className="block text-xs font-normal text-slate-500">(off the roster)</span>}
+              {about && <span className="mt-0.5 block text-xs font-medium text-slate-500">{about}</span>}
             </td>
             <td className={td}>{shift && shift.line !== "-" ? shift.line : none}</td>
             <td className={`${td} ${centred}`}>{shift?.inTime ? <span className={time}>{shift.inTime}</span> : none}</td>
@@ -514,14 +510,14 @@ function OperatorRows({ row, sNo, today, editing, busy, startEdit, editor }: {
               <td rowSpan={ofDay} className={`${td} ${centred} ${pinAction}`}>
                 {canEdit(day) && !isOpen ? (
                   <button type="button" className={btnEdit} onClick={() => startEdit(day)} disabled={busy} aria-label={`Edit activities: ${whose}`}>Edit</button>
-                ) : isOpen ? <span className="text-[13px] font-semibold text-brand">Editing</span> : none}
+                ) : isOpen ? <span className="text-[13px] font-semibold text-slate-600">Editing</span> : none}
               </td>
             )}
           </tr>
         );
       })}
       {open && (
-        <tr><td colSpan={COLUMNS.length} className="border-t border-[#b3c5cd] bg-white p-0 !py-0">{editor(open)}</td></tr>
+        <tr><td colSpan={COLUMNS.length} className="border-t border-slate-300 bg-white p-0 !py-0">{editor(open)}</td></tr>
       )}
     </tbody>
   );
@@ -543,12 +539,12 @@ function Activities({ day, shift, whose, isOpen, busy, add }: {
   return (
     <div className="space-y-2.5">
       {entries.length > 0 && (
-        <ol className="divide-y divide-[#d5dfe3]">
+        <ol className="divide-y divide-slate-200">
           {entries.map((e, i) => (
             <li key={i} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 py-2 first:pt-0.5 last:pb-0.5 [@container_(min-width:60rem)]:grid-cols-[1.25rem_minmax(0,1fr)_auto]">
               <Step n={i + 1} />
               <span className="whitespace-pre-wrap break-words leading-5 text-gray-900">{e.description}</span>
-              <span className="col-start-2 w-fit min-w-[6.25rem] whitespace-nowrap rounded-md bg-brand-100/70 px-2 text-center text-[13px] font-semibold leading-5 tabular-nums text-brand-dark [@container_(min-width:60rem)]:col-start-auto">
+              <span className="col-start-2 w-fit min-w-[6.25rem] whitespace-nowrap rounded-md bg-slate-100 px-2 text-center text-[13px] font-semibold leading-5 tabular-nums text-slate-700 ring-1 ring-inset ring-slate-200 [@container_(min-width:60rem)]:col-start-auto">
                 {e.from || "?"} – {e.to || "till Out-Time"}
               </span>
             </li>
@@ -567,13 +563,13 @@ function Activities({ day, shift, whose, isOpen, busy, add }: {
       {shift.inTime && !isOpen && entries.length < ACTIVITIES_MAX && (
         <button type="button" className={btnAdd} onClick={add} disabled={busy} aria-label={`${addLabel}: ${whose}`}>{addLabel}</button>
       )}
-      {isOpen && entries.length === 0 && <span className="text-[13px] font-medium text-brand">Entering below</span>}
+      {isOpen && entries.length === 0 && <span className="text-[13px] font-medium text-slate-500">Entering below</span>}
     </div>
   );
 }
 
 const Step = ({ n }: { n: number }) => (
-  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold tabular-nums text-white">{n}</span>
+  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[11px] font-semibold tabular-nums text-slate-700">{n}</span>
 );
 
 /* ── Entering and editing ──────────────────────────────────────────── */
@@ -635,14 +631,14 @@ function Editor({ row, day, editing, change, saving, error, showLatest, cancel, 
   return (
     /* Sticky and one container wide: where the table scrolls sideways, the
        entry stays put. */
-    <div ref={box} className="sticky left-0 max-w-[100cqw] space-y-4 border-l-4 border-brand bg-white p-3 sm:p-4">
-      <p className="text-[15px] font-bold text-brand-dark">
+    <div ref={box} className="sticky left-0 max-w-[100cqw] space-y-4 border-l-4 border-slate-400 bg-white p-3 sm:p-4">
+      <p className="text-base font-bold text-slate-900">
         {row.operatorName} <span className="text-sm font-medium text-gray-500">· {dmy(day.date)}</span>
       </p>
 
       {shifts.map(({ shift, list, timeline }) => (
         <section key={shift.shiftNo} className="space-y-3">
-          <p className="w-fit rounded-md bg-brand-50 px-2.5 py-1 text-[13px] text-gray-600">
+          <p className="w-fit rounded-md bg-slate-100 px-2.5 py-1 text-[13px] text-slate-600">
             {shifts.length > 1 && <span className="mr-2 font-semibold text-gray-700">Shift {shift.shiftNo}</span>}
             In-Time <span className={time}>{shift.inTime || "not marked"}</span>
             <span className="mx-1.5">·</span>
@@ -687,7 +683,7 @@ function Editor({ row, day, editing, change, saving, error, showLatest, cancel, 
           {showLatest && <button type="button" className={btnAdd} onClick={showLatest}>Show the latest</button>}
         </div>
       )}
-      <div className="flex justify-end gap-2 border-t border-[#d5dfe3] pt-3">
+      <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
         <button type="button" className={btnGhost} onClick={cancel} disabled={saving}>Cancel</button>
         <button type="button" className={btnPrimary} onClick={trySave} disabled={saving}>{saving ? "Saving…" : "Save"}</button>
       </div>
@@ -727,7 +723,7 @@ function ActivityFields({ n, draft, entry, shift, isLast, tried, saving, keep, s
   const said = `activity-${draft.id}-times`;
 
   return (
-    <li className="rounded-lg border border-[#c9d6dc] bg-[#f7fafb] p-3">
+    <li className="rounded-lg border border-slate-200 bg-slate-50 p-3">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <div className="flex min-w-[15rem] flex-1 gap-2.5">
           <Step n={n} />
@@ -785,7 +781,7 @@ const TIME_WIDTH = "!w-[8.5rem]";
 const TimeLabel = ({ auto, children }: { auto: string; children: ReactNode }) => (
   <span className={`${lbl} flex items-center gap-1.5`}>
     {children}
-    {auto && <span className="rounded bg-brand/10 px-1.5 text-[11px] font-medium text-brand">{auto}</span>}
+    {auto && <span className="rounded bg-slate-200/70 px-1.5 text-[11px] font-medium text-slate-600">{auto}</span>}
   </span>
 );
 

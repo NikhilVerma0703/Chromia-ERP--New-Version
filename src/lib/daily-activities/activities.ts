@@ -27,7 +27,7 @@
  * typed as Attendance has them: there is no AM or PM (owner, 19 Dec 2026).
  */
 import { clockMinutes } from "../attendance/clock.ts";
-import { outDate, outDaysOf, overnightAwaitingOut, parseLines, shiftDate, type LineCode } from "../attendance/attendance.ts";
+import { outDate, outDaysOf, parseLines, shiftDate, type LineCode } from "../attendance/attendance.ts";
 
 export const DESCRIPTION_MAX = 300;
 export const REMARKS_MAX = 1000;
@@ -310,34 +310,30 @@ export function toEdit(items: readonly ActivityItem[]): { description: string; f
   });
 }
 
-/* ── Which shifts are on today's page ──────────────────────────────── */
-
-/** A shift that ended at this time or later is still on the page the next
- *  day, as one that ran past midnight is: there was no time left to enter it
- *  in (owner, 19 Dec 2026: "Yes, next morning too"). */
-export const LATE_EVENING = "20:00";
+/* ── Which shifts are on a date's page ───────────────────────────── */
 
 /** An attendance row as the page reads it. */
 export interface AttendanceShift extends ShiftFrame { shiftNo: number; lines?: string | null }
 
 /**
- * One operator's shifts on the page for `today`: today's, and before them the
- * shift that ran into today — last night's, marked out this morning or still
- * awaiting its Out-Time — and one that ended late yesterday evening
- * (LATE_EVENING). Its record is the date it started on, as in Attendance, and
- * this is where its activities are entered: the morning after, "today" is
- * already the next date.
+ * One operator's shifts on the page for `date`: the shifts whose In-Time is on
+ * that date, and no others (owner, 21 Dec 2026). A shift that began the day
+ * before stays with that date, however late its Out-Time — a night shift
+ * marked out this morning is on yesterday's page, never on today's. Its
+ * activities are entered on its own date: by the line tablet while that date
+ * is still today, and by the In-Charge and above afterwards.
  */
-export function shiftsOnPage<S extends AttendanceShift>(rows: readonly S[], today: string): S[] {
-  const ordered = [...rows].sort((a, b) => (a.date === b.date ? a.shiftNo - b.shiftNo : a.date < b.date ? -1 : 1));
-  const own = ordered.filter((r) => r.date === today);
-  const yesterday = shiftDate(today, -1);
-  const lastOfYesterday = ordered.filter((r) => r.date === yesterday).pop();
-  const endedLate = (r: S) => r.date === yesterday && (clockMinutes(r.outTime) ?? -1) >= (clockMinutes(LATE_EVENING) ?? 0);
-  const ranIn = ordered.filter((r) => r.date < today && text(r.inTime) !== "" && (
-    text(r.outTime) !== ""
-      ? [today, endedLate(r) ? yesterday : null].includes(outDate(r.date, r.inTime, r.outTime, r.outDate))
-      : own.length === 0 && r === lastOfYesterday && overnightAwaitingOut(r, { isToday: false, now: "00:00" })
-  ));
-  return [...ranIn, ...own];
+export function shiftsOnPage<S extends AttendanceShift>(rows: readonly S[], date: string): S[] {
+  return rows.filter((r) => r.date === date).sort((a, b) => a.shiftNo - b.shiftNo);
+}
+
+/**
+ * Whether an operator is on the page for a date: marked in on it — an In-Time
+ * on one of its shifts (owner, 21 Dec 2026: only the operators whose In-Time
+ * was recorded that day). Also one whose In-Time has since been taken back in
+ * Attendance while activities or remarks entered on it are still on record,
+ * so they can be taken off.
+ */
+export function isOnPage(shifts: readonly AttendanceShift[], record?: { remarks: string; entries: readonly unknown[] } | null): boolean {
+  return shifts.some((s) => text(s.inTime) !== "") || Boolean(record && (record.remarks !== "" || record.entries.length > 0));
 }

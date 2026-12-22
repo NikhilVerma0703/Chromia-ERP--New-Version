@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { EmptyState, PageHeader } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, SectionCard, slabChip } from '@/components/chromia/ui/form';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { toDateInput, toTimeInput } from '@/lib/chromia/operator-register';
@@ -284,7 +284,7 @@ export default async function OperatorPage({
         accent="brand"
         padded={rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             last <span className="text-foreground font-semibold tabular-nums">{rows.length}</span>{' '}
             entered
           </span>
@@ -294,7 +294,7 @@ export default async function OperatorPage({
           <EmptyState>Nothing entered yet.</EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className={dataTable.root}>
+            <table className={dataTable.root} data-pin="c4">
               <thead className={dataTable.head}>
                 <tr>
                   <th className={`${th} w-20`}>S. No.</th>
@@ -317,7 +317,7 @@ export default async function OperatorPage({
                 {rows.map((row) => (
                   <tr
                     key={row.id}
-                    className={`${dataTable.row} ${row.id === slabId ? 'bg-[var(--surface-muted)]' : ''}`}
+                    className={`${dataTable.row} ${row.id === slabId ? '!bg-[var(--color-brand-50)]' : ''}`}
                   >
                     <td className={`${td} text-muted tabular-nums`}>{row.serialNo ?? '—'}</td>
                     <td className={`${td} whitespace-nowrap`}>{dateFmt.format(row.receivedDate)}</td>
@@ -330,8 +330,8 @@ export default async function OperatorPage({
                         title={row.pendingQc ? 'QC pending — open to finish its QC Report' : undefined}
                         className={
                           row.pendingQc
-                            ? 'text-status-processing inline-flex items-center gap-1.5 font-mono font-semibold underline decoration-dotted underline-offset-4'
-                            : `${link} font-mono`
+                            ? 'inline-flex items-center gap-1.5 rounded-md bg-[#eff2f6] px-[7px] py-0.5 font-mono text-[13px] font-bold text-[#475569] shadow-[inset_0_0_0_1px_#cbd5e1] underline decoration-dotted underline-offset-4'
+                            : slabChip
                         }
                       >
                         {row.pendingQc ? <span aria-hidden className="bg-status-processing inline-block size-1.5 rounded-full" /> : null}
@@ -351,12 +351,12 @@ export default async function OperatorPage({
                     </td>
                     <td className={td}>
                       {row.pendingQc ? (
-                        <span className="text-status-processing text-sm font-semibold whitespace-nowrap">In-Processing</span>
+                        <span className="stage whitespace-nowrap [--stage:var(--color-status-processing)]">In-Processing</span>
                       ) : (
                         <DispositionBadge disposition={row.currentDisposition} />
                       )}
                     </td>
-                    <td className={`${td} max-w-[16rem]`}>
+                    <td className={`${td} min-w-[9rem] max-w-[16rem]`}>
                       {manualRemark(row.remarks, row.currentDisposition) ?? <span className="text-muted">—</span>}
                     </td>
                     <td className={`${td} text-muted text-right whitespace-nowrap tabular-nums`}>

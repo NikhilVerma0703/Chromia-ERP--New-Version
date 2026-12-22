@@ -3,7 +3,8 @@
 import { useActionState } from 'react';
 import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
-import { field, selectField } from '@/components/chromia/ui/form';
+import { SendIcon } from '@/components/chromia/ui/action-icons';
+import { rowButton, rowField } from '@/components/chromia/ui/form';
 import { ALTER_DESTINATION_LABELS, ALTER_DESTINATIONS } from '@/lib/chromia/constants/alter-destinations';
 import { alterFromDispatchedAction, type AlterFromDispatchedState } from '@/lib/chromia/server/actions/dispatched-alter';
 
@@ -33,14 +34,15 @@ export function AlterFromDispatchedForm({
   const guard = useSubmitGuard(isPending);
 
   return (
-    <form action={formAction} onSubmit={guard} className="flex flex-wrap items-center gap-2">
+    <form action={formAction} onSubmit={guard} className="w-max">
       <input type="hidden" name="slabId" value={slabId} />
+      <div className="flex items-center gap-2">
       <select
         aria-label={`Alter slab ${slabNo} from Dispatched to`}
         name="destination"
         required
         defaultValue=""
-        className={`${selectField} w-[9.5rem]`}
+        className={`${rowField} w-[8.75rem]`}
       >
         <option value="" disabled>
           Select
@@ -59,16 +61,18 @@ export function AlterFromDispatchedForm({
         min={dispatchedOn}
         max={today}
         defaultValue={today}
-        className={`${field} w-[10.5rem]`}
+        className={`${rowField} row-date`}
       />
       <button
         type="submit"
         disabled={isPending}
-        className="bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold whitespace-nowrap text-white shadow-[0_1px_2px_rgba(16,24,40,0.12)] transition-colors disabled:cursor-not-allowed disabled:opacity-55"
+        className={rowButton}
       >
+        {isPending ? null : <SendIcon />}
         {isPending ? 'Saving…' : 'Move'}
       </button>
-      {state.error ? <span className="text-status-waste w-full text-xs font-medium">{state.error}</span> : null}
+      </div>
+      {state.error ? <span className="text-status-waste mt-1 block max-w-[24rem] text-xs font-medium whitespace-normal">{state.error}</span> : null}
     </form>
   );
 }

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { EmptyState, PageHeader, type Tone } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, pageNav, SectionCard, slabChip } from '@/components/chromia/ui/form';
 import {
   BoardKpiHead,
   boardCount,
@@ -56,13 +56,13 @@ const dateFmt = new Intl.DateTimeFormat('en-GB', {
 const { th, td, tdMuted, tdNum } = dataTable;
 
 const STAGE_CLASS: Record<string, string> = {
-  AWAITING_SEND: 'text-status-recalibration font-semibold',
-  OUT: 'text-status-hold font-semibold',
-  RETURNED: 'text-status-active font-semibold',
-  IN_PRODUCTION: 'text-status-active font-medium',
-  CLEARED: 'text-status-done font-medium',
-  WRITTEN_OFF: 'text-status-waste font-semibold',
-  REJECTED: 'text-status-rejected font-semibold',
+  AWAITING_SEND: 'stage [--stage:var(--color-status-recalibration)]',
+  OUT: 'stage [--stage:var(--color-status-hold)]',
+  RETURNED: 'stage [--stage:var(--color-status-active)]',
+  IN_PRODUCTION: 'stage [--stage:var(--color-status-active)]',
+  CLEARED: 'stage [--stage:var(--color-status-done)]',
+  WRITTEN_OFF: 'stage [--stage:var(--color-status-waste)]',
+  REJECTED: 'stage [--stage:var(--color-status-rejected)]',
 };
 
 const CARD_TONE: Record<BoardView, Tone> = {
@@ -77,7 +77,7 @@ const CARD_TONE: Record<BoardView, Tone> = {
   rejected: 'rejected',
 };
 
-/** Each card's icon on the dark band (21 Dec 2026) — shown on the four-a-row cards; the row of five goes without. */
+/** Each card's icon badge (21 Dec 2026); in the row of five it joins from a wide screen up. */
 const CARD_ICON: Record<BoardView, BoardIconName> = {
   recalibrated: 'recal',
   sent: 'send',
@@ -164,30 +164,34 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
 
   return (
     <>
-      <PageHeader
-        title="Recalibration"
-        description={`${kpis.ready} ready to send · ${kpis.out} out at recalibration`}
-      />
-
       {/* ------------------------------------------------------ Dashboard --- */}
-      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B): each status its own panel. */}
+      {/* The KPI section (21 Dec 2026): each status its own part of the card, a rule between them. */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" variant="board">
+        <SectionCard
+          title="Dashboard"
+          variant="board"
+          heading={
+            <PageHeader
+              title="Recalibration"
+              description={`${kpis.ready} ready to send · ${kpis.out} out at recalibration`}
+            />
+          }
+        >
           {(
             [
               ['OVERALL STATUS', 'All recalibration from the beginning — Total Recalibrated counts each slab once; Sent, Received and Pending count every send and receipt (a slab sent twice counts twice).', OVERALL_VIEWS],
               ['CURRENT STATUS', 'Where each slab is now — each slab in one card; Available is the part of Received not yet reprinted.', CURRENT_VIEWS],
             ] as const
           ).map(([heading, about, views], i) => (
-            <section key={heading} aria-labelledby={`recal-${i}`} className={`${boardGroup} ${i === 0 ? 'mb-4' : ''}`}>
+            <section key={heading} aria-labelledby={`recal-${i}`} className={boardGroup}>
               <div className={boardGroupHead}>
                 <h3 id={`recal-${i}`} className={boardGroupHeading}>
                   {heading}
                 </h3>
                 <p className={boardGroupAbout}>{about}</p>
               </div>
-              {/* Five Current Status cards in one row (Rejected Slabs, 1 Dec 2026): a little narrower and tighter. */}
-              <div className={views.length > 4 ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-5' : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4'}>
+              {/* Four or five to a row (Rejected Slabs, 1 Dec 2026); a tablet stands five as three over two (globals.css). */}
+              <div className="kpi-grid" data-cols={views.length}>
                 {views.map((view) => {
                   const active = filters.view === view;
                   const slabs = (CURRENT_VIEWS as readonly string[]).includes(view);
@@ -198,12 +202,12 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                       aria-current={active ? 'true' : undefined}
                       data-kpi={view}
                       title={active ? 'Showing these — click again to show every slab' : `Show ${BOARD_VIEW_LABELS[view].toLowerCase()} in the table`}
-                      className={boardTileLink(active, views.length > 4)}
+                      className={boardTileLink(active)}
                     >
-                      <BoardKpiHead label={BOARD_VIEW_LABELS[view]} tone={CARD_TONE[view]} icon={CARD_ICON[view]} compact={views.length > 4} />
+                      <BoardKpiHead label={BOARD_VIEW_LABELS[view]} tone={CARD_TONE[view]} icon={CARD_ICON[view]} />
                       <p className={boardValue(kpis[view] === 0)}>{boardCount(kpis[view])}</p>
                       <p className={boardHint}>{CARD_HINT[view]}</p>
-                      <p className={boardCta}>
+                      <p className={boardCta(active)}>
                         {active ? 'Shown below · click to show all' : slabs ? 'Click to View Slabs' : 'Click to view'}
                         {active ? null : <span aria-hidden="true"> →</span>}
                       </p>
@@ -239,7 +243,7 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
         accent="grade"
         padded={rows.length === 0 && !searchView}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             {shown}: <span className="text-foreground font-semibold tabular-nums">{board.total}</span>
             {filtered || filters.slabSearch ? ' · filtered' : ''}
           </span>
@@ -258,7 +262,7 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
         ) : null}
         {rows.length === 0 ? (
           searchView ? (
-            <div className="py-6 pr-6 pl-7">
+            <div className="p-4 sm:p-6">
               <EmptyState>{empty}</EmptyState>
             </div>
           ) : (
@@ -273,7 +277,7 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className={dataTable.root}>
+              <table className={dataTable.root} data-pin="c3 end">
                 <thead className={dataTable.head}>
                   <tr>
                     <th className={th}>Production Date</th>
@@ -304,7 +308,7 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                         <Link
                           href={`${APP_ROUTES.recalibrations}/${row.slabId}`}
                           title="Open this slab — send, receive, update and grade it"
-                          className="bg-brand-50 text-brand-800 hover:bg-brand-100 border-brand-200 inline-flex rounded-md border px-2 py-1 font-mono text-[15px] font-bold underline-offset-4 hover:underline"
+                          className={`${slabChip} font-bold`}
                         >
                           {row.slabNo}
                         </Link>
@@ -317,12 +321,12 @@ export default async function RecalibrationsPage({ searchParams }: { searchParam
                         {row.disposition ? <DispositionBadge disposition={row.disposition as never} /> : <span className="text-muted">In Processing</span>}
                       </td>
                       <td className={td}>{row.reason ?? <span className="text-muted">—</span>}</td>
-                      <td className={`${td} max-w-[14rem]`}>{manualRemark(row.remarks, row.disposition) ?? <span className="text-muted">—</span>}</td>
+                      <td className={`${td} min-w-[8rem] max-w-[14rem]`}>{manualRemark(row.remarks, row.disposition) ?? <span className="text-muted">—</span>}</td>
                       <td className={`${tdNum} text-right`}>{row.attemptNumber ? ordinal(row.attemptNumber) : '—'}</td>
                       <td className={`${tdMuted} whitespace-nowrap`}>{row.sentDate ? dateFmt.format(row.sentDate) : '—'}</td>
                       <td className={`${tdMuted} whitespace-nowrap`}>{row.tripReceivedDate ? dateFmt.format(row.tripReceivedDate) : '—'}</td>
-                      <td className={`${td} whitespace-nowrap`}>
-                        <span className={STAGE_CLASS[stageOf(row.state)] ?? ''}>{row.current.label}</span>
+                      <td className={`${td} min-w-[15rem]`}>
+                        <span className={STAGE_CLASS[stageOf(row.state)] ?? 'stage'}>{row.current.label}</span>
                       </td>
                       {sentToView && sentToPositionOf(row.state) !== sentToView ? (
                         // A reprinted slab awaiting its QC is in Received too (change 5): its QC, not SENT TO, moves it.
@@ -366,7 +370,7 @@ const pageButton =
 /** Previous / Next under the list — the same control Slab Records pages with. */
 function PageNav({ page, pages, href }: { page: number; pages: number; href: (page: number) => string }) {
   return (
-    <nav className="border-line surface-muted flex items-center justify-between border-t px-5 py-3.5 text-sm">
+    <nav className={pageNav}>
       <span className="text-muted">
         Page <span className="text-foreground font-medium">{page}</span> of {pages}
       </span>

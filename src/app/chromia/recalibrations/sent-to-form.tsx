@@ -3,7 +3,8 @@
 import { useActionState, useState } from 'react';
 import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
-import { field, selectField } from '@/components/chromia/ui/form';
+import { SendIcon } from '@/components/chromia/ui/action-icons';
+import { rowButton, rowField } from '@/components/chromia/ui/form';
 import { REJECTION_REASON_LABELS, REJECTION_REASONS, SENT_TO_LABELS, type SentTo } from '@/lib/chromia/recalibration-sent-to';
 import { sendOnFromRecalibrationAction, type RecalibrationSentToState } from '@/lib/chromia/server/actions/recalibration-sent-to';
 
@@ -40,16 +41,17 @@ export function SentToForm({
   const [sentTo, setSentTo] = useState('');
 
   return (
-    <form action={formAction} onSubmit={guard} className="flex flex-wrap items-center gap-2" data-sent-to-form="">
+    <form action={formAction} onSubmit={guard} data-sent-to-form="">
       <input type="hidden" name="slabId" value={slabId} />
       <input type="hidden" name="slabNo" value={slabNo} />
+      <div className="flex flex-wrap items-center gap-2 2xl:w-max 2xl:flex-nowrap">
       <select
         aria-label={`Sent to — slab ${slabNo}`}
         name="sentTo"
         required
         value={sentTo}
         onChange={(event) => setSentTo(event.target.value)}
-        className={`${selectField} w-[14.5rem]`}
+        className={`${rowField} w-[13.25rem]`}
       >
         <option value="" disabled>
           Select
@@ -61,7 +63,7 @@ export function SentToForm({
         ))}
       </select>
       {sentTo === 'REJECTED' ? (
-        <select aria-label={`Reason for rejection — slab ${slabNo}`} name="rejectionReason" required defaultValue="" className={`${selectField} w-[9.5rem]`}>
+        <select aria-label={`Reason for rejection — slab ${slabNo}`} name="rejectionReason" required defaultValue="" className={`${rowField} w-[8.5rem]`}>
           <option value="" disabled>
             Reason
           </option>
@@ -80,16 +82,18 @@ export function SentToForm({
         max={today}
         min={earliest ?? undefined}
         defaultValue={today}
-        className={`${field} w-[10.5rem]`}
+        className={`${rowField} row-date`}
       />
       <button
         type="submit"
         disabled={isPending}
-        className="bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold whitespace-nowrap text-white shadow-[0_1px_2px_rgba(16,24,40,0.12)] transition-colors disabled:cursor-not-allowed disabled:opacity-55"
+        className={rowButton}
       >
+        {isPending ? null : <SendIcon />}
         {isPending ? 'Saving…' : 'Send'}
       </button>
-      {state.error ? <span className="text-status-waste w-full text-xs font-medium">{state.error}</span> : null}
+      </div>
+      {state.error ? <span className="text-status-waste mt-1 block text-xs font-medium">{state.error}</span> : null}
     </form>
   );
 }

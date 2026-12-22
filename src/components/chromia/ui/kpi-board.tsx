@@ -3,88 +3,128 @@ import { cn } from '@/lib/chromia/utils/cn';
 import type { Tone } from '.';
 
 /**
- * The dark KPI band (the owner's pick, 21 Dec 2026 — sample B of the page KPI
- * samples): the Dashboard section of Stockyard, Dispatched, Approved Slabs,
- * Trimming, Recalibration, Recalibration Tracking and Orders in the look of
- * the Production dashboard's board.
+ * The KPI section of Stockyard, Dispatched, Approved Slabs, Trimming,
+ * Recalibration, Recalibration Tracking and Orders (22 Dec 2026, the owner's
+ * pick of the design samples: KPI sections C).
  *
  * Presentation only. Every page keeps its own KPIs, figures, hints, links and
- * click lines; this file holds the colours, the icons and the card shapes, so
- * the seven bands stay one design. `SectionCard variant="board"` draws the band,
- * `Stat board` a counting tile, and the pages' clickable cards use the class
- * strings below.
+ * click lines; this file holds the tile's anatomy, so the seven sections stay
+ * one design: a coloured top edge, the icon chip and the name, the figure, the
+ * hint and, on a tile that opens its rows, a click line. A tile spans one row
+ * of its grid per part (CSS subgrid), so across a row every figure, hint and
+ * click line sits level however many lines a long name takes. The deck around
+ * them is form.tsx's `SectionCard variant="board"`; how many tiles stand in a
+ * row on each screen is globals.css's `.kpi-grid`.
  */
 
-/** A KPI's colour on the band: the status colour, lifted so it still shows on the dark. */
+/** A KPI's colour: the status palette the rest of Chromia uses. */
 export const BOARD_DOT: Record<Tone, string> = {
-  neutral: 'bg-[#94a3b8]',
-  active: 'bg-[#5ec4d6]',
-  hold: 'bg-[#fbbf24]',
-  done: 'bg-[#4ade80]',
-  recalibration: 'bg-[#c084fc]',
-  waste: 'bg-[#f87171]',
-  stock: 'bg-[#60a5fa]',
-  approved: 'bg-[#22d3ee]',
-  processing: 'bg-[#94a3b8]',
-  trimming: 'bg-[#f472b6]',
-  rejected: 'bg-[#e07a4a]',
+  neutral: 'bg-status-pending',
+  active: 'bg-status-active',
+  hold: 'bg-status-hold',
+  done: 'bg-status-done',
+  recalibration: 'bg-status-recalibration',
+  waste: 'bg-status-waste',
+  stock: 'bg-status-stock',
+  approved: 'bg-status-approved',
+  processing: 'bg-status-processing',
+  trimming: 'bg-status-trimming',
+  rejected: 'bg-status-rejected',
 };
 
-/** The same colours for text and icons. */
+/** The same colours for text (Orders' figures, as before the band). */
 export const BOARD_TEXT: Record<Tone, string> = {
-  neutral: 'text-[#94a3b8]',
-  active: 'text-[#5ec4d6]',
-  hold: 'text-[#fbbf24]',
-  done: 'text-[#4ade80]',
-  recalibration: 'text-[#c084fc]',
-  waste: 'text-[#f87171]',
-  stock: 'text-[#60a5fa]',
-  approved: 'text-[#22d3ee]',
-  processing: 'text-[#94a3b8]',
-  trimming: 'text-[#f472b6]',
-  rejected: 'text-[#e07a4a]',
+  neutral: 'text-muted',
+  active: 'text-status-active',
+  hold: 'text-status-hold',
+  done: 'text-status-done',
+  recalibration: 'text-status-recalibration',
+  waste: 'text-status-waste',
+  stock: 'text-status-stock',
+  approved: 'text-status-approved',
+  processing: 'text-status-processing',
+  trimming: 'text-status-trimming',
+  rejected: 'text-status-rejected',
 };
 
-/** Figures as on the Production dashboard: 1,807 — the same number, grouped to be read at a glance. */
+/** The icon chip: the status colour's ink, on a tint of it. */
+export const BOARD_CHIP: Record<Tone, string> = {
+  neutral: 'text-[#475467] bg-[#f2f4f7]',
+  active: 'text-[#155e6f] bg-[#e8f3f5]',
+  hold: 'text-[#b45309] bg-[#fdf3e4]',
+  done: 'text-[#15803d] bg-[#e9f7ee]',
+  recalibration: 'text-[#7e22ce] bg-[#f4ecfd]',
+  waste: 'text-[#b91c1c] bg-[#fdecec]',
+  stock: 'text-[#1d4ed8] bg-[#ebf2ff]',
+  approved: 'text-[#0e7490] bg-[#e6f6fa]',
+  processing: 'text-[#475569] bg-[#eff2f6]',
+  trimming: 'text-[#be185d] bg-[#fcebf3]',
+  rejected: 'text-[#7c2d12] bg-[#f6ece7]',
+};
+
+/** Figures grouped to be read at a glance: 1,807. */
 const count = new Intl.NumberFormat('en-IN');
 export const boardCount = (n: number) => count.format(n);
 
-/** OVERALL STATUS / CURRENT STATUS: a panel of its own inside the band. */
-export const boardGroup = 'rounded-2xl border border-[#1e3a44] bg-[#11272f] p-4 sm:p-[18px]';
-export const boardGroupHead = 'mb-3.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5';
-export const boardGroupHeading = 'm-0 text-xs font-bold tracking-[0.14em] whitespace-nowrap text-white';
-export const boardGroupAbout = 'm-0 flex-[1_1_22rem] text-[13px] leading-normal text-[#9fb3bb]';
+/**
+ * A small heading in capitals over a part of a page: OVERALL STATUS, CURRENT
+ * STATUS, OVERALL PRODUCTION, a deck's DASHBOARD, a form's sub-heading. Bold and
+ * 13px, as the owner asked (22 Dec 2026); each place sets its own colour.
+ */
+export const sectionLabel = 'text-[13px] leading-snug font-bold tracking-[0.1em] uppercase';
 
-const tile = 'flex h-full flex-col rounded-[14px] border p-[18px] text-[#f1f5f9]';
-/** A tile that counts and nothing more. */
-export const boardTile = `${tile} border-[#1e3a44] bg-[#0d2128]`;
-/** The rows of five or six: a little less padding, so the names keep their room on a laptop. */
-export const boardTileCompact = 'p-3.5';
-/** A tile that opens (and closes) its own rows: a brighter edge, and lit while its rows are shown. */
-export const boardTileLink = (active: boolean, compact = false) =>
+/** OVERALL STATUS / CURRENT STATUS: the heading and what it counts on one line, over their tiles. */
+export const boardGroup = '[&+&]:mt-[22px]';
+export const boardGroupHead = 'mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1';
+export const boardGroupHeading = `m-0 shrink-0 text-[#475467] ${sectionLabel}`;
+export const boardGroupAbout = 'text-muted m-0 min-w-0 flex-[1_1_20rem] text-[12.5px] leading-normal';
+
+/** A tile's face: white, a hairline edge, clipped so its coloured top edge follows the corners. */
+export const boardTileFace =
+  'relative overflow-hidden rounded-xl bg-white shadow-[inset_0_0_0_1px_#e4e7ec,0_1px_2px_rgba(16,24,40,0.04)]';
+/** The 3px edge along the top of a tile, in the KPI's colour. */
+export const boardEdge = 'absolute inset-x-0 top-0 h-[3px]';
+/** One grid row per part (`row-span-N` with the parent's rows), the gaps inside set by the parts' own margins. */
+const tile = 'grid grid-rows-subgrid gap-y-0';
+/** A tile that counts and nothing more: name, figure, hint. */
+export const boardTile = cn(boardTileFace, tile, 'row-span-3 px-4 pt-[18px] pb-4');
+/** Recalibration Tracking's row of six: a smaller tile. */
+export const boardTileCompact = cn(boardTileFace, tile, 'row-span-3 px-3.5 pt-4 pb-3.5');
+/** A tile that opens (and closes) its own rows: name, figure, hint and its click line; marked while its rows are shown. */
+export const boardTileLink = (active: boolean) =>
   cn(
+    'relative overflow-hidden rounded-xl bg-white',
     tile,
-    compact && boardTileCompact,
-    'transition-colors hover:border-[#5ec4d6] hover:bg-[#10303a]',
-    active ? 'border-[#5ec4d6] bg-[#10303a] ring-2 ring-[#5ec4d6]/35' : 'border-[#2f6b7a] bg-[#0d2128]',
+    'row-span-4 px-4 pt-[18px] pb-4 transition-shadow outline-none',
+    active
+      ? 'shadow-[inset_0_0_0_1.5px_#1f6d80,0_1px_2px_rgba(16,24,40,0.04)]'
+      : 'shadow-[inset_0_0_0_1px_#e4e7ec,0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-[inset_0_0_0_1px_#7fb3bf,0_8px_18px_-10px_rgba(15,76,92,0.35)]',
   );
 
-/** The figure: white, or a quieter grey at zero, as on the Production dashboard. */
-export const boardValue = (zero: boolean) =>
-  cn('m-0 mt-3.5 text-[38px] leading-none font-extrabold tracking-tight tabular-nums', zero ? 'text-[#8aa1aa]' : 'text-white');
+/** The figure: the page's ink, a quieter grey at zero. */
+export const boardValue = (zero: boolean, compact = false) =>
+  cn(
+    'm-0 leading-none font-semibold tracking-[-0.02em] tabular-nums',
+    compact ? 'mt-2.5 text-[24px]' : 'mt-3.5 text-[30px]',
+    zero ? 'text-[#858e9d]' : 'text-[#101828]',
+  );
 /** The line under the figure saying what it counts. */
-export const boardHint = 'm-0 mt-2 text-[12.5px] leading-[1.45] text-[#9fb3bb]';
+export const boardHint = 'text-muted m-0 mt-1.5 text-[12.5px] leading-[1.45]';
 /** A second figure line (Orders: "3 PIs · 7 orders"). */
-export const boardSub = 'm-0 mt-2 text-[12.5px] leading-[1.45] font-medium text-[#c8d6db] tabular-nums';
-/** "Click to View Slabs →", at the foot of a clickable tile. */
-export const boardCta = 'm-0 mt-auto pt-3 text-[13px] font-semibold text-[#5ec4d6]';
+export const boardSub = 'm-0 mt-1.5 text-[12.5px] leading-[1.45] font-medium text-[#475467] tabular-nums';
+/** "Click to View Slabs →", the tile's click line: a pill, level across the row; solid while its rows are shown. */
+export const boardCta = (active: boolean) =>
+  cn(
+    'm-0 mt-3.5 inline-flex min-h-[26px] items-center gap-1 self-end justify-self-start px-2.5 text-xs leading-[1.35] font-semibold',
+    active ? 'bg-brand-600 rounded-[10px] py-[5px] text-white [text-wrap:balance]' : 'bg-brand-50 text-brand-600 rounded-full py-1',
+  );
 
-/** Orders' search on the band. */
+/** Orders' search: the page's own field and button. */
 export const boardField =
-  'h-11 w-full rounded-lg border border-[#2f6b7a] bg-[#0d2128] pr-3.5 pl-10 text-[15px] text-[#f1f5f9] outline-none transition-[border-color,box-shadow] placeholder:text-[#8aa1aa] hover:border-[#5ec4d6] focus:border-[#5ec4d6] focus:ring-2 focus:ring-[#5ec4d6]/30';
+  'border-line surface h-11 w-full rounded-lg border pr-3.5 pl-10 text-[15px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] outline-none placeholder:text-muted hover:border-line-strong focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20';
 export const boardButton =
-  'inline-flex h-11 items-center justify-center rounded-lg bg-[#5ec4d6] px-6 text-sm font-bold text-[#0a1c22] transition-colors hover:bg-[#86d5e2]';
-export const boardLabel = 'text-[13px] font-medium text-[#c8d6db]';
+  'bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-6 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(16,24,40,0.12)] transition-colors';
+export const boardLabel = 'text-[13px] font-medium text-[#344054]';
 
 // ----------------------------------------------------------------- icons ---
 
@@ -251,11 +291,10 @@ export function BoardIcon({ name, className }: { name: BoardIconName; className?
 }
 
 /**
- * A tile's top line: the colour dot, the KPI's name in capitals and, on a
- * full-size tile, its icon. The name wraps rather than truncating, as on every
- * Chromia tile. `compact` is for the rows of five or six: no icon, the name a
- * size smaller and the dot set in its first line, so a long word such as
- * RECALIBRATION has the tile's whole width on the next line even on a laptop.
+ * A tile's top line: the coloured edge, the icon chip in the status colour (a
+ * dot where the tile has no icon) and the KPI's name, as written. The name
+ * wraps rather than truncating, as on every Chromia tile. `compact` is
+ * Recalibration Tracking's row of six: the name alone, a size smaller.
  */
 export function BoardKpiHead({
   label,
@@ -268,19 +307,15 @@ export function BoardKpiHead({
   icon?: BoardIconName;
   compact?: boolean;
 }) {
-  if (compact) {
-    return (
-      <div className="min-w-0 text-[10px] leading-[1.4] font-semibold tracking-[0.03em] break-words text-[#c8d6db] uppercase">
-        <span aria-hidden className={cn('mr-1.5 inline-block size-2 rounded-full align-[0.5px]', BOARD_DOT[tone])} />
-        {label}
-      </div>
-    );
-  }
   return (
-    <div className="flex items-start gap-2">
-      <span className={cn('mt-1 inline-block size-[9px] shrink-0 rounded-full', BOARD_DOT[tone])} />
-      <span className="min-w-0 text-xs leading-[1.35] font-semibold tracking-[0.08em] break-words text-[#c8d6db] uppercase">{label}</span>
-      {icon ? <BoardIcon name={icon} className={cn('ml-auto size-[18px] opacity-90', BOARD_TEXT[tone])} /> : null}
+    <div className={cn('flex gap-2.5', compact ? 'items-start' : 'items-center')}>
+      <span aria-hidden className={cn(boardEdge, BOARD_DOT[tone])} />
+      {icon && !compact ? (
+        <span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-[10px]', BOARD_CHIP[tone])}>
+          <BoardIcon name={icon} className="size-[18px]" />
+        </span>
+      ) : null}
+      <p className={cn('m-0 min-w-0 flex-1 leading-[1.35] font-semibold break-words text-[#475467]', compact ? 'text-xs' : 'text-[12.5px]')}>{label}</p>
     </div>
   );
 }

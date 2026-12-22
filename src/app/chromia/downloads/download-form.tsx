@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { Field } from '@/components/chromia/ui';
 import { field, FieldGrid, SectionCard, selectField } from '@/components/chromia/ui/form';
+import { sectionLabel } from '@/components/chromia/ui/kpi-board';
 import { REPORT_DATE_LABELS } from '@/lib/chromia/download-reports';
 import {
   EXPORT_KIND_LABELS,
@@ -53,7 +54,7 @@ export function DownloadForm({ query, months, rowCount, downloadHref, trimmingCo
         <form method="get" className="flex flex-col gap-6">
           {/* ------------------------------------------------- 1. kind --- */}
           <fieldset>
-            <legend className="text-muted mb-3 text-[11px] font-semibold tracking-[0.16em] uppercase">
+            <legend className={`text-muted mb-3 ${sectionLabel}`}>
               Slab Status
             </legend>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
@@ -87,7 +88,7 @@ export function DownloadForm({ query, months, rowCount, downloadHref, trimmingCo
 
           {/* ------------------------------------------------ 2. range --- */}
           <fieldset className="border-line border-t pt-5">
-            <legend className="text-muted mb-3 text-[11px] font-semibold tracking-[0.16em] uppercase">
+            <legend className={`text-muted mb-3 ${sectionLabel}`}>
               Period
             </legend>
 

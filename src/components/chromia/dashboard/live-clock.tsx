@@ -14,7 +14,7 @@ const read = (at: Date) => ({ time: formatPlantTime(at), day: `${WEEKDAY.format(
 const REFRESH_MS = 60_000;
 
 /**
- * The Production dashboard's clock (21 Dec 2026, sample H). It starts from the
+ * The Production dashboard's clock (21 Dec 2026). It starts from the
  * moment the server read the figures, so the first paint matches the server's
  * exactly, then keeps the plant's time while the page stays open.
  *
@@ -57,8 +57,8 @@ export function LiveClock({ startedAt }: { startedAt: string }) {
 
   return (
     <div className="text-right">
-      <p className="m-0 text-[36px] leading-none font-bold text-white tabular-nums">{now.time}</p>
-      <p className="m-0 mt-1.5 text-[13px] text-[#9fb3bb]">{now.day}</p>
+      <p className="m-0 text-2xl leading-none font-semibold tracking-[-0.01em] text-[#101828] tabular-nums sm:text-[28px]">{now.time}</p>
+      <p className="text-muted m-0 mt-1 text-[12.5px]">{now.day}</p>
     </div>
   );
 }

@@ -3,7 +3,8 @@
 import { useActionState } from 'react';
 import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
-import { field, selectField } from '@/components/chromia/ui/form';
+import { SendIcon } from '@/components/chromia/ui/action-icons';
+import { rowButton, rowField } from '@/components/chromia/ui/form';
 import { sendFromStockAction, type StockyardFormState } from '@/lib/chromia/server/actions/stockyard';
 import { STOCK_OUTCOME_LABELS, STOCK_OUTCOMES } from '@/lib/chromia/constants/stock-outcomes';
 
@@ -41,14 +42,15 @@ export function StockOutcomeForm({
   const guard = useSubmitGuard(isPending);
 
   return (
-    <form action={formAction} onSubmit={guard} className="flex flex-wrap items-center justify-end gap-2">
+    <form action={formAction} onSubmit={guard} className="ml-auto w-max">
       <input type="hidden" name="slabId" value={slabId} />
+      <div className="flex items-center gap-2">
       <select
         aria-label={`Stock outcome for slab ${slabNo}`}
         name="outcome"
         required
         defaultValue=""
-        className={`${selectField} w-[10.5rem]`}
+        className={`${rowField} w-[9.375rem]`}
       >
         <option value="" disabled>
           Select outcome
@@ -67,17 +69,19 @@ export function StockOutcomeForm({
         max={today}
         min={stockedOn ?? undefined}
         defaultValue={today}
-        className={`${field} w-[10.5rem]`}
+        className={`${rowField} row-date`}
       />
       <button
         type="submit"
         disabled={isPending}
-        className="bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold whitespace-nowrap text-white shadow-[0_1px_2px_rgba(16,24,40,0.12)] transition-colors disabled:cursor-not-allowed disabled:opacity-55"
+        className={rowButton}
       >
+        {isPending ? null : <SendIcon />}
         {isPending ? 'Saving…' : 'Send'}
       </button>
+      </div>
       {state.error ? (
-        <span className="text-status-waste w-full text-right text-xs font-medium">{state.error}</span>
+        <span className="text-status-waste mt-1 block max-w-[24rem] text-right text-xs font-medium whitespace-normal">{state.error}</span>
       ) : null}
     </form>
   );

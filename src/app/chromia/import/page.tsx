@@ -61,7 +61,7 @@ export default async function ImportPage() {
   const now = new Date();
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div>
       <PageHeader title="Import production register" />
 
       {canManage ? (

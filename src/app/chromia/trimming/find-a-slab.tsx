@@ -38,7 +38,7 @@ export function TrimmingFindASlab({ values, options }: { values: BoardFormValues
     <SectionCard title="Find a Slab" accent="active">
       <form method="get" action={APP_ROUTES.trimming} className="flex flex-col gap-5">
         {values.view ? <input type="hidden" name="view" value={values.view} /> : null}
-        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 xl:gap-x-4">
           <Field label="Production Date" htmlFor="productionDate">
             <input id="productionDate" name="productionDate" type="date" defaultValue={values.productionDate} className={field} />
           </Field>

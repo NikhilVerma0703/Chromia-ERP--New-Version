@@ -341,3 +341,38 @@ Samples came first: 17 of them (A, B and C for Trimming, Recalibration and Recal
 
 - Port `kpi-board.tsx`, the two UI files, the seven pages, the two nav files and the two tests.
 - Pacific-ERP's own nav labels, if separate, need the same rename.
+
+### Change #8: Dashboard A, KPI sections C, Tables B; full width; tablets first (22 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> Dashboard A, KPI section C, Tables B. Start building according to these, and take full width of page. Ensure the entire ERP is fully responsive across all screen sizes, with dedicated layouts for laptops and tablets (tablet responsiveness is the highest priority). Do not compromise or remove any existing functionality.
+
+> In the Attendance section (both ERPs), increase the font size of the operators' names and also a little the width of each row.
+
+#### Implemented
+
+- **Full width:** every Chromia page takes the whole width beside the sidebar.
+- **Sidebar:** 768 to 1279 px a slim rail, icon over name; 1280 to 1535 px a 14rem sidebar; from 1536 px as before; under 768 px the menu button as before. All in CSS scoped to Chromia (globals.css); the shared Nav and CollapsibleSidebar are untouched.
+- **Production dashboard (A):** one white deck with the title, the clock and Overall Production's six KPIs; under it the ring and Today's six KPIs in two equal cards. Six, three or two KPIs a row by the room there is.
+- **KPI sections (C)** on the seven pages: the page's title and its KPIs in one deck; same KPIs, hints and links.
+- **Small headings in capitals** (OVERALL STATUS, CURRENT STATUS, OVERALL PRODUCTION, DASHBOARD, the Downloads form's and the forms' sub-headings): 13 px bold, from 11 px semi-bold, one token (`sectionLabel`, kpi-board.tsx).
+- **Tables (B):** ruled grid, plain headings, soft stripes, number chips and coloured status dots. The slab number and Action stay in view while a table scrolls sideways. Edit and Delete are icon buttons with the same names for a screen reader and a tooltip.
+- **Forms:** two fields a row on a tablet held upright, more on a laptop. A slab's recalibration trips show Status on its own line on a tablet.
+- **Touch:** buttons and fields 44 px high.
+- **Lighter lists:** what every row repeats (lines, stripes, pills, chips, icons) is styled once in globals.css, not on each row. The Stockyard page with 2,664 rows went from 23.2 MB to about 13 MB. `inline-flex` and the `rounded-*` classes stay on the chips and buttons, because the touch rules read them.
+- **Attendance (shared file, the same in Robo):** the operator's name 18 px (was 16), rows 8 px taller, and Action kept in view on a tablet.
+
+#### Unchanged
+
+Every KPI, count, column, field, button, link, permission, action and repository.
+
+#### Verified
+
+- `tsc --noEmit` clean; Vitest 779 / 779; node tests 149 / 149. Three checks that pinned the old layout were updated (production-dashboard, recalibration-sent-to, chromiaSlabEntry); no figure's check changed.
+- With 3,318 dummy slabs in a throwaway local database: 28 page views measured at up to nine sizes (390 to 1920 px); no page scrolls sideways and no KPI text is cut.
+
+#### Main ERP notes
+
+- Port globals.css's Chromia section, `action-icons.tsx`, the UI files, the pages, the tests and AttendanceClient.tsx.
+- Pacific-ERP's own Shell (its user card has Sign out) must be checked against the slim rail.

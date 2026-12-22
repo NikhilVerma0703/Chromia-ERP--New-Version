@@ -6,7 +6,8 @@ import { PlaceDonut } from '@/components/chromia/charts/place-donut';
 import { LiveClock } from '@/components/chromia/dashboard/live-clock';
 import { ShowOnOpen } from '@/components/chromia/dashboard/show-on-open';
 import { EmptyState } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, SectionCard, slabChip } from '@/components/chromia/ui/form';
+import { sectionLabel } from '@/components/chromia/ui/kpi-board';
 import { GradeBadge, StatusBadge } from '@/components/chromia/ui/status';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { PLACE_COLORS } from '@/lib/chromia/constants/production-places';
@@ -30,27 +31,16 @@ const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-d
 const { th, td, tdMuted, tdNum } = dataTable;
 
 /*
- * THE DARK BOARD (21 Dec 2026 — the owner's pick of the design samples,
- * sample H). The colours are the board's own, used only on this page; the
- * production places keep the ERP's colours (PLACE_COLORS).
+ * THE COMMAND DECK (22 Dec 2026, the owner's pick of the design samples:
+ * Dashboard A). One white deck holds the title, the clock and the six KPIs of
+ * Overall Production; under it two equal cards, the ring and Today's
+ * Production. The production places keep the ERP's colours (PLACE_COLORS).
  */
-const panel = 'rounded-[20px] border border-[#1e3a44] bg-[#11272f] p-5 sm:p-6';
 const count = new Intl.NumberFormat('en-IN');
-/** Total Produced and Today Produced are no place of their own: the board's teal. */
-const PRODUCED_DOT = '#5ec4d6';
-
-/** A panel's heading: its title, an optional date chip, and a line of context on the right. */
-function SectionHeading({ children, chip, aside }: { children: React.ReactNode; chip?: string; aside?: string }) {
-  return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="m-0 text-[20px] leading-tight font-bold tracking-tight text-white">{children}</h2>
-        {chip ? <span className="rounded-full bg-[#133540] px-3 py-1 text-[13px] font-semibold text-[#7fd6e4]">{chip}</span> : null}
-      </div>
-      {aside ? <p className="m-0 text-[13px] text-[#9fb3bb]">{aside}</p> : null}
-    </div>
-  );
-}
+/** Total Produced and Today Produced are no place of their own: the brand's teal. */
+const PRODUCED_DOT = '#1f6d80';
+const card = 'prod-card flex flex-col rounded-2xl border border-[var(--line)] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(15,76,92,0.18)] sm:p-5 xl:p-6';
+const cardTitle = 'm-0 text-base leading-snug font-semibold tracking-[-0.01em] text-[#101828]';
 
 /** "2.9% of produced" — the share of every slab produced that a KPI holds. */
 function shareOf(n: number, produced: number): string {
@@ -73,29 +63,29 @@ const PROCESSING_TITLE: Record<ProcessingView, string> = {
 };
 
 /**
- * Main Production Dashboard (rebuilt 27 Oct 2026; the dark board of 21 Dec
- * 2026 — the owner's pick of the design samples, sample H).
+ * Main Production Dashboard (rebuilt 27 Oct 2026; the command deck of 22 Dec
+ * 2026, the owner's pick of the design samples: Dashboard A).
  *
+ *   Overall Production   six KPIs: Produced · In Processing · Current Stock ·
+ *                        Dispatched · Approved · Sample Cutting;
  *   Where every slab is  the ring: every produced slab in exactly one of the
  *                        eight places, each in its own colour, with a key
  *                        giving each place's count and share;
- *   Overall Production   six KPIs: Produced · In Processing · Current Stock ·
- *                        Dispatched · Approved · Sample Cutting;
- *   Today's Production   the same six, for today (IST).
+ *   Today's Production   the same six KPIs, for today (IST).
  *
- * The same twelve KPIs as before, larger, each with one line saying what it
+ * The same twelve KPIs as before, each with one line saying what it
  * counts; nothing else is counted. Every figure is a count of unique slabs
  * (14567 and 14567-A are one), read live; production-overview.ts says how each
  * is counted. The two In-Processing KPIs are links, as on the Recalibration
  * page: each opens the table of the slabs it counts, and a second click closes
  * it. Total Current Stock Slabs does the same (7 Nov 2026), with the same table
- * of the slabs on the rack. The tables open under the board, which scrolls
- * them into view.
+ * of the slabs on the rack. The tables open under the cards, and the page
+ * scrolls them into view.
  *
- * On a wide screen the ring stands on the left and the two KPI panels on the
- * right, as in the sample; narrower, the three stack — Overall, the ring,
- * Today — the order the page has always read in. The board takes the ERP's
- * wide page (globals.css); the clock keeps IST time, and the figures refresh
+ * Each part takes the layout its own width allows (container queries,
+ * globals.css): the six KPIs stand six a row on a laptop and a desktop, three
+ * a row on a tablet, two on a phone; the two cards stand side by side from a
+ * tablet held sideways up. The clock keeps IST time, and the figures refresh
  * every minute while the page is in view (live-clock.tsx).
  */
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
@@ -108,60 +98,75 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <div data-board="production" className="rounded-[24px] bg-[#0a1c22] p-4 text-[#f1f5f9] sm:p-7">
-        {/* ------------------------------------------------------- header --- */}
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-          <div className="flex min-w-0 items-center gap-4">
-            <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[#1d6b7c] text-white">
-              <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 2.8 20.2 7.4v9.2L12 21.2 3.8 16.6V7.4Z" />
-                <path d="M3.8 7.4 12 12l8.2-4.6M12 12v9.2" />
-              </svg>
-            </span>
-            <div className="min-w-0">
-              <p className="m-0 text-[12px] font-semibold tracking-[0.16em] text-[#9fb3bb] uppercase">Chromia · Production</p>
-              <h1 className="m-0 text-[28px] leading-tight font-bold tracking-tight text-white sm:text-[32px]">Production dashboard</h1>
+      <div data-board="production" className="prod-room text-[#101828]">
+        {/* ------------------------------------------ the deck: title and overall --- */}
+        <section className="relative overflow-hidden rounded-[20px] bg-white px-4 pt-6 pb-5 shadow-[0_0_0_1px_#edf0f3,0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(15,76,92,0.18)] sm:px-6 xl:px-7 xl:pb-7">
+          <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-[linear-gradient(90deg,#1f6d80,#2dd4bf,#7fb3bf)]" />
+          <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+            <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
+              <span className="grid size-12 shrink-0 place-items-center rounded-[14px] bg-[linear-gradient(150deg,#1f6d80,#0f4c5c)] text-white">
+                <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 2.8 20.2 7.4v9.2L12 21.2 3.8 16.6V7.4Z" />
+                  <path d="M3.8 7.4 12 12l8.2-4.6M12 12v9.2" />
+                </svg>
+              </span>
+              <div className="min-w-0">
+                <p className="text-brand-600 m-0 text-[11px] font-semibold tracking-[0.18em] uppercase">Chromia · Production</p>
+                <h1 className="m-0 mt-0.5 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] sm:text-[30px]">Production dashboard</h1>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-5">
-            <span
-              className="inline-flex items-center gap-2 rounded-full border border-[#1e3a44] bg-[#11272f] px-4 py-1.5 text-[14px] font-semibold text-white"
-              title="The figures refresh every minute while this page is open"
-            >
-              <span className="inline-block size-2.5 rounded-full bg-[#22c55e]" />
-              Live
-            </span>
-            <LiveClock startedAt={now.toISOString()} />
-          </div>
-        </header>
+            <div className="flex items-center gap-4 sm:gap-5">
+              <span
+                className="inline-flex h-8 items-center gap-2.5 rounded-full bg-white px-3.5 text-[13px] font-semibold shadow-[inset_0_0_0_1px_var(--line)]"
+                title="The figures refresh every minute while this page is open"
+              >
+                <span className="bg-status-done inline-block size-2 rounded-full shadow-[0_0_0_4px_rgba(22,163,74,0.15)]" />
+                Live
+              </span>
+              <LiveClock startedAt={now.toISOString()} />
+            </div>
+          </header>
 
-        <div className="grid gap-5 2xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
           {/* ------------------------------------- 1 · overall production --- */}
-          <section className={`${panel} 2xl:col-start-2 2xl:row-start-1`}>
-            <SectionHeading aside="Since the start · each slab counted once">Overall Production</SectionHeading>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Kpi label="Total Produced Slabs" value={produced} dot={PRODUCED_DOT} hint="Each slab counted once" />
-              <KpiLink view="processing" current={view} label="Total In Processing Slabs" value={overall.inProcessing} dot={PLACE_COLORS.IN_PROCESSING} hint={shareOf(overall.inProcessing, produced)} />
-              <KpiLink view="stock" current={view} label="Total Current Stock Slabs" value={overall.currentStock} dot={PLACE_COLORS.STOCK} hint={shareOf(overall.currentStock, produced)} />
-              <Kpi label="Total Dispatched Slabs" value={overall.dispatched} dot={PLACE_COLORS.DISPATCHED} hint={shareOf(overall.dispatched, produced)} />
-              <Kpi label="Total Approved Slabs" value={overall.approved} dot={PLACE_COLORS.APPROVED} hint={shareOf(overall.approved, produced)} />
-              <Kpi label="Total Sample Cutting Slabs" value={overall.sampleCutting} dot={PLACE_COLORS.SAMPLE_CUTTING} hint={shareOf(overall.sampleCutting, produced)} />
-            </div>
-          </section>
+          <div className="mt-6 mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-1 xl:mt-7">
+            <h2 className={`m-0 text-[#475467] ${sectionLabel}`}>Overall Production</h2>
+            <span aria-hidden className="hidden h-px flex-1 bg-[linear-gradient(90deg,#d0d5dd,transparent)] sm:block" />
+            <p className="text-muted m-0 text-[13px]">Since the start · each slab counted once</p>
+          </div>
+          <div className="prod-tray rounded-2xl bg-[#f8f9fb] p-3 shadow-[inset_0_0_0_1px_#eef0f3]">
+            <Kpi label="Total Produced Slabs" value={produced} dot={PRODUCED_DOT} hint="Each slab counted once" />
+            <KpiLink view="processing" current={view} label="Total In Processing Slabs" value={overall.inProcessing} dot={PLACE_COLORS.IN_PROCESSING} hint={shareOf(overall.inProcessing, produced)} />
+            <KpiLink view="stock" current={view} label="Total Current Stock Slabs" value={overall.currentStock} dot={PLACE_COLORS.STOCK} hint={shareOf(overall.currentStock, produced)} />
+            <Kpi label="Total Dispatched Slabs" value={overall.dispatched} dot={PLACE_COLORS.DISPATCHED} hint={shareOf(overall.dispatched, produced)} />
+            <Kpi label="Total Approved Slabs" value={overall.approved} dot={PLACE_COLORS.APPROVED} hint={shareOf(overall.approved, produced)} />
+            <Kpi label="Total Sample Cutting Slabs" value={overall.sampleCutting} dot={PLACE_COLORS.SAMPLE_CUTTING} hint={shareOf(overall.sampleCutting, produced)} />
+          </div>
+        </section>
 
+        <div className="prod-pair mt-5">
           {/* ------------------------------ 2 · the ring: where every slab is --- */}
-          <section className={`${panel} 2xl:col-start-1 2xl:row-span-2 2xl:row-start-1`}>
+          <section className={card}>
             <div className="mb-5">
-              <h2 className="m-0 text-[20px] leading-tight font-bold tracking-tight text-white">Where every slab is</h2>
-              <p className="m-0 mt-1 text-[14px] text-[#c8d6db]">Each produced slab in exactly one place</p>
+              <h2 className={cardTitle}>Where every slab is</h2>
+              <p className="text-muted m-0 mt-0.5 text-[13px]">Each produced slab in exactly one place</p>
             </div>
-            <PlaceDonut counts={overall.places} />
+            <div className="flex flex-1 flex-col justify-center">
+              <PlaceDonut counts={overall.places} />
+            </div>
           </section>
 
           {/* --------------------------------------- 3 · today's production --- */}
-          <section className={`${panel} 2xl:col-start-2 2xl:row-start-2`}>
-            <SectionHeading chip={formatPlantDay(today)} aside={todayLine(todays)}>Today&rsquo;s Production</SectionHeading>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <section className={card}>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <h2 className={cardTitle}>Today&rsquo;s Production</h2>
+                <span className="bg-brand-50 text-brand-600 inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold shadow-[inset_0_0_0_1px_var(--color-brand-200)]">
+                  {formatPlantDay(today)}
+                </span>
+              </div>
+              <p className="text-muted m-0 text-[13px]">{todayLine(todays)}</p>
+            </div>
+            <div className="prod-six">
               <Kpi label="Today Produced" value={todays.produced} dot={PRODUCED_DOT} hint="Production Date today" />
               <KpiLink view="today-processing" current={view} label="Today In-Processing" value={todays.inProcessing} dot={PLACE_COLORS.IN_PROCESSING} hint="Of today’s slabs, still on the line" />
               <Kpi label="Today Stock" value={todays.stock} dot={PLACE_COLORS.STOCK} hint="Of today’s slabs, now in Stock" />
@@ -173,7 +178,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
       </div>
 
-      {/* The table a clickable KPI opened, under the board. */}
+      {/* The table a clickable KPI opened, under the two cards. */}
       {view === 'processing' || view === 'today-processing' ? (
         <ShowOnOpen key={view}>
           <ProcessingTable view={view} rows={processing ?? []} />
@@ -190,7 +195,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
 /* ------------------------------------------------------------- the KPIs --- */
 
-const kpiCard = 'flex h-full flex-col rounded-2xl border bg-[#0d2128] p-5 sm:p-6';
+/** One grid row per part (subgrid), so labels, figures, hints and click lines sit level across a row. */
+const kpiTile = 'row-span-4 grid grid-rows-subgrid gap-y-0 rounded-xl bg-white p-3.5 text-inherit sm:p-4';
 
 /** A KPI's label, figure and the one line saying what it counts. */
 function KpiBody({ label, value, dot, hint }: { label: string; value: number; dot: string; hint: string }) {
@@ -200,14 +206,14 @@ function KpiBody({ label, value, dot, hint }: { label: string; value: number; do
        * The label wraps rather than truncating, as on every Chromia tile: a
        * name cut short has to be guessed, and the grid evens the row anyway.
        */}
-      <div className="flex items-start gap-2.5">
-        <span className="mt-[5px] inline-block size-2.5 shrink-0 rounded-full" style={{ background: dot }} />
-        <span className="text-[13px] leading-[1.35] font-semibold tracking-[0.08em] text-[#c8d6db] uppercase">{label}</span>
+      <div className="flex items-start gap-2">
+        <span className="mt-[3.5px] inline-block size-2 shrink-0 rounded-full" style={{ background: dot }} />
+        <span className="min-w-0 text-[11px] leading-[1.35] font-semibold tracking-[0.07em] break-words text-[#475467] uppercase">{label}</span>
       </div>
-      <p className={`m-0 mt-4 text-[46px] leading-none font-extrabold tracking-tight tabular-nums ${value === 0 ? 'text-[#8aa1aa]' : 'text-white'}`}>
+      <p className={`m-0 mt-3 text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums sm:text-[32px] ${value === 0 ? 'text-[#858e9d]' : 'text-[#101828]'}`}>
         {count.format(value)}
       </p>
-      <p className="m-0 mt-3 text-[14px] leading-snug text-[#9fb3bb]">{hint}</p>
+      <p className="text-muted m-0 mt-2 text-[12.5px] leading-[1.45]">{hint}</p>
     </>
   );
 }
@@ -215,7 +221,7 @@ function KpiBody({ label, value, dot, hint }: { label: string; value: number; do
 /** A KPI that counts and nothing more. */
 function Kpi(props: { label: string; value: number; dot: string; hint: string }) {
   return (
-    <div className={`${kpiCard} border-[#1e3a44]`}>
+    <div className={`${kpiTile} shadow-[inset_0_0_0_1px_var(--line)]`}>
       <KpiBody {...props} />
     </div>
   );
@@ -246,12 +252,14 @@ function KpiLink({
       aria-current={active ? 'true' : undefined}
       data-kpi={view}
       title={active ? 'Showing these — click again to close the table' : 'Show these slabs in a table'}
-      className={`${kpiCard} transition-colors hover:border-[#5ec4d6] hover:bg-[#10303a] ${
-        active ? 'border-[#5ec4d6] ring-2 ring-[#5ec4d6]/60' : 'border-[#2f6b7a]'
+      className={`${kpiTile} transition-shadow ${
+        active
+          ? 'bg-[#f7fbfc] shadow-[inset_0_0_0_1.5px_#1f6d80]'
+          : 'shadow-[inset_0_0_0_1px_var(--line)] hover:shadow-[inset_0_0_0_1px_#7fb3bf,0_6px_16px_-8px_rgba(15,76,92,0.25)]'
       }`}
     >
       <KpiBody label={label} value={value} dot={dot} hint={hint} />
-      <p className="m-0 mt-auto pt-3 text-[14px] font-semibold text-[#5ec4d6]">
+      <p className="text-brand-600 m-0 mt-3 border-t border-[#eef0f3] pt-2.5 text-[13px] leading-snug font-semibold [text-wrap:balance]">
         {active ? 'Shown below · click to close' : 'Click to see the slabs →'}
       </p>
     </Link>
@@ -275,7 +283,7 @@ function ProcessingTable({ view, rows }: { view: ProcessingView; rows: Processin
         accent="active"
         padded={rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             Slabs: <span className="text-foreground font-semibold tabular-nums">{rows.length}</span>
           </span>
         }
@@ -284,7 +292,7 @@ function ProcessingTable({ view, rows }: { view: ProcessingView; rows: Processin
           <EmptyState>No slab is in processing{view === 'today-processing' ? ' from today’s production' : ''}.</EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className={dataTable.root}>
+            <table className={dataTable.root} data-pin="c4">
               <thead className={dataTable.head}>
                 <tr>
                   <th className={`${th} text-right`}>S.No</th>
@@ -310,7 +318,7 @@ function ProcessingTable({ view, rows }: { view: ProcessingView; rows: Processin
                       <Link
                         href={row.afterAttempt ? `${APP_ROUTES.recalibrations}/${row.id}` : `${APP_ROUTES.operator}?slab=${row.id}`}
                         title={row.afterAttempt ? 'Open this slab on Recalibration' : 'Open this slab on Slab Entry to finish its QC Report'}
-                        className="text-status-processing font-mono font-semibold underline decoration-dotted underline-offset-4"
+                        className={slabChip}
                       >
                         {row.slabNo}
                       </Link>
@@ -323,7 +331,9 @@ function ProcessingTable({ view, rows }: { view: ProcessingView; rows: Processin
                     <td className={td}>
                       <StatusBadge status={row.status} disposition={row.currentDisposition} />
                     </td>
-                    <td className={`${td} text-status-processing font-medium whitespace-nowrap`}>{qcStatus(row)}</td>
+                    <td className={`${td} min-w-[14rem]`}>
+                      <span className="stage [--stage:var(--color-status-processing)]">{qcStatus(row)}</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -349,7 +359,7 @@ function StockTable({ rows }: { rows: ProcessingRow[] }) {
         accent="active"
         padded={rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             Slabs: <span className="text-foreground font-semibold tabular-nums">{rows.length}</span>
           </span>
         }
@@ -358,7 +368,7 @@ function StockTable({ rows }: { rows: ProcessingRow[] }) {
           <EmptyState>No slab is in stock.</EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className={dataTable.root}>
+            <table className={dataTable.root} data-pin="c4">
               <thead className={dataTable.head}>
                 <tr>
                   <th className={`${th} text-right`}>S.No</th>
@@ -384,7 +394,7 @@ function StockTable({ rows }: { rows: ProcessingRow[] }) {
                       <Link
                         href={`${APP_ROUTES.stockyard}/${row.id}/edit`}
                         title="Open this slab on Stockyard"
-                        className="text-status-stock font-mono font-semibold underline decoration-dotted underline-offset-4"
+                        className={slabChip}
                       >
                         {row.slabNo}
                       </Link>
@@ -397,7 +407,9 @@ function StockTable({ rows }: { rows: ProcessingRow[] }) {
                     <td className={td}>
                       <StatusBadge status={row.status} disposition={row.currentDisposition} />
                     </td>
-                    <td className={`${td} text-status-stock font-medium whitespace-nowrap`}>QC done — in Stock</td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      <span className="stage [--stage:var(--color-status-stock)]">QC done — in Stock</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>

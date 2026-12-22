@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { EmptyState, PageHeader, Stat } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, pageNav, SectionCard } from '@/components/chromia/ui/form';
 import { GradeBadge } from '@/components/chromia/ui/status';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { attemptOf, buildTrackingKpis } from '@/lib/chromia/recalibration-kpis';
@@ -38,12 +38,12 @@ const pageButton =
   'border-line surface hover:border-line-strong inline-flex h-11 items-center justify-center rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]';
 
 const STAGE_CLASS: Record<string, string> = {
-  AWAITING_SEND: 'text-status-recalibration font-semibold',
-  OUT: 'text-status-hold font-semibold',
-  RETURNED: 'text-status-active font-semibold',
-  IN_PRODUCTION: 'text-status-active font-medium',
-  CLEARED: 'text-status-done font-medium',
-  WRITTEN_OFF: 'text-status-waste font-semibold',
+  AWAITING_SEND: 'stage [--stage:var(--color-status-recalibration)]',
+  OUT: 'stage [--stage:var(--color-status-hold)]',
+  RETURNED: 'stage [--stage:var(--color-status-active)]',
+  IN_PRODUCTION: 'stage [--stage:var(--color-status-active)]',
+  CLEARED: 'stage [--stage:var(--color-status-done)]',
+  WRITTEN_OFF: 'stage [--stage:var(--color-status-waste)]',
 };
 
 /**
@@ -120,13 +120,11 @@ export default async function RecalibrationTrackingPage({
   return (
     <>
       {/* "Recalibration Tracking", as the sidebar now names it (21 Dec 2026; was "Recal. Tracking"). */}
-      <PageHeader eyebrow="Monitoring" title="Recalibration Tracking" />
-
       {/* ------------------------------------------------------------ KPIs --- */}
-      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B), headed Dashboard as on the other pages. */}
-      <div className="mb-8">
-        <SectionCard title="Dashboard" variant="board">
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      {/* The KPI section (21 Dec 2026), headed Dashboard as on the other pages. */}
+      <div className="mb-6">
+        <SectionCard title="Dashboard" variant="board" heading={<PageHeader eyebrow="Monitoring" title="Recalibration Tracking" />}>
+          <div className="kpi-grid" data-cols="4">
             {/*
              * The figures follow the search rather than ignoring it: filter to
              * one material and the cards tell you how that material behaves,
@@ -160,7 +158,7 @@ export default async function RecalibrationTrackingPage({
             />
           </div>
 
-          <div className="mt-3.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="kpi-grid mt-3" data-cols="6">
             {kpis.completed.map((bucket) => (
               <Stat
                 key={bucket.attempt}
@@ -184,7 +182,7 @@ export default async function RecalibrationTrackingPage({
         accent="grade"
         padded={rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             {result.pages > 1 ? (
               <>
                 <span className="text-foreground font-semibold tabular-nums">
@@ -208,7 +206,7 @@ export default async function RecalibrationTrackingPage({
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className={dataTable.root}>
+              <table className={dataTable.root} data-pin="c3 end">
                 <thead className={dataTable.head}>
                   <tr>
                     <th className={th}>Production Date</th>
@@ -237,7 +235,7 @@ export default async function RecalibrationTrackingPage({
                           {dateFmt.format(record.receivedDate)}
                         </td>
                         <td className={`${tdMuted} font-mono`}>{record.batch.batchNo}</td>
-                        <td className={`${td} font-mono`}>{record.slabNo}</td>
+                        <td className={`${td} font-mono font-bold`}>{record.slabNo}</td>
                         <td className={td}>{record.baseMaterial.name}</td>
                         <td className={tdMuted}>
                           {record.plannedDesign?.fileName ?? record.plannedDesign?.name ?? '—'}
@@ -256,8 +254,8 @@ export default async function RecalibrationTrackingPage({
                         <td className={`${tdMuted} whitespace-nowrap`}>
                           {record.returnedDate ? dateFmt.format(record.returnedDate) : '—'}
                         </td>
-                        <td className={`${td} whitespace-nowrap`}>
-                          <span className={STAGE_CLASS[stageOf(state)] ?? ''}>
+                        <td className={`${td} min-w-[15rem]`}>
+                          <span className={STAGE_CLASS[stageOf(state)] ?? 'stage'}>
                             {record.current.label}
                           </span>
                         </td>
@@ -279,7 +277,7 @@ export default async function RecalibrationTrackingPage({
               </table>
             </div>
             {result.pages > 1 ? (
-              <nav className="border-line surface-muted flex items-center justify-between border-t px-5 py-3.5 text-sm">
+              <nav className={pageNav}>
                 <span className="text-muted">
                   Page <span className="text-foreground font-medium">{result.page}</span> of{' '}
                   {result.pages}

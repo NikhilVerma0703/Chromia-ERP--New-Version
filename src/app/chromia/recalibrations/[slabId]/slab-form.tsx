@@ -120,7 +120,7 @@ export function RecalibrationSlabForm(props: Props) {
         <div className="flex flex-col gap-5">
           {props.trips.length > 0 ? (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="trip-table w-full text-sm">
                 <thead className="text-muted text-left text-[11px] font-semibold tracking-[0.08em] uppercase">
                   <tr>
                     <th className="py-1.5 pr-4">Attempt</th>

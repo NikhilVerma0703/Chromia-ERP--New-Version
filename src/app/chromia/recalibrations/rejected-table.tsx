@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
-import { dataTable } from '@/components/chromia/ui/form';
+import { dataTable, slabChip } from '@/components/chromia/ui/form';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
 import { PLANT_TIME_ZONE } from '@/lib/chromia/plant-time';
 import { REJECTION_REASON_LABELS } from '@/lib/chromia/recalibration-sent-to';
@@ -35,7 +35,7 @@ export function RejectedSlabsTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className={dataTable.root} data-rejected-table="">
+      <table className={dataTable.root} data-pin="c3 end" data-rejected-table="">
         <thead className={dataTable.head}>
           <tr>
             <th className={th}>Production Date</th>
@@ -62,7 +62,7 @@ export function RejectedSlabsTable({
                 <Link
                   href={slabEntryHref(row.slabId)}
                   title="Open this slab on Slab Entry — reprint it, or give it a new QC Report"
-                  className="bg-brand-50 text-brand-800 hover:bg-brand-100 border-brand-200 inline-flex rounded-md border px-2 py-1 font-mono text-[15px] font-bold underline-offset-4 hover:underline"
+                  className={slabChip}
                 >
                   {row.slabNo}
                 </Link>
@@ -73,9 +73,9 @@ export function RejectedSlabsTable({
               <td className={td}>{row.grade ? <GradeBadge grade={row.grade as never} /> : <span className="text-muted">—</span>}</td>
               <td className={td}>{row.disposition ? <DispositionBadge disposition={row.disposition as never} /> : <span className="text-muted">—</span>}</td>
               <td className={td}>{row.reason ?? <span className="text-muted">—</span>}</td>
-              <td className={`${td} max-w-[14rem]`}>{manualRemark(row.remarks, row.disposition) ?? <span className="text-muted">—</span>}</td>
+              <td className={`${td} min-w-[8rem] max-w-[14rem]`}>{manualRemark(row.remarks, row.disposition) ?? <span className="text-muted">—</span>}</td>
               <td className={`${td} whitespace-nowrap`}>
-                <span className="text-status-rejected font-semibold">Rejected Slab</span>
+                <span className="stage [--stage:var(--color-status-rejected)]">Rejected Slab</span>
               </td>
               <td className={`${td} whitespace-nowrap`} data-rejection-reason={row.rejectionReason ?? ''}>
                 {row.rejectionReason ? REJECTION_REASON_LABELS[row.rejectionReason] : <span className="text-muted">—</span>}

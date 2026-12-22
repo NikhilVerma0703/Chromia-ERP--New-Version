@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from 'react';
 import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
+import { DeleteIcon, deleteIconButton } from '@/components/chromia/ui/action-icons';
 import { ConfirmDialog } from '@/components/chromia/ui/confirm-dialog';
 import { deleteImportDetail } from '@/lib/chromia/import/undo';
 import { deleteImportAction, type DeleteImportState } from '@/lib/chromia/server/actions/import';
@@ -49,9 +50,10 @@ export function DeleteImportButton({
         type="button"
         onClick={() => setAsking(true)}
         aria-label={`Delete imported file ${fileName}`}
-        className="border-line surface text-status-waste hover:border-status-waste inline-flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--color-status-waste)_8%,transparent)]"
+        title="Delete"
+        className={deleteIconButton}
       >
-        Delete
+        <DeleteIcon />
       </button>
 
       <ConfirmDialog

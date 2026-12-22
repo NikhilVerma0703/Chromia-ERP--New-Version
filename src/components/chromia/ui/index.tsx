@@ -1,7 +1,20 @@
 import { cn } from '@/lib/chromia/utils/cn';
 import { label as labelClass } from '@/lib/chromia/ui';
 import { ClearButton } from './clear-button';
-import { BoardIcon, BoardKpiHead, boardCount, boardHint, boardTile, boardTileCompact, boardValue, BOARD_TEXT, type BoardIconName } from './kpi-board';
+import {
+  BoardIcon,
+  BoardKpiHead,
+  boardCount,
+  boardEdge,
+  boardHint,
+  boardTile,
+  boardTileCompact,
+  boardTileFace,
+  boardValue,
+  BOARD_CHIP,
+  BOARD_DOT,
+  type BoardIconName,
+} from './kpi-board';
 
 /**
  * Small presentational primitives shared by every screen.
@@ -27,24 +40,22 @@ export function PageHeader({
   size?: 'md' | 'lg';
 }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-5 flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
         {eyebrow ? (
-          <p className="text-status-active mb-1 text-[11px] font-semibold tracking-[0.18em] uppercase">
-            {eyebrow}
-          </p>
+          <p className="text-brand-600 m-0 mb-1 text-[11px] font-semibold tracking-[0.14em] uppercase">{eyebrow}</p>
         ) : null}
         <h1
           className={cn(
-            'truncate font-semibold tracking-tight',
-            size === 'lg' ? 'text-[30px] tracking-[-0.025em]' : 'text-xl',
+            'm-0 leading-[1.2] font-semibold tracking-[-0.02em] break-words text-[#101828]',
+            size === 'lg' ? 'text-[26px] sm:text-[30px]' : 'text-[22px] sm:text-[26px]',
           )}
         >
           {title}
         </h1>
-        {description ? <p className="text-muted mt-1 text-sm">{description}</p> : null}
+        {description ? <p className="text-muted m-0 mt-1 text-sm">{description}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
 }
@@ -117,19 +128,19 @@ export type Tone =
   // Rejected from Received from Recalibration (1 Dec 2026).
   | 'rejected';
 
+/** Each tone's ink on its own tint, dark enough to read at 12px. */
 const TONE_CLASS: Record<Tone, string> = {
-  neutral: 'text-muted bg-[color-mix(in_srgb,var(--muted)_12%,transparent)]',
-  active: 'text-status-active bg-[color-mix(in_srgb,var(--color-status-active)_12%,transparent)]',
-  hold: 'text-status-hold bg-[color-mix(in_srgb,var(--color-status-hold)_14%,transparent)]',
-  done: 'text-status-done bg-[color-mix(in_srgb,var(--color-status-done)_13%,transparent)]',
-  recalibration:
-    'text-status-recalibration bg-[color-mix(in_srgb,var(--color-status-recalibration)_13%,transparent)]',
-  waste: 'text-status-waste bg-[color-mix(in_srgb,var(--color-status-waste)_12%,transparent)]',
-  stock: 'text-status-stock bg-[color-mix(in_srgb,var(--color-status-stock)_13%,transparent)]',
-  approved: 'text-status-approved bg-[color-mix(in_srgb,var(--color-status-approved)_13%,transparent)]',
-  processing: 'text-status-processing bg-[color-mix(in_srgb,var(--color-status-processing)_13%,transparent)]',
-  trimming: 'text-status-trimming bg-[color-mix(in_srgb,var(--color-status-trimming)_13%,transparent)]',
-  rejected: 'text-status-rejected bg-[color-mix(in_srgb,var(--color-status-rejected)_13%,transparent)]',
+  neutral: 'text-[#475467] bg-[#f2f4f7]',
+  active: 'text-[#155e6f] bg-[#e8f3f5]',
+  hold: 'text-[#b45309] bg-[#fdf3e4]',
+  done: 'text-[#15803d] bg-[#e9f7ee]',
+  recalibration: 'text-[#7e22ce] bg-[#f4ecfd]',
+  waste: 'text-[#b91c1c] bg-[#fdecec]',
+  stock: 'text-[#1d4ed8] bg-[#ebf2ff]',
+  approved: 'text-[#0e7490] bg-[#e6f6fa]',
+  processing: 'text-[#475569] bg-[#eff2f6]',
+  trimming: 'text-[#be185d] bg-[#fcebf3]',
+  rejected: 'text-[#7c2d12] bg-[#f6ece7]',
 };
 
 const TONE_DOT: Record<Tone, string> = {
@@ -159,7 +170,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap',
+        'tone-pill',
         TONE_CLASS[tone],
       )}
     >
@@ -186,37 +197,40 @@ export function Stat({
   hint?: string;
   tone?: Tone;
   /**
-   * On the dark KPI band (`SectionCard variant="board"`, 21 Dec 2026): the
-   * same label, figure and hint as a dark tile. The rest are for the band only.
+   * In a page's Dashboard (`SectionCard variant="board"`, 21 Dec 2026): the
+   * same label, figure and hint as a KPI tile. The rest are for those tiles only.
    */
   board?: boolean;
-  /** The tile's icon, in its colour, beside the name. */
+  /** The tile's icon chip, in its colour, before the name. */
   icon?: BoardIconName;
-  /** For the rows of five or six: no icon, the name a size smaller. */
+  /** For Recalibration Tracking's row of six: a smaller tile with no icon. */
   compact?: boolean;
-  /** A page's only KPI (Approved Slabs): one wide tile, the figure on the right. */
+  /** A page's only KPI (Approved Slabs): one wide tile, icon and name on the left, the figure on the right. */
   wide?: boolean;
 }) {
   if (board) {
     const shown = typeof value === 'number' ? boardCount(value) : value;
     if (wide) {
       return (
-        <div className={cn(boardTile, 'flex-row flex-wrap items-center gap-5 px-6 py-[22px]')}>
-          <span aria-hidden className={cn('grid size-14 shrink-0 place-items-center rounded-2xl bg-[#133540]', BOARD_TEXT[tone])}>
-            {icon ? <BoardIcon name={icon} className="size-7" /> : null}
-          </span>
-          <div className="min-w-0 flex-[1_1_16rem]">
-            <p className="m-0 text-[13px] font-semibold tracking-[0.08em] text-[#c8d6db] uppercase">{label}</p>
-            {hint ? <p className="m-0 mt-1.5 text-[13px] text-[#9fb3bb]">{hint}</p> : null}
+        <div className={cn(boardTileFace, 'flex flex-wrap items-center gap-x-4 gap-y-3 px-4 pt-5 pb-[18px] sm:px-5')}>
+          <span aria-hidden className={cn(boardEdge, BOARD_DOT[tone])} />
+          {icon ? (
+            <span aria-hidden className={cn('grid size-11 shrink-0 place-items-center rounded-xl', BOARD_CHIP[tone])}>
+              <BoardIcon name={icon} className="size-[22px]" />
+            </span>
+          ) : null}
+          <div className="min-w-0 flex-[1_1_12rem]">
+            <p className="m-0 text-sm font-semibold text-[#475467]">{label}</p>
+            {hint ? <p className={cn(boardHint, 'mt-0.5')}>{hint}</p> : null}
           </div>
-          <p className={cn(boardValue(value === 0), 'mt-0 text-[52px]')}>{shown}</p>
+          <p className={cn(boardValue(value === 0), 'mt-0 text-[38px]')}>{shown}</p>
         </div>
       );
     }
     return (
-      <div className={cn(boardTile, compact && boardTileCompact)}>
+      <div className={compact ? boardTileCompact : boardTile}>
         <BoardKpiHead label={label} tone={tone} icon={icon} compact={compact} />
-        <p className={boardValue(value === 0)}>{shown}</p>
+        <p className={boardValue(value === 0, compact)}>{shown}</p>
         {hint ? <p className={boardHint}>{hint}</p> : null}
       </div>
     );
@@ -250,7 +264,7 @@ export function Stat({
 
 export function EmptyState({ children }: { children: React.ReactNode }) {
   return (
-    <div className="border-line text-muted rounded-lg border border-dashed px-6 py-12 text-center text-sm">
+    <div className="text-muted rounded-xl border border-dashed border-[var(--line-strong)] bg-[#fafbfc] px-6 py-10 text-center text-sm">
       {children}
     </div>
   );

@@ -27,14 +27,15 @@ export const button = {
 } as const;
 
 export const table = {
-  wrapper: 'border-line surface overflow-x-auto rounded-lg border',
-  root: 'w-full text-left text-sm',
-  head: 'border-line surface-muted text-muted border-b text-xs tracking-wide uppercase',
-  th: 'px-4 py-2.5 font-medium whitespace-nowrap',
-  row: 'border-line border-b transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]',
-  td: 'px-4 py-2.5',
-  tdMuted: 'text-muted px-4 py-2.5',
-  tdNum: 'px-4 py-2.5 tabular-nums',
+  // Tables B (22 Dec 2026), as `dataTable` in components/chromia/ui/form.tsx.
+  wrapper: 'border-line surface overflow-x-auto rounded-2xl border shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(15,76,92,0.18)]',
+  root: 'data-table w-full border-separate border-spacing-0 text-left text-[13px] text-[#101828]',
+  head: '',
+  th: 'border-r border-b-2 border-r-[#e4e7ec] border-b-[#d0d5dd] bg-[#f2f4f7] px-3 py-2.5 align-middle text-[12.5px] leading-snug font-semibold text-[#344054] last:border-r-0 2xl:whitespace-nowrap',
+  row: '',
+  td: '',
+  tdMuted: 'text-[#475467]',
+  tdNum: 'tabular-nums',
   foot: 'border-line-strong surface-muted border-t font-semibold',
 } as const;
 

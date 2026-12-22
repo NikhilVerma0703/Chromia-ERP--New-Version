@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import { EmptyState } from '@/components/chromia/ui';
+import { actionButtons, EditIcon, editIconButton } from '@/components/chromia/ui/action-icons';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import {
   groupOrders,
@@ -224,13 +225,14 @@ export function OrdersTable({
                       <OrderStatusBadge status={row.status} />
                     </td>
                     <td className={`${td} text-right`}>
-                      <div className="flex justify-end gap-2">
+                      <div className={actionButtons}>
                         <Link
                           href={open(row.id)}
                           aria-label={`Edit the order ${operator ? row.designName ?? '' : row.customerName || row.designName || ''}`.trim()}
-                          className="border-line surface hover:border-line-strong inline-flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                          title="Edit"
+                          className={editIconButton}
                         >
-                          Edit
+                          <EditIcon />
                         </Link>
                         {canDelete ? <DeleteOrderButton id={row.id} name={row.customerName || row.designName || 'without a customer'} /> : null}
                       </div>

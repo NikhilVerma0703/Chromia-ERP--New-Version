@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from 'react';
 import { useSubmitGuard } from '@/components/chromia/ui/submit-guard';
 
+import { actionButtons, DeleteIcon, deleteIconButton } from '@/components/chromia/ui/action-icons';
 import { ConfirmDialog } from '@/components/chromia/ui/confirm-dialog';
 import { EditLink as EditButton } from '@/components/chromia/ui/edit-link';
 import { deleteSlabRecordAction, type SlabRecordFormState } from '@/lib/chromia/server/actions/slab-record';
@@ -34,9 +35,10 @@ export function DeleteSlabButton({ slabId, slabNo }: { slabId: string; slabNo: s
         type="button"
         onClick={() => setAsking(true)}
         aria-label={`Delete slab ${slabNo}`}
-        className="border-line surface text-status-waste hover:border-status-waste inline-flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--color-status-waste)_8%,transparent)]"
+        title="Delete"
+        className={deleteIconButton}
       >
-        Delete
+        <DeleteIcon />
       </button>
       <ConfirmDialog
         open={asking}
@@ -72,7 +74,7 @@ export function DeleteSlabButton({ slabId, slabNo }: { slabId: string; slabNo: s
  */
 export function SlabActions({ editHref, slabId, slabNo, canDelete }: { editHref: string; slabId: string; slabNo: string; canDelete: boolean }) {
   return (
-    <div className="flex justify-end gap-2">
+    <div className={actionButtons}>
       <EditButton href={editHref} slabNo={slabNo} />
       {canDelete && <DeleteSlabButton slabId={slabId} slabNo={slabNo} />}
     </div>

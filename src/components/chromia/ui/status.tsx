@@ -46,7 +46,7 @@ export function StatusBadge({
 export function GradeBadge({ grade }: { grade: SlabGrade | null }) {
   if (!grade) return <span className="text-muted">—</span>;
   return (
-    <Badge tone={GRADE_TONE[grade]} dot={false}>
+    <Badge tone={GRADE_TONE[grade]}>
       Grade {grade}
     </Badge>
   );
@@ -55,7 +55,7 @@ export function GradeBadge({ grade }: { grade: SlabGrade | null }) {
 export function DispositionBadge({ disposition }: { disposition: Disposition | null }) {
   if (!disposition) return <span className="text-muted">—</span>;
   return (
-    <Badge tone={DISPOSITION_TONE[disposition]} dot={false}>
+    <Badge tone={DISPOSITION_TONE[disposition]}>
       {DISPOSITION_LABELS[disposition]}
     </Badge>
   );

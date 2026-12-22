@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { EmptyState, PageHeader, Stat } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, SectionCard, slabChip as link } from '@/components/chromia/ui/form';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { GradeBadge } from '@/components/chromia/ui/status';
 import { buildApprovedQuery, hasApprovedFilters, parseApprovedFilters } from '@/lib/chromia/approved-filters';
@@ -10,7 +10,6 @@ import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { PLANT_TIME_ZONE, toPlantDateInput } from '@/lib/chromia/plant-time';
 import type { RawSearchParams } from '@/lib/chromia/simple-filters';
 import { manualRemark } from '@/lib/chromia/slab-remarks';
-import { link } from '@/lib/chromia/ui';
 import { approvedFilterOptions, approvedKpi, listApprovedSlabs } from '@/lib/chromia/server/repositories/approved-repository';
 import { requirePageUser } from '@/lib/pageUser';
 
@@ -58,12 +57,10 @@ export default async function ApprovedSlabsPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHeader title="Approved Slabs" description={`${total} ${total === 1 ? 'slab' : 'slabs'} approved in the Stockyard`} />
-
       {/* ------------------------------------------------------ Dashboard --- */}
-      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B): the one KPI as one wide tile. */}
+      {/* The KPI section (21 Dec 2026): the one KPI as one wide tile. */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" variant="board">
+        <SectionCard title="Dashboard" variant="board" heading={<PageHeader title="Approved Slabs" description={`${total} ${total === 1 ? 'slab' : 'slabs'} approved in the Stockyard`} />}>
           <Stat label="Total Approved Slabs" value={total} hint="Marked as Approved in the Stockyard" tone="approved" board icon="check" wide />
         </SectionCard>
       </div>
@@ -83,7 +80,7 @@ export default async function ApprovedSlabsPage({ searchParams }: { searchParams
         accent="active"
         padded={slabs.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             <span className="text-foreground font-semibold tabular-nums">{slabs.length}</span> {slabs.length === 1 ? 'slab' : 'slabs'}
             {filtered ? ' · filtered' : ''}
           </span>
@@ -93,7 +90,7 @@ export default async function ApprovedSlabsPage({ searchParams }: { searchParams
           <EmptyState>{filtered ? 'No approved slab matches these filters.' : 'No slab has been approved yet.'}</EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className={dataTable.root}>
+            <table className={dataTable.root} data-pin="c4 end">
               <thead className={dataTable.head}>
                 <tr>
                   <th className={th}>Approved Date</th>
@@ -128,7 +125,7 @@ export default async function ApprovedSlabsPage({ searchParams }: { searchParams
                       <td className={td}>
                         <GradeBadge grade={slab.grade} />
                       </td>
-                      <td className={`${td} max-w-[16rem]`}>
+                      <td className={`${td} min-w-[9rem] max-w-[16rem]`}>
                         {manualRemark(slab.remarks, slab.disposition) ?? <span className="text-muted">—</span>}
                       </td>
                       <td className={`${td} text-right`}>

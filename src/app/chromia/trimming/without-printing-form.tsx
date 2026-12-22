@@ -32,7 +32,7 @@ export function WithoutPrintingForm({ baseMaterials, batchNos }: { baseMaterials
   return (
     <SectionCard title="Trimming Without Design Printing" accent="grade" padded>
       <form key={round} action={formAction} onSubmit={guard} className="flex flex-col gap-4">
-        <FieldGrid columns={3}>
+        <FieldGrid columns={4}>
           <Field label="Batch Number *" htmlFor="wp-batchNo" error={errors?.batchNo?.[0]}>
             <input id="wp-batchNo" name="batchNo" required list="wp-batches" className={`${field} font-mono`} />
             <datalist id="wp-batches">

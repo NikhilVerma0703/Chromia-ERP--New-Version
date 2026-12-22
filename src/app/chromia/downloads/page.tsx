@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import { EmptyState, PageHeader } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, SectionCard } from '@/components/chromia/ui/form';
 import { API_ROUTES } from '@/lib/chromia/constants/app';
 import { REPORT_DATE_LABELS, REPORT_LABELS, type BuiltReport } from '@/lib/chromia/download-reports';
 import {
@@ -34,7 +34,7 @@ const { td } = dataTable;
 
 /** Header cell carrying its band colour — mirrors the Excel sheet exactly. */
 const th = (group: keyof typeof GROUP_CLASSES) =>
-  `${GROUP_CLASSES[group]} px-5 py-3 text-[11px] font-semibold tracking-[0.12em] whitespace-nowrap uppercase`;
+  `${GROUP_CLASSES[group]} border-r border-b-2 border-[rgba(16,24,40,0.12)] px-3 py-2.5 align-middle text-[12.5px] leading-snug font-semibold last:border-r-0 2xl:whitespace-nowrap`;
 
 /**
  * A report's preview: its columns and its rows exactly as the workbook writes
@@ -44,7 +44,7 @@ const th = (group: keyof typeof GROUP_CLASSES) =>
 function ReportPreview({ report }: { report: BuiltReport }) {
   return (
     <div className="overflow-x-auto">
-      <table className={dataTable.root} data-report={report.kind}>
+      <table className={dataTable.root} data-pin="c4" data-report={report.kind}>
         <thead>
           <tr>
             {report.columns.map((column) => (
@@ -60,7 +60,7 @@ function ReportPreview({ report }: { report: BuiltReport }) {
               {row.map((cell, i) => (
                 <td
                   key={report.columns[i]?.label ?? i}
-                  className={`${td} ${typeof cell === 'number' ? 'text-right tabular-nums' : ''} ${i === 1 ? 'font-medium whitespace-nowrap' : ''} max-w-[18rem]`}
+                  className={`${td} ${typeof cell === 'number' ? 'text-right tabular-nums' : ''} ${i === 1 ? 'font-medium' : ''} ${String(cell).length <= 16 ? 'whitespace-nowrap' : ''} max-w-[18rem]`}
                 >
                   {cell}
                 </td>
@@ -128,7 +128,7 @@ export default async function DownloadsPage({
         accent="active"
         padded={production.rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             {period(productionRange)} ·{' '}
             <span className="text-foreground font-semibold tabular-nums">{production.rows.length}</span>{' '}
             {production.rows.length === 1 ? 'slab' : 'slabs'} · oldest production date first
@@ -158,7 +158,7 @@ export default async function DownloadsPage({
         accent="grade"
         padded={report.rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             {period(range)} · <span className="text-foreground font-semibold tabular-nums">{report.rows.length}</span>{' '}
             {report.rows.length === 1 ? 'slab' : 'slabs'} · oldest {REPORT_DATE_LABELS[query.kind].toLowerCase()} first
           </span>

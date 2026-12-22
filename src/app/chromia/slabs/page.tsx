@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { Badge, EmptyState, PageHeader } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, pageNav, SectionCard } from '@/components/chromia/ui/form';
 import { SlabNo } from '@/components/chromia/ui/slab-no';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { DispositionBadge, GradeBadge } from '@/components/chromia/ui/status';
@@ -93,7 +93,7 @@ export default async function SlabsPage({
         title="Results"
         padded={rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             {total === 0 ? (
               'No slabs'
             ) : (
@@ -117,18 +117,18 @@ export default async function SlabsPage({
         ) : (
           <>
             {capped ? (
-              <p className="border-line surface-muted text-muted border-b px-5 py-3 text-sm">
+              <p className="border-line surface-muted text-muted m-0 border-b px-4 py-2.5 text-[13px]">
                 Showing the first {rows.length} of {total}. Narrow the production dates to see the
                 rest.
               </p>
             ) : filtered && !wholeRange && pages > 1 ? (
-              <p className="border-line surface-muted text-muted border-b px-5 py-3 text-sm">
+              <p className="border-line surface-muted text-muted m-0 border-b px-4 py-2.5 text-[13px]">
                 Set a production date range of {WHOLE_RANGE_MAX_DAYS} days or less to see every
                 match on one page.
               </p>
             ) : null}
             <div className="overflow-x-auto">
-              <table className={dataTable.root}>
+              <table className={dataTable.root} data-pin="c3 end">
                 <thead className={dataTable.head}>
                   <tr>
                     <th className={th}>Production Date</th>
@@ -205,7 +205,7 @@ export default async function SlabsPage({
             </div>
 
             {pages > 1 ? (
-              <nav className="border-line surface-muted flex items-center justify-between border-t px-5 py-3.5 text-sm">
+              <nav className={pageNav}>
                 <span className="text-muted">
                   Page <span className="text-foreground font-medium">{filters.page}</span> of{' '}
                   {pages}

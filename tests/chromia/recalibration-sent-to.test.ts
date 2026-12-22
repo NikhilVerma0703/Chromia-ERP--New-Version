@@ -150,7 +150,9 @@ describe('the pages and the save', () => {
     // SENT TO only where it applies: Ready, or Received and not reprinted (2 Dec 2026, change 5).
     expect(page).toContain('{sentToView && sentToPositionOf(row.state) !== sentToView ? (');
     expect(page).toMatch(/filters\.view === 'rejected' \? \([\s\S]{0,200}<RejectedSlabsTable rows=\{rows\} canDelete=\{canDelete\} slabEntryHref=\{slabEntryHref\} \/>/);
-    expect(page).toMatch(/views\.length > 4 \? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-5'/);
+    // Five cards in one row, three over two on a tablet (22 Dec 2026): the row's own count, laid out in globals.css.
+    expect(page).toMatch(/<div className="kpi-grid" data-cols=\{views\.length\}>/);
+    expect(read('src/app/globals.css')).toMatch(/\.kpi-grid\[data-cols="5"\] \{ grid-template-columns: repeat\(5, minmax\(0, 1fr\)\); \}/);
   });
 
   it('the Rejected Slabs table has the thirteen columns, in order; Current Status always Rejected Slab', () => {

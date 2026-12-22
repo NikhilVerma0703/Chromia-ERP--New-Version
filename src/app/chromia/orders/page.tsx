@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { EmptyState, PageHeader, type Tone } from '@/components/chromia/ui';
-import { field, SectionCard } from '@/components/chromia/ui/form';
+import { bandButton, bandLabel, countPill as pill, rowButton, rowField, searchBand, SectionCard } from '@/components/chromia/ui/form';
 import {
   BoardIcon,
   BoardKpiHead,
@@ -13,9 +13,11 @@ import {
   boardLabel,
   boardSub,
   boardTileLink,
+  boardValue,
   BOARD_TEXT,
   type BoardIconName,
 } from '@/components/chromia/ui/kpi-board';
+import { cn } from '@/lib/chromia/utils/cn';
 import { chromiaHasFullOrderAccess } from '@/lib/chromia/access';
 import { API_ROUTES, APP_ROUTES } from '@/lib/chromia/constants/app';
 import {
@@ -76,7 +78,7 @@ function KeepQuery({ query }: { query: OrdersQuery }) {
 }
 
 const countPill = (n: number) => (
-  <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+  <span className={pill}>
     <span className="text-foreground font-semibold tabular-nums">{n}</span> {n === 1 ? 'order' : 'orders'}
   </span>
 );
@@ -85,20 +87,15 @@ const countPill = (n: number) => (
 const unitPill = (rows: OrderRow[]) => {
   const units = new Set(rows.map(orderUnitKey)).size;
   return (
-    <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium" data-units={units}>
+    <span className={pill} data-units={units}>
       <span className="text-foreground font-semibold tabular-nums">{unitsLabel(units, rows.filter((r) => !r.piId).length)}</span> ·{' '}
       <span className="text-foreground font-semibold tabular-nums">{rows.length}</span> {rows.length === 1 ? 'order' : 'orders'}
     </span>
   );
 };
 
-const searchButton =
-  'bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-6 text-sm font-semibold text-white';
-const clearButton =
-  'border-line surface hover:border-line-strong inline-flex h-11 items-center justify-center rounded-lg border px-5 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]';
-
 /** Each KPI card: its colour, the words on it, and what it counts. */
-// Each KPI's colour and icon on the dark band (21 Dec 2026): green, red, cyan and amber as before.
+// Each KPI's colour and icon (21 Dec 2026): green, red, cyan and amber as before.
 const KPI: Record<OrderView, { title: string; status: Tone; icon: BoardIconName; slabs?: boolean; units?: boolean; empty: string }> = {
   // PI-based (the owner, 7 Dec 2026, change 2): each PI/Reference Number once — see countOrders.
   completed: { title: 'Total Completed Orders', status: 'done', icon: 'clipboardCheck', units: true, empty: 'No PI has every design delivered yet.' },
@@ -178,26 +175,26 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <PageHeader
-        title="Orders"
-        description={
-          full
-            ? `${total} ${total === 1 ? 'order' : 'orders'} · ${unitsLabel(units, withoutPi.completed + withoutPi.pending)} · ${counts.pending} pending`
-            : `${total} ${total === 1 ? 'order' : 'orders'} · ${unitsLabel(units, withoutPi.completed + withoutPi.pending)} · ${counts.pending} pending · Edit an order to update its Delivery Status`
-        }
-      />
-
       {/* ------------------------------------------------------ Dashboard --- */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" variant="board">
-          {/* The dark band (21 Dec 2026, the owner's pick of the samples, B): the same search and four KPIs. */}
+        <SectionCard title="Dashboard" variant="board" heading={
+              <PageHeader
+                title="Orders"
+                description={
+                  full
+                    ? `${total} ${total === 1 ? 'order' : 'orders'} · ${unitsLabel(units, withoutPi.completed + withoutPi.pending)} · ${counts.pending} pending`
+                    : `${total} ${total === 1 ? 'order' : 'orders'} · ${unitsLabel(units, withoutPi.completed + withoutPi.pending)} · ${counts.pending} pending · Edit an order to update its Delivery Status`
+                }
+              />
+          }>
+          {/* The KPI section (21 Dec 2026): the same search and four KPIs, in the page's own light card. */}
           <div className="flex flex-col gap-5">
             <form action={APP_ROUTES.orders} method="get" className="flex flex-wrap items-end gap-3" role="search">
               <KeepQuery query={{ view, ordersDesign }} />
               <label className="flex min-w-[240px] flex-1 flex-col gap-1.5 sm:max-w-md">
                 <span className={boardLabel}>{full ? `Search Customer Name or ${PI_LABEL}` : `Search Design Name or ${PI_LABEL}`}</span>
                 <span className="relative block">
-                  <BoardIcon name="search" className="pointer-events-none absolute top-[13px] left-3 size-[18px] text-[#9fb3bb]" />
+                  <BoardIcon name="search" className="text-muted pointer-events-none absolute top-[13px] left-3 size-[18px]" />
                   {full ? (
                     <input name="customer" type="search" defaultValue={customer} placeholder="Customer name or PI" maxLength={100} className={boardField} />
                   ) : (
@@ -209,14 +206,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                 Search
               </button>
               {searched ? (
-                <Link href={ordersHref({ view, ordersDesign })} className="inline-flex h-11 items-center text-sm font-medium text-[#5ec4d6] hover:underline">
+                <Link href={ordersHref({ view, ordersDesign })} className="text-brand-600 inline-flex h-11 items-center text-sm font-medium hover:underline">
                   Clear search
                 </Link>
               ) : null}
             </form>
 
-            {/* Four KPIs (2 Dec 2026): two a row on a tablet, four from a laptop up. */}
-            <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+            {/* Four KPIs (2 Dec 2026): two a row on an upright tablet, four from there up. */}
+            <div className="kpi-grid" data-cols="4">
               {(['completed', 'pending', 'printed', 'notPrinted'] as const).map((kpi) => {
                 const active = view === kpi;
                 const k = KPI[kpi];
@@ -231,7 +228,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     className={boardTileLink(active)}
                   >
                     <BoardKpiHead label={k.title} tone={k.status} icon={k.icon} />
-                    <p className={`${BOARD_TEXT[k.status]} m-0 mt-3.5 text-[38px] leading-none font-extrabold tracking-tight tabular-nums`}>{boardCount(counts[kpi])}</p>
+                    <p className={cn(boardValue(false), BOARD_TEXT[k.status])}>{boardCount(counts[kpi])}</p>
                     {k.slabs ? (
                       <p className={boardSub}>
                         {ordersOf(kpi === 'printed' ? counts.printedOrders : counts.notPrintedOrders)}
@@ -244,7 +241,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           : designsOf(counts.pending, withoutPi.pending, counts.pendingOrders)}
                       </p>
                     ) : null}
-                    <p className={boardCta}>
+                    <p className={boardCta(active)}>
                       {active ? 'Shown below · click to close' : 'Click to See Orders'}
                       {active ? null : <span aria-hidden="true"> →</span>}
                     </p>
@@ -280,13 +277,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               accent={view === 'pending' || view === 'notPrinted' ? 'grade' : 'active'}
               padded={listed.length === 0}
               actions={
-                <span className="flex flex-wrap items-center gap-2">
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   {KPI[view].units ? unitPill(listed) : countPill(listed.length)}
                   {listed.length > 0 ? (
                     <a
                       href={`${API_ROUTES.ordersExport}?view=${view}`}
                       data-orders-download={view}
-                      className="bg-brand-600 hover:bg-brand-700 inline-flex h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold text-white"
+                      className={`${rowButton} ml-auto`}
                     >
                       Download Excel
                     </a>
@@ -322,8 +319,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           accent="brand"
           padded={false}
           actions={
-            <span className="flex flex-wrap items-center gap-3">
-              <span className="text-muted text-xs font-medium">
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <span className={pill}>
                 {ordersDesign ? `${orders.length} of ${total} ${total === 1 ? 'order' : 'orders'}` : `All ${total} ${total === 1 ? 'order' : 'orders'}`}
               </span>
               {/* Arrange Orders (7 Dec 2026, change 3): the existing orders put in their Customer → PI → S.No. places, many at once. */}
@@ -332,7 +329,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   href={APP_ROUTES.ordersArrange}
                   data-orders-arrange=""
                   title={withoutPi.completed + withoutPi.pending ? `${withoutPi.completed + withoutPi.pending} ${withoutPi.completed + withoutPi.pending === 1 ? 'order has' : 'orders have'} no ${PI_LABEL} yet` : 'Correct customers, PIs and S.No.s of many orders at once'}
-                  className="bg-brand-600 hover:bg-brand-700 inline-flex h-9 items-center justify-center rounded-lg px-4 text-xs font-semibold text-white"
+                  className={`${rowButton} ml-auto`}
                 >
                   Arrange Orders (PI-wise)
                 </Link>
@@ -345,25 +342,25 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             method="get"
             action={`${APP_ROUTES.orders}#orders`}
             role="search"
-            className="border-line flex flex-wrap items-end gap-3 border-b py-4 pr-6 pl-7"
+            className={searchBand}
             data-orders-search=""
           >
             <KeepQuery query={{ customer, design, view }} />
-            <label className="flex w-full min-w-0 flex-col gap-1.5 sm:w-80">
-              <span className="text-sm font-medium">Search by Design Name</span>
-              <input name="ordersDesign" type="search" defaultValue={ordersDesign} placeholder="Full or part of a design name" maxLength={100} className={field} />
+            <label className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 sm:w-auto">
+              <span className={bandLabel}>Search by Design Name</span>
+              <input name="ordersDesign" type="search" defaultValue={ordersDesign} placeholder="Full or part of a design name" maxLength={100} className={`${rowField} w-full sm:w-[300px]`} />
             </label>
-            <button type="submit" className={searchButton}>
+            <button type="submit" className={rowButton}>
               Search
             </button>
             {ordersDesign ? (
-              <Link href={ordersHref({ customer, design, view }, '#orders')} className={clearButton}>
+              <Link href={ordersHref({ customer, design, view }, '#orders')} className={bandButton}>
                 Clear Search
               </Link>
             ) : null}
           </form>
           {orders.length === 0 ? (
-            <div className="py-6 pr-6 pl-7">
+            <div className="p-4 sm:p-6">
               <EmptyState>{ordersDesign ? `No order found for a design named like “${ordersDesign}”.` : 'No order has been recorded yet.'}</EmptyState>
             </div>
           ) : (

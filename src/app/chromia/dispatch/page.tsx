@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { EmptyState, PageHeader, Stat } from '@/components/chromia/ui';
-import { dataTable, SectionCard } from '@/components/chromia/ui/form';
+import { countPill, dataTable, pageNav, SectionCard } from '@/components/chromia/ui/form';
 import { GradeBadge } from '@/components/chromia/ui/status';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
@@ -95,16 +95,20 @@ export default async function DispatchedPage({
 
   return (
     <>
-      <PageHeader
-        title="Dispatched"
-        description={`${kpis.total} ${kpis.total === 1 ? 'slab' : 'slabs'} dispatched to date`}
-      />
-
       {/* ------------------------------------------------------ Dashboard --- */}
-      {/* The dark band (21 Dec 2026, the owner's pick of the samples, B). */}
+      {/* The KPI section (21 Dec 2026): the page's own light card, its tiles in one anatomy (kpi-board.tsx). */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" variant="board">
-          <div className="grid gap-3.5 sm:grid-cols-3">
+        <SectionCard
+          title="Dashboard"
+          variant="board"
+          heading={
+            <PageHeader
+              title="Dispatched"
+              description={`${kpis.total} ${kpis.total === 1 ? 'slab' : 'slabs'} dispatched to date`}
+            />
+          }
+        >
+          <div className="kpi-grid" data-cols="3">
             <Stat label="Total Dispatched Slabs" value={kpis.total} hint="All dispatched to date" tone="done" board icon="truck" />
             <Stat
               label="Current Month Dispatched Slabs"
@@ -155,7 +159,7 @@ export default async function DispatchedPage({
         accent="active"
         padded={total === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             <span className="text-foreground font-semibold tabular-nums">{total}</span>{' '}
             {total === 1 ? 'slab' : 'slabs'}
             {filtered ? ' · filtered' : ''}
@@ -169,7 +173,7 @@ export default async function DispatchedPage({
         ) : (
           <>
           <div className="overflow-x-auto">
-            <table className={dataTable.root}>
+            <table className={dataTable.root} data-pin="c4 end">
               <thead className={dataTable.head}>
                 <tr>
                   <th className={th}>Dispatch Date</th>
@@ -191,14 +195,14 @@ export default async function DispatchedPage({
                     <td className={`${td} font-medium whitespace-nowrap`}>{dateFmt.format(slab.dispatchDate)}</td>
                     <td className={`${tdMuted} whitespace-nowrap`}>{dateFmt.format(slab.receivedDate)}</td>
                     <td className={`${tdMuted} font-mono`}>{slab.batchNo}</td>
-                    <td className={`${td} font-mono`}>{slab.slabNo}</td>
+                    <td className={`${td} font-mono font-bold`}>{slab.slabNo}</td>
                     <td className={td}>{slab.baseMaterial}</td>
                     <td className={tdMuted}>{slab.designFileName ?? '—'}</td>
                     <td className={`${tdNum} text-right`}>{slab.thicknessCm === null ? '—' : slab.thicknessCm}</td>
                     <td className={td}>
                       <GradeBadge grade={slab.grade} />
                     </td>
-                    <td className={`${td} max-w-[16rem]`}>
+                    <td className={`${td} min-w-[9rem] max-w-[16rem]`}>
                       {manualRemark(slab.remarks, slab.disposition) ?? <span className="text-muted">—</span>}
                     </td>
                     <td className={td}>
@@ -225,7 +229,7 @@ export default async function DispatchedPage({
           </div>
 
           {pages > 1 ? (
-            <nav className="border-line surface-muted flex items-center justify-between border-t px-5 py-3.5 text-sm">
+            <nav className={pageNav}>
               <span className="text-muted">
                 Page <span className="text-foreground font-medium">{page}</span> of {pages}
                 <span className="hidden sm:inline">

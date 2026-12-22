@@ -49,7 +49,7 @@ export function FindASlab({ values, options }: { values: FindASlabValues; option
   return (
     <SectionCard title="Find a Slab" accent="active">
       <form method="get" action={APP_ROUTES.stockyard} className="flex flex-col gap-5">
-        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 2xl:gap-x-4">
           <Field label="Production Date" htmlFor="productionDate">
             <input
               id="productionDate"

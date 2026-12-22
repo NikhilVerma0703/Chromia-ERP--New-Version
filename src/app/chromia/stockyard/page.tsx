@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import { EmptyState, PageHeader, Stat } from '@/components/chromia/ui';
-import { dataTable, field, SectionCard } from '@/components/chromia/ui/form';
+import { bandButton, bandLabel, countPill, dataTable, field, rowButton, rowField, searchBand, SectionCard } from '@/components/chromia/ui/form';
 import { SlabActions } from '@/components/chromia/ui/delete-slab-button';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
 import { GradeBadge } from '@/components/chromia/ui/status';
@@ -146,18 +146,22 @@ export default async function StockyardPage({
 
   return (
     <>
-      <PageHeader
-        title="Stockyard"
-        description={`${noun(kpis.currentStock)} in stock`}
-      />
-
       {/* ------------------------------------------------------ Dashboard --- */}
       {/* Four KPIs (7 Nov 2026, change 10): Total Stock Slabs is gone. Current
-          Stock Available is the In Stock Records table's own count. The dark
-          band (21 Dec 2026, the owner's pick of the samples, B). */}
+          Stock Available is the In Stock Records table's own count. The KPI
+          tiles (21 Dec 2026): one anatomy on every page (kpi-board.tsx). */}
       <div className="mb-6">
-        <SectionCard title="Dashboard" variant="board">
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <SectionCard
+          title="Dashboard"
+          variant="board"
+          heading={
+            <PageHeader
+              title="Stockyard"
+              description={`${noun(kpis.currentStock)} in stock`}
+            />
+          }
+        >
+          <div className="kpi-grid" data-cols="4">
             <Stat label="Current Stock Available" value={kpis.currentStock} hint="On the racks now" tone="stock" board icon="stack" />
             <Stat label="Total Dispatched Slabs" value={kpis.dispatched} tone="done" board icon="truck" />
             <Stat label="Total Approved Slabs" value={kpis.approved} tone="approved" board icon="check" />
@@ -188,7 +192,7 @@ export default async function StockyardPage({
         accent="active"
         padded={rows.length === 0}
         actions={
-          <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+          <span className={countPill}>
             <span className="text-foreground font-semibold tabular-nums">{rows.length}</span>{' '}
             {rows.length === 1 ? 'slab' : 'slabs'} {recordsWhat}
             {filtered ? ' · filtered' : ''}
@@ -203,7 +207,7 @@ export default async function StockyardPage({
           </EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className={dataTable.root}>
+            <table className={dataTable.root} data-pin="c3 end">
               <thead className={dataTable.head}>
                 <tr>
                   {/* Production Date, not a separate Stock Date: a slab marked
@@ -227,14 +231,14 @@ export default async function StockyardPage({
                   <tr key={row.key} className={dataTable.row}>
                     <td className={`${td} font-medium whitespace-nowrap`}>{dateFmt.format(row.receivedDate)}</td>
                     <td className={`${tdMuted} font-mono`}>{row.batchNo}</td>
-                    <td className={`${td} font-mono`}>{row.slabNo}</td>
+                    <td className={`${td} font-mono font-bold`}>{row.slabNo}</td>
                     <td className={td}>{row.baseMaterial}</td>
                     <td className={tdMuted}>{row.fileName ?? '—'}</td>
                     <td className={`${tdNum} text-right`}>{row.thicknessCm === null ? '—' : row.thicknessCm}</td>
                     <td className={td}>
                       <GradeBadge grade={row.grade} />
                     </td>
-                    <td className={`${td} max-w-[16rem]`}>{row.remarks ?? <span className="text-muted">—</span>}</td>
+                    <td className={`${td} min-w-[9rem] max-w-[16rem]`}>{row.remarks ?? <span className="text-muted">—</span>}</td>
                     <td className={`${tdNum} text-right`}>
                       {/* On the rack: to today. Sent on: the days it was held. */}
                       {row.stockDate === null
@@ -243,7 +247,7 @@ export default async function StockyardPage({
                     </td>
                     <td className={`${td} text-right`}>
                       {row.sent ? (
-                        <span className="text-sm whitespace-nowrap">
+                        <span className="whitespace-nowrap">
                           <span className="font-medium">{STOCK_OUTCOME_LABELS[row.sent.outcome]}</span>
                           {row.sent.on ? <span className="text-muted"> · {dateFmt.format(row.sent.on)}</span> : null}
                         </span>
@@ -278,7 +282,7 @@ export default async function StockyardPage({
           accent="brand"
           padded={false}
           actions={
-            <span className="border-line surface text-muted rounded-full border px-3 py-1 text-xs font-medium">
+            <span className={countPill}>
               <span className="text-foreground font-semibold tabular-nums">{sentFromStock.length}</span>{' '}
               {sentFromStock.length === 1 ? 'slab' : 'slabs'} sent from stock
               {sentSlabNo ? ' · filtered' : ''}
@@ -289,12 +293,12 @@ export default async function StockyardPage({
           <form
             method="get"
             action={`${APP_ROUTES.stockyard}#sent-from-stock`}
-            className="border-line flex flex-wrap items-end gap-3 border-b px-4 py-3"
+            className={searchBand}
           >
             {[...new URLSearchParams(buildStockyardQuery(filters))].map(([name, value]) => (
               <input key={name} type="hidden" name={name} value={value} />
             ))}
-            <label htmlFor="sentSlabNo" className="flex flex-col gap-1 text-sm font-medium">
+            <label htmlFor="sentSlabNo" className={`${bandLabel} flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 sm:w-auto`}>
               Slab Number
               <input
                 id="sentSlabNo"
@@ -303,19 +307,19 @@ export default async function StockyardPage({
                 defaultValue={sentSlabNo}
                 placeholder="Search slab number"
                 maxLength={80}
-                className={`${field} w-56`}
+                className={`${rowField} w-full font-normal sm:w-56`}
               />
             </label>
             <button
               type="submit"
-              className="bg-brand-600 hover:bg-brand-700 inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-white"
+              className={rowButton}
             >
               Search
             </button>
             {sentSlabNo ? (
               <a
                 href={`${APP_ROUTES.stockyard}${buildStockyardQuery(filters) ? `?${buildStockyardQuery(filters)}` : ''}#sent-from-stock`}
-                className="border-line surface hover:border-line-strong inline-flex h-11 items-center justify-center rounded-lg border px-4 text-sm font-medium"
+                className={bandButton}
               >
                 Clear
               </a>
@@ -327,7 +331,7 @@ export default async function StockyardPage({
             </EmptyState>
           ) : (
             <div className="overflow-x-auto">
-              <table className={dataTable.root}>
+              <table className={dataTable.root} data-pin="c3 end">
                 <thead className={dataTable.head}>
                   <tr>
                     <th className={th}>Production Date</th>
@@ -347,7 +351,7 @@ export default async function StockyardPage({
                     <tr key={slab.id} className={dataTable.row}>
                       <td className={`${td} font-medium whitespace-nowrap`}>{dateFmt.format(slab.receivedDate)}</td>
                       <td className={`${tdMuted} font-mono`}>{slab.batch.batchNo}</td>
-                      <td className={`${td} font-mono`}>{slab.slabNo}</td>
+                      <td className={`${td} font-mono font-bold`}>{slab.slabNo}</td>
                       <td className={td}>{slab.baseMaterial.name}</td>
                       <td className={tdMuted}>{slab.plannedDesign?.fileName ?? slab.plannedDesign?.name ?? '—'}</td>
                       <td className={`${tdNum} text-right`}>{slab.thicknessCm === null ? '—' : slab.thicknessCm}</td>
@@ -355,12 +359,12 @@ export default async function StockyardPage({
                         <GradeBadge grade={slab.currentGrade} />
                       </td>
                       <td className={td}>
-                        <span className="text-sm whitespace-nowrap">
+                        <span className="whitespace-nowrap">
                           <span className="font-medium">{SENT_OUTCOME_LABELS[slab.outcome]}</span>
                           <span className="text-muted"> · {dateFmt.format(slab.sentOn)}</span>
                         </span>
                       </td>
-                      <td className={`${td} max-w-[16rem]`}>
+                      <td className={`${td} min-w-[9rem] max-w-[16rem]`}>
                         {manualRemark(slab.remarks, slab.currentDisposition) ?? <span className="text-muted">—</span>}
                       </td>
                       <td className={`${td} text-right`}>

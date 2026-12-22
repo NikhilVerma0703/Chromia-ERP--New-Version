@@ -1,6 +1,6 @@
 import { cn } from '@/lib/chromia/utils/cn';
 
-import { BoardIcon } from './kpi-board';
+import { sectionLabel } from './kpi-board';
 
 /**
  * Data-entry presentation kit.
@@ -10,6 +10,11 @@ import { BoardIcon } from './kpi-board';
  * the leaner tokens in `lib/ui.ts`, which stay right for filter bars and
  * tables. Everything here is presentational — no field names, values or
  * handlers live in this file.
+ *
+ * 22 Dec 2026: the owner's picks of the design samples — KPI sections C (the
+ * page's title and its KPIs as one deck) and Tables B (a ruled register). How
+ * each adapts to a tablet, a laptop and a desktop is in globals.css, "Chromia:
+ * full width, and a layout for each screen".
  */
 
 /** Input, select and date control. Taller and softer than the shared token. */
@@ -19,13 +24,33 @@ export const field =
 /** Same, for a `select` — reserves room for the native chevron. */
 export const selectField = `${field} pr-9`;
 
-export type Accent = 'brand' | 'grade' | 'active';
+/**
+ * The controls inside a table's row (Stock Outcome, Sent To, Alter From
+ * Dispatched): 32px beside the text they sit with, 44px where the pointer is a
+ * finger (globals.css), so a row's form stays on one line.
+ */
+export const rowField = 'row-field';
+/** `inline-flex` and `rounded-lg` stay here, as on `slabChip`: one of these is a link. */
+export const rowButton = 'row-button inline-flex rounded-lg';
 
-const ACCENT_BAR: Record<Accent, string> = {
-  brand: 'bg-brand-600',
-  grade: 'bg-status-recalibration',
-  active: 'bg-status-active',
-};
+/** A band under a table's title that searches it: the label, the field and its buttons on one line. */
+export const searchBand = 'border-line flex flex-wrap items-center gap-x-3 gap-y-2.5 border-b px-4 py-3';
+export const bandLabel = 'text-[13px] font-semibold text-[#344054]';
+export const bandButton =
+  'inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-[var(--line-strong)] bg-white px-3 text-[13px] font-medium text-[#344054] transition-colors hover:border-[#98a2b3] hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-[var(--line-strong)] disabled:hover:bg-white';
+
+/** A slab number that opens something: a chip, so it reads as the row's way in. */
+/** `inline-flex` and `rounded-md` stay here: the touch rules in globals.css read them. */
+export const slabChip = 'slab-chip inline-flex rounded-md';
+
+/** Previous / Next under a list. */
+export const pageNav = 'border-line surface-muted flex items-center justify-between gap-3 border-t px-4 py-3 text-[13px]';
+
+/** The count beside a table's title: "6 slabs on the racks". */
+export const countPill =
+  'inline-block rounded-full bg-white px-3 py-1 text-[12.5px] leading-[18px] font-medium text-[#475467] shadow-[inset_0_0_0_1px_var(--line)]';
+
+export type Accent = 'brand' | 'grade' | 'active';
 
 const ACCENT_STEP: Record<Accent, string> = {
   brand: 'bg-brand-50 text-brand-700',
@@ -34,10 +59,12 @@ const ACCENT_STEP: Record<Accent, string> = {
   active: 'bg-[color-mix(in_srgb,var(--color-status-active)_12%,transparent)] text-status-active',
 };
 
+const CARD_SHADOW = 'shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(15,76,92,0.18)]';
+
 /**
- * A titled panel. The step number sits in its own chip and the accent bar runs
- * down the left edge, which is what separates the QC block from the intake
- * block at a glance without resorting to a different background colour.
+ * A titled panel. The title and what belongs to it (a table's count) stand
+ * together on the left; a button among the `actions` keeps to the right with
+ * its own `ml-auto`. The step number, where there is one, sits in its own chip.
  */
 export function SectionCard({
   step,
@@ -47,6 +74,7 @@ export function SectionCard({
   actions,
   padded = true,
   variant = 'card',
+  heading,
   children,
 }: {
   /** Optional step chip — omit for a plain titled card. */
@@ -63,38 +91,38 @@ export function SectionCard({
   /** Off when the body is a full-bleed table. */
   padded?: boolean;
   /**
-   * `board` is the dark KPI band (the owner's pick, 21 Dec 2026 — sample B):
-   * a page's Dashboard in the Production dashboard's dark look. The accent,
-   * step, size and padding are the light card's and do not apply to it.
+   * `board` is a page's Dashboard, the KPI section (22 Dec 2026, design C):
+   * one deck holding the page's own title (`heading`) over its KPI tiles
+   * (kpi-board.tsx), under the plant's teal edge.
    */
   variant?: 'card' | 'board';
+  /** For `board`: the page's `PageHeader`, drawn at the top of the deck. */
+  heading?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const large = size === 'lg';
 
   if (variant === 'board') {
     return (
-      <section data-kpi-board="" className="rounded-[20px] bg-[#0a1c22] px-4 pt-5 pb-5 text-[#f1f5f9] sm:px-6 sm:pt-[22px] sm:pb-6">
-        <header className="mb-[18px] flex flex-wrap items-center gap-3">
-          <span aria-hidden className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-[#133540] text-[#5ec4d6]">
-            <BoardIcon name="grid" className="size-[18px]" />
-          </span>
-          <h2 className="m-0 text-[17px] font-bold tracking-tight text-white">{title}</h2>
-          {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
-        </header>
-        {children}
+      <section data-kpi-board="" className="relative overflow-hidden rounded-[20px] bg-white shadow-[0_0_0_1px_#edf0f3,0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-16px_rgba(15,76,92,0.18)]">
+        <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-[linear-gradient(90deg,#1f6d80,#2dd4bf,#7fb3bf)]" />
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pt-6 pb-5 sm:px-6 xl:px-7 [&>header]:mb-0">
+          {heading}
+          <h2 className={`text-muted m-0 ${sectionLabel}`}>{title}</h2>
+        </div>
+        <div className="border-t border-[#eef0f3] bg-[linear-gradient(160deg,#f3f8f9_0%,#f8fafb_60%)] px-4 pt-5 pb-6 sm:px-6 xl:px-7">
+          <div className="kpi-room">{children}</div>
+        </div>
       </section>
     );
   }
 
   return (
-    <section className="border-line surface relative overflow-hidden rounded-xl border shadow-[0_1px_3px_rgba(16,24,40,0.06),0_1px_2px_rgba(16,24,40,0.04)]">
-      <span aria-hidden className={cn('absolute inset-y-0 left-0 w-1', ACCENT_BAR[accent])} />
-
+    <section className={cn('border-line surface relative overflow-hidden rounded-2xl border', CARD_SHADOW)}>
       <header
         className={cn(
-          'border-line surface-muted flex flex-wrap items-center gap-3 border-b pr-6 pl-7',
-          large ? 'py-5' : 'py-4',
+          'border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4',
+          large ? 'py-5 sm:px-6' : padded ? 'py-4 sm:px-6' : 'py-3',
         )}
       >
         {step ? (
@@ -111,10 +139,10 @@ export function SectionCard({
         <h2 className={cn('font-semibold tracking-tight', large ? 'text-[19px]' : 'text-[15px]')}>
           {title}
         </h2>
-        {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{actions}</div> : null}
       </header>
 
-      <div className={cn(padded && 'py-6 pr-6 pl-7')}>{children}</div>
+      <div className={cn(padded && 'px-4 py-5 sm:px-6')}>{children}</div>
     </section>
   );
 }
@@ -125,14 +153,16 @@ export function FieldGrid({
   columns = 2,
 }: {
   children: React.ReactNode;
-  columns?: 1 | 2 | 3;
+  columns?: 1 | 2 | 3 | 4;
 }) {
   return (
     <div
       className={cn(
         'grid gap-x-6 gap-y-5',
         columns === 2 && 'sm:grid-cols-2',
-        columns === 3 && 'sm:grid-cols-3',
+        // Two a row on a tablet held upright, so no label wraps and the boxes stay level.
+        columns === 3 && 'sm:grid-cols-2 lg:grid-cols-3',
+        columns === 4 && 'sm:grid-cols-2 lg:grid-cols-4',
       )}
     >
       {children}
@@ -153,7 +183,7 @@ export function OutcomePanel({
   return (
     <div className="border-line surface-muted rounded-lg border p-5">
       <div className="mb-4 flex items-center gap-2.5">
-        <h3 className="text-muted text-[11px] font-semibold tracking-[0.14em] uppercase">
+        <h3 className={`text-muted ${sectionLabel}`}>
           {title}
         </h3>
         {badge}
@@ -164,17 +194,26 @@ export function OutcomePanel({
 }
 
 /**
- * Table styling for the data screens.
+ * Table styling for the data screens (22 Dec 2026, the owner's pick, Tables B):
+ * a ruled register. A grey header in plain, dark words over a firm rule, thin
+ * lines between the columns, every second row faintly striped, and the row
+ * under the pointer tinted.
  *
- * Roomier than the compact `table` token in `lib/ui.ts`: full-bleed inside a
- * `SectionCard`, so it carries no border or radius of its own.
+ * Full-bleed inside a `SectionCard`, so it carries no border or radius of its
+ * own. Up to a laptop the headings may take two lines, so a column is only as
+ * wide as what it holds; `data-pin` on the table keeps the slab number and the
+ * Action column in view while the rest scrolls (globals.css).
+ *
+ * A row's and a cell's lines, stripes and padding are globals.css's too, not
+ * classes here: the Stockyard sends thousands of rows, and a class list on
+ * every cell would double the page.
  */
 export const dataTable = {
-  root: 'w-full text-left text-sm',
-  head: 'border-line surface-muted border-b',
-  th: 'text-muted px-5 py-3 text-[11px] font-semibold tracking-[0.12em] whitespace-nowrap uppercase',
-  row: 'border-line border-b transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]',
-  td: 'px-5 py-3.5',
-  tdMuted: 'text-muted px-5 py-3.5',
-  tdNum: 'px-5 py-3.5 tabular-nums',
+  root: 'data-table w-full border-separate border-spacing-0 text-left text-[13px] text-[#101828]',
+  head: '',
+  th: 'border-r border-b-2 border-r-[#e4e7ec] border-b-[#d0d5dd] bg-[#f2f4f7] px-3 py-2.5 align-middle text-[12.5px] leading-snug font-semibold text-[#344054] last:border-r-0 2xl:whitespace-nowrap',
+  row: '',
+  td: '',
+  tdMuted: 'text-[#475467]',
+  tdNum: 'tabular-nums',
 } as const;

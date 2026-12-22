@@ -3,14 +3,11 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 
-import { field } from '@/components/chromia/ui/form';
+import { bandButton, bandLabel, rowField, searchBand } from '@/components/chromia/ui/form';
 import { SLAB_SEARCH_PARAM } from '@/lib/chromia/kpi-slab-search';
 
 /** How long after the last key the list narrows. */
 const DEBOUNCE_MS = 300;
-
-const clearButton =
-  'border-line surface hover:border-line-strong inline-flex h-11 shrink-0 items-center justify-center rounded-lg border px-5 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-[var(--line)] disabled:hover:bg-transparent';
 
 /**
  * Search by Slab Number — the band at the top of a Current Status card's list
@@ -89,18 +86,18 @@ export function KpiSlabSearch({
         event.preventDefault();
         search(text);
       }}
-      className="border-line flex flex-wrap items-end gap-3 border-b py-4 pr-6 pl-7"
+      className={searchBand}
       data-kpi-search
     >
       {[...new URLSearchParams(query)].map(([name, kept]) => (
         <input key={name} type="hidden" name={name} value={kept} />
       ))}
 
-      <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-80">
-        <label htmlFor={id} className="text-sm font-medium">
+      <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 sm:w-auto">
+        <label htmlFor={id} className={bandLabel}>
           Search by Slab Number
         </label>
-        <div className="relative">
+        <div className="relative w-full sm:w-[300px]">
           <svg
             aria-hidden
             viewBox="0 0 20 20"
@@ -108,7 +105,7 @@ export function KpiSlabSearch({
             stroke="currentColor"
             strokeWidth="1.8"
             strokeLinecap="round"
-            className="text-muted pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2"
+            className="text-muted pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
           >
             <circle cx="8.5" cy="8.5" r="5.5" />
             <path d="m13 13 4 4" />
@@ -130,16 +127,16 @@ export function KpiSlabSearch({
             autoComplete="off"
             spellCheck={false}
             aria-describedby={`${id}-result`}
-            className={`${field} pl-10 font-mono [&::-webkit-search-cancel-button]:hidden`}
+            className={`${rowField} w-full pl-[34px] font-mono [&::-webkit-search-cancel-button]:hidden`}
           />
         </div>
       </div>
 
-      <button type="button" onClick={clear} disabled={!text && !searching} className={clearButton}>
+      <button type="button" onClick={clear} disabled={!text && !searching} className={bandButton}>
         Clear Search
       </button>
 
-      <p id={`${id}-result`} role="status" aria-live="polite" className="text-muted w-full text-sm sm:w-auto sm:flex-1 sm:py-3">
+      <p id={`${id}-result`} role="status" aria-live="polite" className="text-muted m-0 w-full text-[13px] lg:w-auto lg:flex-1">
         {pending ? (
           'Searching…'
         ) : searching ? (

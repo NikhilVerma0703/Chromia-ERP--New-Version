@@ -152,10 +152,12 @@ describe('the clickable In-Processing KPIs', () => {
     expect(parseProcessingView('stock')).toBeNull();
   });
 
-  it('the page: two headings, six and six KPIs, the In-Processing ones links', () => {
+  it('the page: Overall, the ring and Today, six and six KPIs, the In-Processing ones links', () => {
     const page = read('src/app/chromia/dashboard/page.tsx');
-    expect([...page.matchAll(/<SectionHeading[^>]*>([^<]+)<\/SectionHeading>/g)].map((m) => m[1])).toEqual([
+    // The command deck (22 Dec 2026): Overall Production on the deck, then the ring and Today's six in two cards.
+    expect([...page.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual([
       'Overall Production',
+      'Where every slab is',
       'Today&rsquo;s Production',
     ]);
     const labels = [...page.matchAll(/label="([^"]+)"/g)].map((m) => m[1]);

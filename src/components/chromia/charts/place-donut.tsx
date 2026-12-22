@@ -1,21 +1,21 @@
 import { PLACE_COLORS, PLACE_LABELS, PRODUCTION_PLACES, type ProductionPlace } from '@/lib/chromia/constants/production-places';
 
 /**
- * Where every produced slab is, as a ring (the Production dashboard, 21 Dec
- * 2026 — the owner's pick, sample H): each of the eight places in its own
- * colour, as long as its share, the total in the middle, and a key under it
- * that names all eight, an empty place included, with its count and share.
+ * Where every produced slab is, as a ring (the Production dashboard, 22 Dec
+ * 2026, Dashboard A): each of the eight places in its own colour, as long as
+ * its share, a hair of white between neighbours, the total in the middle, and
+ * a key that names all eight, an empty place included, with its count and
+ * share. The colours are the ERP's own (PLACE_COLORS), so Stock is the same
+ * blue here as on every other page.
  *
- * Drawn for the dashboard's dark board. The colours are the ERP's own
- * (PLACE_COLORS), so Stock is the same blue here as on every other page; the
- * key's swatches carry a faint light ring so the darkest of them (Rejected)
- * still shows against the board.
- *
- * On the wide board the ring stands over its key, in the left-hand column;
- * narrower, where the board stacks, the key sits beside the ring.
+ * The key stands beside the ring where the card has the room and under it
+ * where it has not (`.prod-ring`, globals.css).
  */
 
-const RADIUS = 90;
+const RADIUS = 87;
+const STROKE = 22;
+/** The white between two arcs, in the ring's own units. */
+const GAP = 2.5;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const count = new Intl.NumberFormat('en-IN');
 
@@ -31,21 +31,23 @@ export function PlaceDonut({ counts }: { counts: Record<ProductionPlace, number>
     return arc;
   });
 
+  const gap = arcs.length > 1 ? GAP : 0;
+
   return (
-    <div className="flex flex-col items-center gap-6 md:flex-row md:items-center 2xl:flex-col 2xl:items-stretch">
-      <figure className="relative m-0 size-[220px] shrink-0 2xl:mx-auto 2xl:size-[240px]">
-        <svg viewBox="0 0 240 240" className="size-full" role="img" aria-label={`Where the ${count.format(total)} produced slabs are now`}>
-          <g transform="rotate(-90 120 120)" fill="none" strokeWidth="30">
-            <circle cx="120" cy="120" r={RADIUS} stroke="#1e3a44" />
+    <div className="prod-ring">
+      <figure className="relative m-0">
+        <svg viewBox="0 0 196 196" className="size-full" role="img" aria-label={`Where the ${count.format(total)} produced slabs are now`}>
+          <g transform="rotate(-90 98 98)" fill="none" strokeWidth={STROKE}>
+            <circle cx="98" cy="98" r={RADIUS} stroke="#f2f4f7" />
             {arcs.map(({ place, length, start: at }) => (
               <circle
                 key={place}
                 data-place={place}
-                cx="120"
-                cy="120"
+                cx="98"
+                cy="98"
                 r={RADIUS}
                 stroke={PLACE_COLORS[place]}
-                strokeDasharray={`${length} ${CIRCUMFERENCE}`}
+                strokeDasharray={`${Math.max(length - gap, 1)} ${CIRCUMFERENCE}`}
                 strokeDashoffset={-at}
               >
                 <title>{`${PLACE_LABELS[place]}: ${count.format(counts[place])} slabs (${share(counts[place])})`}</title>
@@ -53,20 +55,19 @@ export function PlaceDonut({ counts }: { counts: Record<ProductionPlace, number>
             ))}
           </g>
         </svg>
-        <figcaption className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-[34px] leading-none font-extrabold tracking-tight text-white tabular-nums">{count.format(total)}</span>
-          <span className="mt-1.5 text-[13px] text-[#9fb3bb]">{total === 0 ? 'No slabs produced yet' : 'slabs produced'}</span>
+        <figcaption className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-[32px] leading-none font-semibold tracking-[-0.02em] text-[#101828] tabular-nums">{count.format(total)}</span>
+          <span className="text-muted mt-1.5 text-[12.5px]">{total === 0 ? 'No slabs produced yet' : 'slabs produced'}</span>
         </figcaption>
       </figure>
 
-      {/* One column under the ring on the wide board; beside it, two columns of four. */}
-      <ul className="m-0 w-full min-w-0 list-none p-0 md:flex-1 lg:grid lg:grid-flow-col lg:grid-rows-4 lg:gap-x-10 2xl:block lg:[&>li:nth-child(4)]:border-b-0 2xl:[&>li:nth-child(4)]:border-b">
+      <ul className="m-0 list-none p-0">
         {PRODUCTION_PLACES.map((place) => (
-          <li key={place} className="flex min-h-[40px] items-center gap-3 border-b border-[#1e3a44] last:border-b-0">
-            <span className="inline-block size-2.5 shrink-0 rounded-[3px] ring-1 ring-white/25" style={{ background: PLACE_COLORS[place] }} />
-            <span className="flex-1 text-[15px] text-[#e2e8f0]">{PLACE_LABELS[place]}</span>
-            <span className="text-[15px] font-bold text-white tabular-nums">{count.format(counts[place])}</span>
-            <span className="w-14 text-right text-[13px] text-[#9fb3bb] tabular-nums">{share(counts[place])}</span>
+          <li key={place} className="flex min-h-[34px] items-center gap-2.5 border-t border-[#eef0f3] py-1 first:border-t-0">
+            <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: PLACE_COLORS[place] }} />
+            <span className="min-w-0 flex-1 text-[13.5px] text-[#344054]">{PLACE_LABELS[place]}</span>
+            <span className="text-[13.5px] font-semibold text-[#101828] tabular-nums">{count.format(counts[place])}</span>
+            <span className="text-muted w-12 text-right text-[12.5px] tabular-nums">{share(counts[place])}</span>
           </li>
         ))}
       </ul>

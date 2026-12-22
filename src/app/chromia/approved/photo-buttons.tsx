@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from 'react';
 import { API_ROUTES } from '@/lib/chromia/constants/app';
 
 const iconButton =
-  'border-line surface hover:border-line-strong inline-flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium whitespace-nowrap transition-colors hover:bg-[var(--surface-muted)]';
+  'inline-flex h-8 items-center justify-center gap-2 rounded-lg border border-[var(--line-strong)] bg-white px-3 text-[13px] font-medium whitespace-nowrap text-[#344054] transition-colors hover:border-[#98a2b3] hover:bg-[var(--surface-muted)]';
 
 /** "Click Picture of Slab" — opens the slab's form, where the photo is taken. */
 export function TakePhotoLink({ href, slabNo }: { href: string; slabNo: string }) {
   return (
     <Link href={href} className={iconButton} aria-label={`Click picture of slab ${slabNo}`} title="Click Picture of Slab">
-      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" />
         <circle cx="12" cy="13" r="4" />
       </svg>
@@ -42,7 +42,7 @@ export function ViewPhotoButton({ photoId, slabNo }: { photoId: string; slabNo: 
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={iconButton} aria-label={`View photo of slab ${slabNo}`} title="View Photo">
-        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
           <circle cx="12" cy="12" r="3" />
         </svg>

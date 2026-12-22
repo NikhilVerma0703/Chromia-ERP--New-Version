@@ -296,7 +296,7 @@ export function OrderForm({
           <h3 className="text-brand-800 text-[17px] font-bold tracking-[0.12em]">DELIVERY STATUS</h3>
         </div>
 
-        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 2xl:grid-cols-4">
           {/* First in DELIVERY STATUS (30 Nov 2026); every role's, the Chromia Operator's included. */}
           {/* No by default (change 4, 2 Dec 2026): Yes or No, never blank — so no Clear; choose No to undo a Yes. */}
           <Field label="Printing Completed?" htmlFor="printingCompleted" error={errors?.printingCompleted?.[0]} hint="No until printing is done">

@@ -73,19 +73,22 @@ const navyHead = "border-r border-white/15 bg-[#32405b] px-4 py-3.5 align-middle
 const th = (align: "left" | "center" = "left", capitals = true) =>
   `${navyHead} whitespace-nowrap ${align === "center" ? "text-center" : "text-left"} ${capitals ? "uppercase" : ""}`;
 /** A body cell, ruled on its right and above. */
-const td = "border-r border-t border-slate-200 px-4 py-2 align-middle text-[15px] text-slate-700 last:border-r-0";
+const td = "border-r border-t border-slate-200 px-4 py-3 align-middle text-[15px] text-slate-700 last:border-r-0";
 /** The S.No., centred, clear of the coloured edge a leave's line has. */
 const serialTd = `${td} text-center font-semibold tabular-nums text-slate-800`;
-/** The operator's name, in strong type. */
-const nameTd = `${td} text-base font-semibold text-slate-900`;
+/** The operator's name, in strong type and the largest of the row (22 Dec 2026). */
+const nameTd = `${td} !text-[18px] !leading-snug font-semibold text-slate-900`;
 const timeTd = `${td} tabular-nums`;
-/** The row's action, centred under its heading. */
-const actionTd = `${td} text-center`;
+/** Action stays in view at the right while the register scrolls under it, so on a
+ *  tablet a row's Edit is never off the screen; a phone is too narrow to pin it. */
+const pinAction = "[@container_(min-width:36rem)]:sticky right-0 z-[1] [@container_(min-width:36rem)]:group-data-[more]/frame:shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]";
+/** The row's action, centred under its heading; it takes its row's own colour. */
+const actionTd = `${td} text-center bg-inherit ${pinAction}`;
 const tr = "transition-colors";
 /** White or the palest blue, in turn. */
 const bandOf = (n: number) => (n % 2 ? "bg-[#f4f7fc] hover:bg-[#edf2fa]" : "bg-white hover:bg-[#f8fafd]");
 /** The line open for entry. */
-const openRow = "bg-blue-50/70";
+const openRow = "bg-[#f4f9ff]";
 /** A cell across the whole register: Loading, nothing yet, or a read that failed. */
 const wholeRow = "border-t border-slate-200 px-4";
 /** A message inside a register that scrolls sideways on a phone: held at the
@@ -786,7 +789,7 @@ function DailyAttendance(props: {
               <tr>
                 {["S.No.", "Operator Name", "Line", "In-Time", "Out-Time", "Total Working Hours", "Action"].map((h, i, a) => (
                   <th key={h} scope="col"
-                    className={i === 0 ? `w-20 ${th("center", false)}` : th(i === a.length - 1 ? "center" : "left")}>{h}</th>
+                    className={i === 0 ? `w-20 ${th("center", false)}` : i === a.length - 1 ? `${th("center")} ${pinAction}` : th()}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -818,7 +821,7 @@ function DailyAttendance(props: {
                 const nightFailed = rowError?.operatorId === nightKey(r) ? rowError.message : "";
                 /* The operator's band; the line open for entry has a shade of its own. */
                 const band = isEditing ? openRow : (bands.get(r.operatorId) ?? "");
-                const nightBand = nightEditing ? openRow : "bg-amber-50/60";
+                const nightBand = nightEditing ? openRow : "bg-[#fffdf3]";
                 return (
                   <Fragment key={key}>
                   {night && (
@@ -1067,7 +1070,7 @@ function DailyAttendance(props: {
  */
 function LeaveLine({ sNo, operatorName, leave: l }: { sNo: number | string; operatorName: string; leave: DayLeave }) {
   return (
-    <tr className={tr} style={{ backgroundColor: `${l.hue}0d` }}>
+    <tr className={tr} style={{ backgroundColor: `color-mix(in srgb, ${l.hue} 5%, white)` }}>
       <td className={serialTd} style={{ boxShadow: `inset 3px 0 0 ${l.hue}` }}>{sNo}</td>
       <td className={nameTd}>
         {operatorName}
@@ -1287,7 +1290,7 @@ function LeaveTaken(props: {
               <tr>
                 {["Date", "S.No.", "Operator Name", "Leave Type", "Leave Time", "Leave Reason", "Remarks", "Action"].map((h, i, a) => (
                   <th key={h} scope="col"
-                    className={h === "S.No." ? th("center", false) : th(i === a.length - 1 ? "center" : "left")}>{h}</th>
+                    className={h === "S.No." ? th("center", false) : i === a.length - 1 ? `${th("center")} ${pinAction}` : th()}>{h}</th>
                 ))}
               </tr>
             </thead>

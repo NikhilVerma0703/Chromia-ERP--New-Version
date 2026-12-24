@@ -8,6 +8,8 @@
  */
 import { z } from 'zod';
 
+import { designKey } from '@/lib/designList/rules';
+
 import { isPlantDayKey, plantDayStart, toPlantDateInput } from './plant-time';
 import { toMillimetres, type ThicknessUnit } from './trimming';
 
@@ -38,18 +40,20 @@ export const ORDER_VIEW_LABELS: Record<OrderView, string> = {
   pending: 'Pending Orders',
   completed: 'Completed Orders',
   printed: 'Printing Completed',
-  notPrinted: 'Not Printing',
+  notPrinted: 'Printing Pending',
 };
 
 /**
- * PRINTING STATUS KPIs (change 3, 2 Dec 2026, the owner). Every order is in
- * exactly ONE of the two:
+ * PRINTING STATUS KPIs (change 3, 2 Dec 2026, the owner; named Printing
+ * Completed Slabs and Printing Pending Slabs since 24 Dec 2026, before Total
+ * Printing Completed and Total Not Printing). Every order is in exactly ONE of
+ * the two:
  *
- *   printed     Total Printing Completed — a Completed Order (it has an Actual
+ *   printed     Printing Completed Slabs — a Completed Order (it has an Actual
  *               Delivery Date, so it was dispatched: printing done whatever
  *               Printing Completed? says), or a Pending Order already marked
  *               Printing Completed = Yes;
- *   notPrinted  Total Not Printing — every other order: no Actual Delivery
+ *   notPrinted  Printing Pending Slabs — every other order: no Actual Delivery
  *               Date, and Printing Completed? is No or not chosen yet.
  *
  * So an order is never counted twice, and printed + notPrinted is every
@@ -318,6 +322,43 @@ export function hideCustomer<T extends { customerName: string; requestedBy: stri
  */
 export function quantityTotal(rows: readonly { quantity: number | null }[]): number {
   return rows.reduce((sum, row) => sum + (row.quantity ?? 0), 0);
+}
+
+/** Shown for the slabs of orders saved without a Design Name. */
+export const NO_DESIGN_LABEL = 'Design name not entered';
+
+/** One design of a KPI's list, with its slabs. */
+export interface DesignSlabs {
+  key: string;
+  /** Null: orders with no Design Name. */
+  design: string | null;
+  slabs: number;
+}
+
+/**
+ * SLABS BY DESIGN (the owner, 24 Dec 2026): the Quantity of Slabs of these rows
+ * added up design by design, whatever PI, customer or finish they are for:
+ * Tajvein Leather 5 and Polishing 5 in one PI and Leather 10 in another are
+ * Tajvein, 20. It is taken from a KPI list's own rows, so it always adds up to
+ * the Total under that table.
+ *
+ * Design Name is typed freely, so one design is known by the ERP's own fold for
+ * design names (designKey: capitals, spaces and signs aside): "Taj Vein" and
+ * "TAJVEIN" are one, shown as the first row spells it — the latest order. The
+ * most slabs first, then A–Z; orders with no Design Name last, as one.
+ */
+export function slabsByDesign(rows: readonly { designName: string | null; quantity: number | null }[]): DesignSlabs[] {
+  const designs = new Map<string, DesignSlabs>();
+  for (const { designName, quantity } of rows) {
+    // A name with no A–Z or digit in it folds to nothing: known by its own text.
+    const key = designKey(designName) || referenceKey(designName);
+    const known = designs.get(key);
+    if (known) known.slabs += quantity ?? 0;
+    else designs.set(key, { key, design: key ? designName!.trim() : null, slabs: quantity ?? 0 });
+  }
+  return [...designs.values()].sort(
+    (a, b) => Number(a.design === null) - Number(b.design === null) || b.slabs - a.slabs || (a.design ?? '').localeCompare(b.design ?? ''),
+  );
 }
 
 /**

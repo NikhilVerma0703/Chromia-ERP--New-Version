@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   NOT_PRINTED_VIEW,
+  ORDER_VIEW_LABELS,
   ORDER_VIEWS,
   PRINTED_VIEW,
   orderExportFileName,
@@ -11,13 +12,14 @@ import {
   printingKpiOf,
   printingShownOf,
   quantityTotal,
+  slabsByDesign,
 } from '@/lib/chromia/orders';
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 const DELIVERED = new Date('2026-12-01T00:00:00Z');
 
-describe('Orders — Total Printing Completed and Total Not Printing (change 3, 2 Dec 2026)', () => {
+describe('Orders — Printing Completed Slabs and Printing Pending Slabs (change 3, 2 Dec 2026; so named 24 Dec 2026)', () => {
   // Every combination of Delivery Status and Printing Completed?.
   const cases: [string, Date | null, boolean | null, 'printed' | 'notPrinted'][] = [
     ['Completed, printing Yes', DELIVERED, true, 'printed'],
@@ -71,8 +73,12 @@ describe('Orders — Total Printing Completed and Total Not Printing (change 3, 
 
   it('both roles see the four KPIs, clickable, with their slab and order counts; the table and Excel show the same Printing Status', () => {
     const page = read('src/app/chromia/orders/page.tsx');
-    expect(page).toMatch(/printed: \{ title: 'Total Printing Completed',/);
-    expect(page).toMatch(/notPrinted: \{ title: 'Total Not Printing',/);
+    expect(page).toMatch(/printed: \{ title: 'Printing Completed Slabs',/);
+    expect(page).toMatch(/notPrinted: \{ title: 'Printing Pending Slabs',/);
+    // The two order KPIs keep their names.
+    expect(page).toMatch(/completed: \{ title: 'Total Completed Orders',/);
+    expect(page).toMatch(/pending: \{ title: 'Total Pending Orders',/);
+    expect(ORDER_VIEW_LABELS).toEqual({ pending: 'Pending Orders', completed: 'Completed Orders', printed: 'Printing Completed', notPrinted: 'Printing Pending' });
     expect(page).toMatch(/\{ordersOf\(kpi === 'printed' \? counts\.printedOrders : counts\.notPrintedOrders\)\}/);
     // No role check around the KPI grid: the operator gets all four.
     const grid = page.slice(page.indexOf('Four KPIs'), page.indexOf('</SectionCard>', page.indexOf('Four KPIs')));
@@ -103,5 +109,54 @@ describe('Orders — Printing Status: No by default, green or red (change 4, 2 D
     const route = read('src/app/api/chromia/orders-export/route.ts');
     expect(route).toMatch(/column: 'Printing Status',\n\s+colors: \{ \[printingStatusLabel\(true\)\]: PRINTING_STATUS_COLORS\.completed, \[printingStatusLabel\(false\)\]: PRINTING_STATUS_COLORS\.notCompleted \},/);
     expect(read('src/lib/chromia/server/exports/sheet.ts')).toMatch(/if \(rgb\) cell\.s = \{ \.\.\.cell\.s, font: \{ sz: 10, bold: true, color: \{ rgb \} \} \};/);
+  });
+});
+
+describe('Orders — Slabs by Design, over the table a KPI opens (24 Dec 2026)', () => {
+  const row = (designName: string | null, quantity: number | null, finishingType = 'Polishing', piId = 'pi-1') => ({ designName, quantity, finishingType, piId });
+  const shown = (rows: ReturnType<typeof row>[]) => slabsByDesign(rows).map(({ design, slabs }) => [design, slabs]);
+
+  it('adds a design up across finishes and PIs: the owner’s example, Tajvein 5 + 5 + 10 = 20', () => {
+    expect(shown([row('Tajvein', 5, 'Leather', 'pi-1'), row('Tajvein', 5, 'Polishing', 'pi-1'), row('Tajvein', 10, 'Leather', 'pi-2')])).toEqual([['Tajvein', 20]]);
+  });
+
+  it('counts slabs, not orders: the most slabs first, then A–Z; an order with no quantity adds none', () => {
+    expect(shown([row('Cristallo', 3), row('Astral Mist', 3), row('Florence', 40), row('Florence', null), row('New Elvion', null)])).toEqual([
+      ['Florence', 40],
+      ['Astral Mist', 3],
+      ['Cristallo', 3],
+      ['New Elvion', 0],
+    ]);
+  });
+
+  it('one design in any capitals or spacing, as its latest order spells it; a number in the name still tells two apart', () => {
+    expect(shown([row('Taj Vein', 6), row('TAJVEIN', 4), row(' tajvein ', 1), row('Astral Mist 1', 2), row('Astral Mist 2', 2)])).toEqual([
+      ['Taj Vein', 11],
+      ['Astral Mist 1', 2],
+      ['Astral Mist 2', 2],
+    ]);
+    // Names with no A–Z or digit stay apart too.
+    expect(shown([row('कमल', 2), row('गुलाब', 1)])).toEqual([['कमल', 2], ['गुलाब', 1]]);
+  });
+
+  it('orders with no Design Name are one tile, last, so the tiles always add up to the table’s Total', () => {
+    const rows = [row(null, 9), row('', 1), row('Tajvein', 5), row('Florence', 2)];
+    expect(shown(rows)).toEqual([['Tajvein', 5], ['Florence', 2], [null, 10]]);
+    expect(slabsByDesign(rows).reduce((n, d) => n + d.slabs, 0)).toBe(quantityTotal(rows));
+    expect(slabsByDesign([])).toEqual([]);
+  });
+
+  it('stands over the table for all four KPIs, from the very rows of that table', () => {
+    const page = read('src/app/chromia/orders/page.tsx');
+    expect(page).toMatch(/\{view && listed \? \(\n\s+<div className="mt-4">\n\s+<DesignSlabsPanel key=\{view\} rows=\{listed\} tone=\{KPI\[view\]\.status\} \/>/);
+    expect(page.indexOf('<DesignSlabsPanel')).toBeLessThan(page.indexOf('rows={visible(listed)}'));
+    expect(page).toMatch(/view \? listOrdersInView\(view\) : Promise\.resolve\(null\)/);
+    // The table's count and Download Excel go under a long title on a narrow screen, never off its edge.
+    expect(page).toMatch(/padded=\{listed\.length === 0\}\n\s+actionsWrap\n/);
+    expect(read('src/components/chromia/ui/form.tsx')).toMatch(/actionsWrap \? 'flex-auto' : 'flex-1'/);
+    const panel = read('src/app/chromia/orders/design-slabs.tsx');
+    expect(panel).toMatch(/const designs = slabsByDesign\(rows\);/);
+    // Every figure is slabs: no order or PI count in it.
+    expect(panel).not.toMatch(/unitsLabel|orderUnitKey|rows\.length|designs\.length\}/);
   });
 });

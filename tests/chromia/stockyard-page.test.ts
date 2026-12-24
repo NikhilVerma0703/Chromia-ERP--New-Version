@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildStockyardQuery, hasStockyardFilters, parseStockyardFilters, stockyardSlabWhere } from '@/lib/chromia/stockyard-filters';
+import { parseStockyardView, STOCKYARD_VIEW_LABELS, stockyardViewHref } from '@/lib/chromia/stockyard-view';
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -154,5 +155,43 @@ describe('Stockyard → Sent From Stock (change 11, 8 Nov 2026)', () => {
     expect(section).toMatch(/new URLSearchParams\(buildStockyardQuery\(filters\)\)/);
     expect(page).toMatch(/listSentFromStock\(sentSlabNo\)/);
     expect(repo).toMatch(/slabNo \? \{ slabNo: \{ contains: slabNo, mode: 'insensitive' \} \} : \{\}/);
+  });
+});
+
+describe('Stockyard → In Stock Records and Sent From Stock as two tabs (24 Dec 2026)', () => {
+  const page = read('src/app/chromia/stockyard/page.tsx');
+  const tabs = read('src/app/chromia/stockyard/view-tabs.tsx');
+
+  it('opens on In Stock Records unless the address asks for Sent From Stock', () => {
+    expect(parseStockyardView({})).toBe('stock');
+    expect(parseStockyardView({ view: 'anything' })).toBe('stock');
+    expect(parseStockyardView({ slabNo: '9001', outcome: 'DISPATCH' })).toBe('stock');
+    expect(parseStockyardView({ view: 'sent' })).toBe('sent');
+    expect(STOCKYARD_VIEW_LABELS).toEqual({ stock: 'In Stock Records', sent: 'Sent From Stock' });
+  });
+
+  it('a tab keeps Find a Slab’s filters and the Slab Number search; the plain page is In Stock Records', () => {
+    expect(stockyardViewHref('stock')).toBe('/chromia/stockyard');
+    expect(stockyardViewHref('sent')).toBe('/chromia/stockyard?view=sent');
+    expect(stockyardViewHref('stock', 'fileName=Taj', '42')).toBe('/chromia/stockyard?fileName=Taj&sentSlabNo=42');
+    expect(stockyardViewHref('sent', 'fileName=Taj', '42')).toBe('/chromia/stockyard?fileName=Taj&sentSlabNo=42&view=sent');
+  });
+
+  it('draws one table at a time, and reads only that one', () => {
+    expect(page).toMatch(/\{inStock \? \(\n\s+<SectionCard\n\s+title="In Stock Records"/);
+    expect(page).toMatch(/\{inStock \? null : \(\n\s+<div id="sent-from-stock"/);
+    expect(page).toMatch(/inStock \? Promise\.resolve\(\[\]\) : listSentFromStock\(sentSlabNo\)/);
+  });
+
+  it('stands beside the Stockyard heading, with the open tab marked', () => {
+    expect(page).toMatch(/title="Stockyard"[\s\S]{0,160}actions=\{\n\s+<StockyardViewTabs/);
+    expect(tabs).toMatch(/aria-current=\{active \? 'page' : undefined\}/);
+  });
+
+  it('Sent From Stock’s search, its Clear and the way back from Edit stay on Sent From Stock', () => {
+    const section = page.slice(page.indexOf('title="Sent From Stock"'));
+    expect(section).toMatch(/<input type="hidden" name="view" value="sent" \/>/);
+    expect(section).toMatch(/href=\{`\$\{stockyardViewHref\('sent', filterQuery\)\}#sent-from-stock`\}/);
+    expect(read('src/app/chromia/stockyard/[slabId]/edit/page.tsx')).toMatch(/\$\{stockyardViewHref\('sent'\)\}#sent-from-stock/);
   });
 });

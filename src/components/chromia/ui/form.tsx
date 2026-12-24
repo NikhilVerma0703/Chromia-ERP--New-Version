@@ -72,6 +72,7 @@ export function SectionCard({
   accent = 'brand',
   size = 'md',
   actions,
+  actionsWrap = false,
   padded = true,
   variant = 'card',
   heading,
@@ -88,6 +89,8 @@ export function SectionCard({
    */
   size?: 'md' | 'lg';
   actions?: React.ReactNode;
+  /** The actions take their own line when they do not fit beside a long title, instead of being squeezed there. */
+  actionsWrap?: boolean;
   /** Off when the body is a full-bleed table. */
   padded?: boolean;
   /**
@@ -139,7 +142,7 @@ export function SectionCard({
         <h2 className={cn('font-semibold tracking-tight', large ? 'text-[19px]' : 'text-[15px]')}>
           {title}
         </h2>
-        {actions ? <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{actions}</div> : null}
+        {actions ? <div className={cn('flex min-w-0 flex-wrap items-center gap-2', actionsWrap ? 'flex-auto' : 'flex-1')}>{actions}</div> : null}
       </header>
 
       <div className={cn(padded && 'px-4 py-5 sm:px-6')}>{children}</div>

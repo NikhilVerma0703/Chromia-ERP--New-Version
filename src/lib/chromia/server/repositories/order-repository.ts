@@ -144,7 +144,7 @@ export async function listCompletedOrders(): Promise<OrderRow[]> {
 /**
  * The Printing Status KPIs' conditions (2 Dec 2026, change 3) — printingKpiOf
  * (orders.ts) as a query: Printing Completed is a Completed Order or a Pending
- * one marked Yes; Not Printing is everything else. Disjoint, and together
+ * one marked Yes; Printing Pending is everything else. Disjoint, and together
  * every order.
  */
 export const PRINTING_WHERE: Record<PrintingKpi, Prisma.ChromiaOrderWhereInput> = {
@@ -168,7 +168,7 @@ export async function listOrdersInView(view: OrderView): Promise<OrderRow[]> {
  * Date — and an order with no PI yet on its own. Together, every unit.
  * `completedOrders` / `pendingOrders` say how many orders (designs) that is.
  *
- * Total Printing Completed and Total Not Printing count SLABS — the Quantity
+ * Printing Completed Slabs and Printing Pending Slabs count SLABS — the Quantity
  * of Slabs of their orders (2 Dec 2026), with how many orders that is.
  */
 export async function countOrders(): Promise<{

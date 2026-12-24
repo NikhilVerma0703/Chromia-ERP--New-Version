@@ -9,6 +9,7 @@ import { stockedOnDay, stockyardToday, STOCK_OUTCOME_LABELS } from '@/lib/chromi
 import { type RawSearchParams } from '@/lib/chromia/simple-filters';
 import { manualRemark } from '@/lib/chromia/slab-remarks';
 import { buildStockyardQuery, hasStockyardFilters, parseStockyardFilters } from '@/lib/chromia/stockyard-filters';
+import { parseStockyardView, stockyardViewHref } from '@/lib/chromia/stockyard-view';
 import { daysBetween } from '@/lib/chromia/utils/dates';
 import {
   listSentFromStock,
@@ -22,6 +23,7 @@ import { requirePageUser } from '@/lib/pageUser';
 
 import { FindASlab } from './find-a-slab';
 import { StockOutcomeForm } from './stock-outcome-form';
+import { StockyardViewTabs } from './view-tabs';
 import { chromiaCanDeleteSlab } from '@/lib/chromia/access';
 
 export const metadata: Metadata = { title: 'Stockyard' };
@@ -79,6 +81,11 @@ interface RecordRow {
  *   Sent From Stock   every slab that left the rack by Dispatch, Approved or
  *                     Sample Cutting, each once, with Edit and Delete.
  *
+ * The last two are tabs beside the heading, ONE SHOWN AT A TIME, In Stock
+ * Records unless Sent From Stock is asked for (24 Dec 2026;
+ * lib/chromia/stockyard-view). Only the open one is read. Find a Slab narrows
+ * In Stock Records, so a search from either tab opens that one.
+ *
  * The old Dispatched from stock log is gone: Find a Slab with Stock Outcome =
  * Dispatched is the same list, and the other two outcomes have one as well.
  */
@@ -96,13 +103,17 @@ export default async function StockyardPage({
   // Sent From Stock's own Slab Number search (change 11) — apart from Find a Slab.
   const sentSlabNo = (Array.isArray(raw.sentSlabNo) ? raw.sentSlabNo[0] : raw.sentSlabNo ?? '').trim().slice(0, 80);
   const filtered = hasStockyardFilters(filters);
+  const filterQuery = buildStockyardQuery(filters);
+  // The open table: In Stock Records, unless the address asks for the other.
+  const view = parseStockyardView(raw);
+  const inStock = view === 'stock';
 
   const [kpis, options, stocked, sent, sentFromStock] = await Promise.all([
     stockyardKpis(),
     stockyardFilterOptions(),
-    filters.outcome ? Promise.resolve([]) : listStockedSlabs(filtered ? filters : undefined),
-    filters.outcome ? listStockOutcomeRecords(filters.outcome, filters) : Promise.resolve([]),
-    listSentFromStock(sentSlabNo),
+    inStock && !filters.outcome ? listStockedSlabs(filtered ? filters : undefined) : Promise.resolve([]),
+    inStock && filters.outcome ? listStockOutcomeRecords(filters.outcome, filters) : Promise.resolve([]),
+    inStock ? Promise.resolve([]) : listSentFromStock(sentSlabNo),
   ]);
 
   const now = new Date();
@@ -158,6 +169,15 @@ export default async function StockyardPage({
             <PageHeader
               title="Stockyard"
               description={`${noun(kpis.currentStock)} in stock`}
+              actions={
+                <StockyardViewTabs
+                  view={view}
+                  hrefs={{
+                    stock: stockyardViewHref('stock', filterQuery, sentSlabNo),
+                    sent: stockyardViewHref('sent', filterQuery, sentSlabNo),
+                  }}
+                />
+              }
             />
           }
         >
@@ -173,7 +193,7 @@ export default async function StockyardPage({
       {/* ---------------------------------------------------- Find a Slab --- */}
       <div className="mb-6">
         <FindASlab
-          key={buildStockyardQuery(filters)}
+          key={filterQuery}
           options={options}
           values={{
             productionDate: filters.productionDate ? filters.productionDate.toISOString().slice(0, 10) : '',
@@ -187,153 +207,33 @@ export default async function StockyardPage({
       </div>
 
       {/* ----------------------------------------------- In Stock Records --- */}
-      <SectionCard
-        title="In Stock Records"
-        accent="active"
-        padded={rows.length === 0}
-        actions={
-          <span className={countPill}>
-            <span className="text-foreground font-semibold tabular-nums">{rows.length}</span>{' '}
-            {rows.length === 1 ? 'slab' : 'slabs'} {recordsWhat}
-            {filtered ? ' · filtered' : ''}
-          </span>
-        }
-      >
-        {rows.length === 0 ? (
-          <EmptyState>
-            {filtered
-              ? `No slab ${recordsWhat} matches these filters.`
-              : 'Nothing is on the racks right now.'}
-          </EmptyState>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className={dataTable.root} data-pin="c3 end">
-              <thead className={dataTable.head}>
-                <tr>
-                  {/* Production Date, not a separate Stock Date: a slab marked
-                      Stock at QC is stocked on its production date, so the two
-                      are the same day and the register's date is the one shown. */}
-                  <th className={th}>Production Date</th>
-                  <th className={th}>Batch Number</th>
-                  <th className={th}>Slab Number</th>
-                  <th className={th}>Base Material / Slab Name</th>
-                  <th className={th}>File Name / Planned Design</th>
-                  <th className={`${th} text-right`}>Thickness (cm)</th>
-                  <th className={th}>Grade</th>
-                  <th className={th}>Slab Remarks</th>
-                  <th className={`${th} text-right`}>Days in Stock</th>
-                  <th className={`${th} text-right`}>Stock Outcome</th>
-                  <th className={`${th} text-right`}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.key} className={dataTable.row}>
-                    <td className={`${td} font-medium whitespace-nowrap`}>{dateFmt.format(row.receivedDate)}</td>
-                    <td className={`${tdMuted} font-mono`}>{row.batchNo}</td>
-                    <td className={`${td} font-mono font-bold`}>{row.slabNo}</td>
-                    <td className={td}>{row.baseMaterial}</td>
-                    <td className={tdMuted}>{row.fileName ?? '—'}</td>
-                    <td className={`${tdNum} text-right`}>{row.thicknessCm === null ? '—' : row.thicknessCm}</td>
-                    <td className={td}>
-                      <GradeBadge grade={row.grade} />
-                    </td>
-                    <td className={`${td} min-w-[9rem] max-w-[16rem]`}>{row.remarks ?? <span className="text-muted">—</span>}</td>
-                    <td className={`${tdNum} text-right`}>
-                      {/* On the rack: to today. Sent on: the days it was held. */}
-                      {row.stockDate === null
-                        ? '—'
-                        : daysBetween(row.stockDate, row.sent ? (row.sent.on ?? now) : now)}
-                    </td>
-                    <td className={`${td} text-right`}>
-                      {row.sent ? (
-                        <span className="whitespace-nowrap">
-                          <span className="font-medium">{STOCK_OUTCOME_LABELS[row.sent.outcome]}</span>
-                          {row.sent.on ? <span className="text-muted"> · {dateFmt.format(row.sent.on)}</span> : null}
-                        </span>
-                      ) : (
-                        <StockOutcomeForm
-                          slabId={row.slabId}
-                          slabNo={row.slabNo}
-                          today={today}
-                          stockedOn={stockedOnDay(row.stockDate)}
-                        />
-                      )}
-                    </td>
-                    <td className={`${td} text-right`}>
-                      <SlabActions editHref={`${APP_ROUTES.stockyard}/${row.slabId}/edit`} slabId={row.slabId} slabNo={row.slabNo} canDelete={canDelete} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </SectionCard>
-
-      {/* ----------------------------------------------- Sent From Stock --- */}
-      {/* Change 11 (8 Nov 2026): every slab that left the rack by a Stock
-          Outcome, each once (listSentFromStock) — never filtered. The In Stock
-          Records columns, with Stock Outcome after Grade and no Days in Stock;
-          Edit opens the Stockyard Edit form, Delete is the global delete. */}
-      <div id="sent-from-stock" className="mt-6 scroll-mt-6">
+      {inStock ? (
         <SectionCard
-          title="Sent From Stock"
-          accent="brand"
-          padded={false}
+          title="In Stock Records"
+          accent="active"
+          padded={rows.length === 0}
           actions={
             <span className={countPill}>
-              <span className="text-foreground font-semibold tabular-nums">{sentFromStock.length}</span>{' '}
-              {sentFromStock.length === 1 ? 'slab' : 'slabs'} sent from stock
-              {sentSlabNo ? ' · filtered' : ''}
+              <span className="text-foreground font-semibold tabular-nums">{rows.length}</span>{' '}
+              {rows.length === 1 ? 'slab' : 'slabs'} {recordsWhat}
+              {filtered ? ' · filtered' : ''}
             </span>
           }
         >
-          {/* Slab Number search: a GET form that keeps Find a Slab's filters. */}
-          <form
-            method="get"
-            action={`${APP_ROUTES.stockyard}#sent-from-stock`}
-            className={searchBand}
-          >
-            {[...new URLSearchParams(buildStockyardQuery(filters))].map(([name, value]) => (
-              <input key={name} type="hidden" name={name} value={value} />
-            ))}
-            <label htmlFor="sentSlabNo" className={`${bandLabel} flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 sm:w-auto`}>
-              Slab Number
-              <input
-                id="sentSlabNo"
-                name="sentSlabNo"
-                type="search"
-                defaultValue={sentSlabNo}
-                placeholder="Search slab number"
-                maxLength={80}
-                className={`${rowField} w-full font-normal sm:w-56`}
-              />
-            </label>
-            <button
-              type="submit"
-              className={rowButton}
-            >
-              Search
-            </button>
-            {sentSlabNo ? (
-              <a
-                href={`${APP_ROUTES.stockyard}${buildStockyardQuery(filters) ? `?${buildStockyardQuery(filters)}` : ''}#sent-from-stock`}
-                className={bandButton}
-              >
-                Clear
-              </a>
-            ) : null}
-          </form>
-          {sentFromStock.length === 0 ? (
+          {rows.length === 0 ? (
             <EmptyState>
-              {sentSlabNo ? `No slab sent from stock matches slab number “${sentSlabNo}”.` : 'No slab has been sent from stock yet.'}
+              {filtered
+                ? `No slab ${recordsWhat} matches these filters.`
+                : 'Nothing is on the racks right now.'}
             </EmptyState>
           ) : (
             <div className="overflow-x-auto">
               <table className={dataTable.root} data-pin="c3 end">
                 <thead className={dataTable.head}>
                   <tr>
+                    {/* Production Date, not a separate Stock Date: a slab marked
+                        Stock at QC is stocked on its production date, so the two
+                        are the same day and the register's date is the one shown. */}
                     <th className={th}>Production Date</th>
                     <th className={th}>Batch Number</th>
                     <th className={th}>Slab Number</th>
@@ -341,34 +241,48 @@ export default async function StockyardPage({
                     <th className={th}>File Name / Planned Design</th>
                     <th className={`${th} text-right`}>Thickness (cm)</th>
                     <th className={th}>Grade</th>
-                    <th className={th}>Stock Outcome</th>
                     <th className={th}>Slab Remarks</th>
+                    <th className={`${th} text-right`}>Days in Stock</th>
+                    <th className={`${th} text-right`}>Stock Outcome</th>
                     <th className={`${th} text-right`}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {sentFromStock.map((slab) => (
-                    <tr key={slab.id} className={dataTable.row}>
-                      <td className={`${td} font-medium whitespace-nowrap`}>{dateFmt.format(slab.receivedDate)}</td>
-                      <td className={`${tdMuted} font-mono`}>{slab.batch.batchNo}</td>
-                      <td className={`${td} font-mono font-bold`}>{slab.slabNo}</td>
-                      <td className={td}>{slab.baseMaterial.name}</td>
-                      <td className={tdMuted}>{slab.plannedDesign?.fileName ?? slab.plannedDesign?.name ?? '—'}</td>
-                      <td className={`${tdNum} text-right`}>{slab.thicknessCm === null ? '—' : slab.thicknessCm}</td>
+                  {rows.map((row) => (
+                    <tr key={row.key} className={dataTable.row}>
+                      <td className={`${td} font-medium whitespace-nowrap`}>{dateFmt.format(row.receivedDate)}</td>
+                      <td className={`${tdMuted} font-mono`}>{row.batchNo}</td>
+                      <td className={`${td} font-mono font-bold`}>{row.slabNo}</td>
+                      <td className={td}>{row.baseMaterial}</td>
+                      <td className={tdMuted}>{row.fileName ?? '—'}</td>
+                      <td className={`${tdNum} text-right`}>{row.thicknessCm === null ? '—' : row.thicknessCm}</td>
                       <td className={td}>
-                        <GradeBadge grade={slab.currentGrade} />
+                        <GradeBadge grade={row.grade} />
                       </td>
-                      <td className={td}>
-                        <span className="whitespace-nowrap">
-                          <span className="font-medium">{SENT_OUTCOME_LABELS[slab.outcome]}</span>
-                          <span className="text-muted"> · {dateFmt.format(slab.sentOn)}</span>
-                        </span>
-                      </td>
-                      <td className={`${td} min-w-[9rem] max-w-[16rem]`}>
-                        {manualRemark(slab.remarks, slab.currentDisposition) ?? <span className="text-muted">—</span>}
+                      <td className={`${td} min-w-[9rem] max-w-[16rem]`}>{row.remarks ?? <span className="text-muted">—</span>}</td>
+                      <td className={`${tdNum} text-right`}>
+                        {/* On the rack: to today. Sent on: the days it was held. */}
+                        {row.stockDate === null
+                          ? '—'
+                          : daysBetween(row.stockDate, row.sent ? (row.sent.on ?? now) : now)}
                       </td>
                       <td className={`${td} text-right`}>
-                        <SlabActions editHref={`${APP_ROUTES.stockyard}/${slab.id}/edit?from=sent`} slabId={slab.id} slabNo={slab.slabNo} canDelete={canDelete} />
+                        {row.sent ? (
+                          <span className="whitespace-nowrap">
+                            <span className="font-medium">{STOCK_OUTCOME_LABELS[row.sent.outcome]}</span>
+                            {row.sent.on ? <span className="text-muted"> · {dateFmt.format(row.sent.on)}</span> : null}
+                          </span>
+                        ) : (
+                          <StockOutcomeForm
+                            slabId={row.slabId}
+                            slabNo={row.slabNo}
+                            today={today}
+                            stockedOn={stockedOnDay(row.stockDate)}
+                          />
+                        )}
+                      </td>
+                      <td className={`${td} text-right`}>
+                        <SlabActions editHref={`${APP_ROUTES.stockyard}/${row.slabId}/edit`} slabId={row.slabId} slabNo={row.slabNo} canDelete={canDelete} />
                       </td>
                     </tr>
                   ))}
@@ -377,7 +291,118 @@ export default async function StockyardPage({
             </div>
           )}
         </SectionCard>
-      </div>
+      ) : null}
+
+      {/* ----------------------------------------------- Sent From Stock --- */}
+      {/* Change 11 (8 Nov 2026): every slab that left the rack by a Stock
+          Outcome, each once (listSentFromStock) — never filtered. The In Stock
+          Records columns, with Stock Outcome after Grade and no Days in Stock;
+          Edit opens the Stockyard Edit form, Delete is the global delete. */}
+      {inStock ? null : (
+        <div id="sent-from-stock" className="scroll-mt-6">
+          <SectionCard
+            title="Sent From Stock"
+            accent="brand"
+            padded={false}
+            actions={
+              <span className={countPill}>
+                <span className="text-foreground font-semibold tabular-nums">{sentFromStock.length}</span>{' '}
+                {sentFromStock.length === 1 ? 'slab' : 'slabs'} sent from stock
+                {sentSlabNo ? ' · filtered' : ''}
+              </span>
+            }
+          >
+            {/* Slab Number search: a GET form that keeps Find a Slab's filters. */}
+            <form
+              method="get"
+              action={`${APP_ROUTES.stockyard}#sent-from-stock`}
+              className={searchBand}
+            >
+              <input type="hidden" name="view" value="sent" />
+              {[...new URLSearchParams(buildStockyardQuery(filters))].map(([name, value]) => (
+                <input key={name} type="hidden" name={name} value={value} />
+              ))}
+              <label htmlFor="sentSlabNo" className={`${bandLabel} flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 sm:w-auto`}>
+                Slab Number
+                <input
+                  id="sentSlabNo"
+                  name="sentSlabNo"
+                  type="search"
+                  defaultValue={sentSlabNo}
+                  placeholder="Search slab number"
+                  maxLength={80}
+                  className={`${rowField} w-full font-normal sm:w-56`}
+                />
+              </label>
+              <button
+                type="submit"
+                className={rowButton}
+              >
+                Search
+              </button>
+              {sentSlabNo ? (
+                <a
+                  href={`${stockyardViewHref('sent', filterQuery)}#sent-from-stock`}
+                  className={bandButton}
+                >
+                  Clear
+                </a>
+              ) : null}
+            </form>
+            {sentFromStock.length === 0 ? (
+              <EmptyState>
+                {sentSlabNo ? `No slab sent from stock matches slab number “${sentSlabNo}”.` : 'No slab has been sent from stock yet.'}
+              </EmptyState>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className={dataTable.root} data-pin="c3 end">
+                  <thead className={dataTable.head}>
+                    <tr>
+                      <th className={th}>Production Date</th>
+                      <th className={th}>Batch Number</th>
+                      <th className={th}>Slab Number</th>
+                      <th className={th}>Base Material / Slab Name</th>
+                      <th className={th}>File Name / Planned Design</th>
+                      <th className={`${th} text-right`}>Thickness (cm)</th>
+                      <th className={th}>Grade</th>
+                      <th className={th}>Stock Outcome</th>
+                      <th className={th}>Slab Remarks</th>
+                      <th className={`${th} text-right`}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sentFromStock.map((slab) => (
+                      <tr key={slab.id} className={dataTable.row}>
+                        <td className={`${td} font-medium whitespace-nowrap`}>{dateFmt.format(slab.receivedDate)}</td>
+                        <td className={`${tdMuted} font-mono`}>{slab.batch.batchNo}</td>
+                        <td className={`${td} font-mono font-bold`}>{slab.slabNo}</td>
+                        <td className={td}>{slab.baseMaterial.name}</td>
+                        <td className={tdMuted}>{slab.plannedDesign?.fileName ?? slab.plannedDesign?.name ?? '—'}</td>
+                        <td className={`${tdNum} text-right`}>{slab.thicknessCm === null ? '—' : slab.thicknessCm}</td>
+                        <td className={td}>
+                          <GradeBadge grade={slab.currentGrade} />
+                        </td>
+                        <td className={td}>
+                          <span className="whitespace-nowrap">
+                            <span className="font-medium">{SENT_OUTCOME_LABELS[slab.outcome]}</span>
+                            <span className="text-muted"> · {dateFmt.format(slab.sentOn)}</span>
+                          </span>
+                        </td>
+                        <td className={`${td} min-w-[9rem] max-w-[16rem]`}>
+                          {manualRemark(slab.remarks, slab.currentDisposition) ?? <span className="text-muted">—</span>}
+                        </td>
+                        <td className={`${td} text-right`}>
+                          <SlabActions editHref={`${APP_ROUTES.stockyard}/${slab.id}/edit?from=sent`} slabId={slab.id} slabNo={slab.slabNo} canDelete={canDelete} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      )}
     </>
   );
 }

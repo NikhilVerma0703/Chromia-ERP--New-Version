@@ -418,12 +418,12 @@ export async function auditConsistency(now: Date = new Date()): Promise<AuditChe
   );
   none('Orders: a PI’s next S.No. is past every one it gave', allOrders.filter((o) => o.piId && (o.piSerial ?? 0) > (piById.get(o.piId)?.lastSerial ?? -1)).map((o) => o.id));
   none('Orders: an order’s PI is its customer’s', allOrders.filter((o) => o.piId && piById.get(o.piId)?.customerKey !== referenceKey(o.customerName)).map((o) => o.id));
-  same('Orders: Total Printing Completed = the slabs of its rows', orderCounts.printed, quantityTotal(printedOrders));
-  same('Orders: Total Not Printing = the slabs of its rows', orderCounts.notPrinted, quantityTotal(notPrintedOrders));
-  same('Orders: Printing Completed + Not Printing = every order’s slabs', quantityTotal(allOrders), orderCounts.printed + orderCounts.notPrinted);
-  same('Orders: Printing Completed + Not Printing = every order, each once', allOrders.length, printedOrders.length + notPrintedOrders.length);
+  same('Orders: Printing Completed Slabs = the slabs of its rows', orderCounts.printed, quantityTotal(printedOrders));
+  same('Orders: Printing Pending Slabs = the slabs of its rows', orderCounts.notPrinted, quantityTotal(notPrintedOrders));
+  same('Orders: Printing Completed + Printing Pending = every order’s slabs', quantityTotal(allOrders), orderCounts.printed + orderCounts.notPrinted);
+  same('Orders: Printing Completed + Printing Pending = every order, each once', allOrders.length, printedOrders.length + notPrintedOrders.length);
   none('Orders: Printing Completed rows are by its rule', printedOrders.filter((o) => printingKpiOf(o) !== 'printed').map((o) => o.id));
-  none('Orders: Not Printing rows are by its rule', notPrintedOrders.filter((o) => printingKpiOf(o) !== 'notPrinted').map((o) => o.id));
+  none('Orders: Printing Pending rows are by its rule', notPrintedOrders.filter((o) => printingKpiOf(o) !== 'notPrinted').map((o) => o.id));
   none('Orders: every Completed Order is Printing Completed', completedOrders.filter((o) => printingKpiOf(o) !== 'printed').map((o) => o.id));
   // No by default (2 Dec 2026, change 4): never left unset in the database.
   none('Orders: every order has its Printing Completed? — No by default', allOrders.filter((o) => o.printingCompleted === null).map((o) => o.id));

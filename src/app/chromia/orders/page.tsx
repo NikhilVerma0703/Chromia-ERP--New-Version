@@ -45,6 +45,7 @@ import {
 import { loadBaseMaterialNames, loadDesignFileNames } from '@/lib/chromia/server/services/operator-service';
 import { requirePageUser } from '@/lib/pageUser';
 
+import { DesignSlabsPanel } from './design-slabs';
 import { OrderForm } from './order-form';
 import { OrdersTable } from './orders-table';
 
@@ -101,8 +102,8 @@ const KPI: Record<OrderView, { title: string; status: Tone; icon: BoardIconName;
   completed: { title: 'Total Completed Orders', status: 'done', icon: 'clipboardCheck', units: true, empty: 'No PI has every design delivered yet.' },
   pending: { title: 'Total Pending Orders', status: 'waste', icon: 'clock', units: true, empty: 'No order is pending.' },
   // Printing Status (2 Dec 2026, change 3): these two count SLABS — see printingKpiOf.
-  printed: { title: 'Total Printing Completed', status: 'approved', icon: 'printer', slabs: true, empty: 'No order has its printing completed yet.' },
-  notPrinted: { title: 'Total Not Printing', status: 'hold', icon: 'printerOff', slabs: true, empty: 'Every order has its printing completed.' },
+  printed: { title: 'Printing Completed Slabs', status: 'approved', icon: 'printer', slabs: true, empty: 'No order has its printing completed yet.' },
+  notPrinted: { title: 'Printing Pending Slabs', status: 'hold', icon: 'printerOff', slabs: true, empty: 'Every order has its printing completed.' },
 };
 
 /** The order count under a slab KPI: "slabs · 3 orders". */
@@ -122,8 +123,10 @@ const designsOf = (units: number, withoutPi: number, n: number) => `${unitsLabel
  *                   every design of the PI is delivered, an order with no PI
  *                   yet on its own — each opening its orders with the Total of
  *                   Quantity of Slabs and an Excel download; and (2 Dec 2026)
- *                   Total Printing Completed and Total Not Printing, counting
- *                   SLABS, opened the same way (printingKpiOf);
+ *                   Printing Completed Slabs and Printing Pending Slabs,
+ *                   counting SLABS, opened the same way (printingKpiOf). Over
+ *                   the table any of the four opens, Slabs by Design (24 Dec
+ *                   2026): the slabs of that table's orders, design by design;
  *   Order Entry     the order form, with DELIVERY STATUS and Reference Photo
  *                   — not the operator's (who enters no new order);
  *   ORDERS          every order ever entered (30 Nov 2026; it was Recent
@@ -270,12 +273,20 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           </div>
         ) : null}
 
+        {/* Slabs by Design (24 Dec 2026), over the table of the KPI that is open: counted from that table's rows. */}
+        {view && listed ? (
+          <div className="mt-4">
+            <DesignSlabsPanel key={view} rows={listed} tone={KPI[view].status} />
+          </div>
+        ) : null}
+
         {view && listed ? (
           <div className="mt-4">
             <SectionCard
               title={KPI[view].slabs ? `${ORDER_VIEW_LABELS[view]} — ${counts[view]} slabs` : `${ORDER_VIEW_LABELS[view]} — ${unitsLabel(counts[view], view === 'completed' ? withoutPi.completed : withoutPi.pending)}`}
               accent={view === 'pending' || view === 'notPrinted' ? 'grade' : 'active'}
               padded={listed.length === 0}
+              actionsWrap
               actions={
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   {KPI[view].units ? unitPill(listed) : countPill(listed.length)}

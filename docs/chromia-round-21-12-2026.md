@@ -15,6 +15,9 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 5 | Attendance in the look of the owner's picture: navy table head, banded rows, Enter and Edit buttons, a Date box and a blue note | Done |
 | 6 | The Production dashboard as design sample H: a dark board with the ring of places on the left and the same twelve KPIs, larger, on the right | Done |
 | 7 | The Dashboard (KPI section) of seven pages as design sample B, a dark band like the Production dashboard's; "Recal. Tracking" renamed "Recalibration Tracking" | Done |
+| 8 | Dashboard A, KPI sections C and Tables B on every page; full width; layouts for tablets and laptops; larger names in Attendance | Done |
+| 9 | Stockyard: In Stock Records and Sent From Stock are two tabs beside the heading, one table at a time | Done |
+| 10 | Orders: Printing Completed Slabs and Printing Pending Slabs (new names); Slabs by Design over the table each KPI opens | Done |
 
 ---
 
@@ -376,3 +379,74 @@ Every KPI, count, column, field, button, link, permission, action and repository
 
 - Port globals.css's Chromia section, `action-icons.tsx`, the UI files, the pages, the tests and AttendanceClient.tsx.
 - Pacific-ERP's own Shell (its user card has Sign out) must be checked against the slim rail.
+
+### Change #9: Stockyard, two tabs for its two tables (24 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> Place two selectable tab-style buttons beside the Stockyard heading: In Stock Records and Sent From Stock. Show only the chosen table, never both. In Stock Records is always selected when the page is opened. Highlight the selected tab clearly. Keep both tables' columns, rows, data, filters, buttons, actions and workflows exactly unchanged. Strictly a UI/layout change; tablet-friendly.
+
+#### Implemented
+
+- **Two tabs beside the heading,** drawn as one segmented control. The open tab is filled in the sidebar's teal; the other is plain grey. On a phone they stand under the heading.
+- **One table at a time.** The page opens on In Stock Records. Only the open table is read and sent, so the page opens lighter than before.
+- **The tab is in the address** (`?view=sent`), so Sent From Stock's Slab Number search, its Clear, and Update Slab or Back to Stockyard from its Edit form return to Sent From Stock. A refresh and the browser's Back keep the tab; the sidebar's Stockyard link opens In Stock Records.
+- **Find a Slab** narrows In Stock Records, as before, so a search from either tab opens that one. Changing tabs keeps its filters.
+- A tapped tab is marked at once, with a turning ring until its table has come. The page does not scroll.
+
+#### Files
+
+- `src/lib/chromia/stockyard-view.ts` (new): the tab in the address.
+- `src/app/chromia/stockyard/view-tabs.tsx` (new): the two tabs.
+- `src/app/chromia/stockyard/page.tsx`, `src/app/chromia/stockyard/[slabId]/edit/page.tsx` (the way back).
+- `tests/chromia/stockyard-page.test.ts`: five checks added; none changed.
+
+#### Unchanged
+
+Both tables, their searches, Edit, Delete and the Stock Outcome form; the KPIs; every query, API, right and rule. No migration.
+
+#### Verified
+
+- `tsc --noEmit` clean; Vitest 784 / 784; node tests 149 / 149.
+- With dummy data on localhost: both tabs at eight sizes from 390 to 1920 px, nothing wider than the screen; each route above clicked through, Update Slab included.
+
+#### Main ERP notes
+
+- Port the two new files, the two pages and the test. Nothing in globals.css changed.
+
+### Change #10: Orders, two KPIs renamed and Slabs by Design (24 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> Rename Total Printing Completed to Printing Completed Slabs and Total Not Printing to Printing Pending Slabs. When any of the four KPIs is clicked, show a small dashboard above its table with a card per unique design and its number of slabs, never orders or PIs, added up across every PI and order in that KPI's records. Example: PI 1 has Tajvein Leather 5 and Polish 5, PI 2 has Tajvein Leather 10; the dashboard shows Tajvein, 20 slabs. The main KPIs' counting, the table, its filters and drill-downs stay as they are.
+
+#### Implemented
+
+- **Names:** Printing Completed Slabs and Printing Pending Slabs. The second one's list (and its Excel sheet) is headed Printing Pending, before Not Printing. The view names in the address and the Excel file names are unchanged.
+- **Slabs by Design** stands over the table of the KPI that is open: a small tile per design in the KPI's colour, the most slabs first, and all of them together beside the title.
+- **Counted from the table's own rows** (`slabsByDesign` over `listOrdersInView`), with no query of its own, so the tiles always add up to the table's Total. Finish, customer and PI do not split a design.
+- **One design, however it is typed:** Design Name is free text, so names are matched by the ERP's own rule for designs (`designKey`: capitals, spaces and signs aside). "Taj Vein" and "TAJVEIN" are one, shown as the latest order spells it. "Astral Mist 1" and "Astral Mist 2" stay two.
+- Orders with no Design Name are one tile, "Design name not entered", at the end. An order with no quantity adds none.
+- Over 24 designs, the ones with the fewest slabs are behind "Show the other designs", so the table stays near.
+- **Download Excel on a phone:** on the list a KPI opens, the count and the button go under a long title when they do not fit beside it. They ran off the right edge at 360 to 430 px.
+- Total Pending Orders lists every order of a pending PI, delivered designs too (7 Dec 2026), so its tiles count those as well, as its Total does.
+
+#### Files
+
+- `src/app/chromia/orders/design-slabs.tsx` (new), `src/app/chromia/orders/page.tsx`, `src/lib/chromia/orders.ts`.
+- `src/components/chromia/ui/form.tsx`: `SectionCard` takes `actionsWrap` (off by default), used by the KPI list alone.
+- Names in words only: `orders-export/route.ts`, `order-repository.ts`, `consistency.ts`.
+- `tests/chromia/orders-printing.test.ts`: the two names updated, five checks added.
+
+#### Unchanged
+
+How the four KPIs count, their lists, the table, its Total, the searches, the Excel's rows and columns, order data, rights. No migration.
+
+#### Verified
+
+- `tsc --noEmit` clean; Vitest 789 / 789; node tests 149 / 149.
+- With dummy data on localhost: each KPI's tiles equal a separate SQL count by design, and the Total under its table; the owner's example reads Tajvein, 20 slabs; also with 52 designs, with none, and with a missing name or quantity. Eight sizes from 390 to 1920 px.
+
+#### Main ERP notes
+
+- Port the new file, the page, `orders.ts`, `form.tsx` and the test; `lib/designList/rules` is already there. Nothing in globals.css changed.

@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 
 import { PageHeader } from '@/components/chromia/ui';
 import { APP_ROUTES } from '@/lib/chromia/constants/app';
+import { stockyardViewHref } from '@/lib/chromia/stockyard-view';
 import { requirePageUser } from '@/lib/pageUser';
 
 import { loadSlabEditProps } from '../../edit-props';
@@ -30,7 +31,7 @@ export default async function StockyardEditPage({
   // between Dispatched, Approved and Sample Cutting, and Update Slab returns
   // to that table.
   const fromSent = (await searchParams).from === 'sent';
-  const back = fromSent ? `${APP_ROUTES.stockyard}#sent-from-stock` : APP_ROUTES.stockyard;
+  const back = fromSent ? `${stockyardViewHref('sent')}#sent-from-stock` : APP_ROUTES.stockyard;
   const loaded = await loadSlabEditProps(slabId);
   if (!loaded) notFound();
 

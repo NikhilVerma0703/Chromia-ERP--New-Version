@@ -2,7 +2,7 @@
 
 The running record of this round's changes, in the order they were asked for.
 Built on `30a3bbd` (the 19 Dec round, `main`), on branch `chromia-round-21-12-2026`.
-Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020, change 5 its CR-021 (`docs/change-requests/` in that repo).
+Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020, change 5 its CR-021, change 11 its CR-026 (`docs/change-requests/` in that repo).
 
 ## Status
 
@@ -18,6 +18,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 8 | Dashboard A, KPI sections C and Tables B on every page; full width; layouts for tablets and laptops; larger names in Attendance | Done |
 | 9 | Stockyard: In Stock Records and Sent From Stock are two tabs beside the heading, one table at a time | Done |
 | 10 | Orders: Printing Completed Slabs and Printing Pending Slabs (new names); Slabs by Design over the table each KPI opens | Done |
+| 11 | Attendance: the three pale blue notes taken off (Daily Attendance, Leave Taken, Downloads) | Done |
 
 ---
 
@@ -450,3 +451,33 @@ How the four KPIs count, their lists, the table, its Total, the searches, the Ex
 #### Main ERP notes
 
 - Port the new file, the page, `orders.ts`, `form.tsx` and the test; `lib/designList/rules` is already there. Nothing in globals.css changed.
+
+### Change #11: Attendance, the three notes taken off (25 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> Remove these lines from the Attendance section/page: "One line per operator per shift. … Neither may be later than now." and "The leave an operator took, and whether they told anyone first. Shared with the other line's register." and "Filter the register, read it here, then take the same rows as a spreadsheet." In both ERPs, Robo and Chromia.
+
+#### Implemented
+
+- The pale blue note with its "i" is gone from each of the three registers: Daily Attendance, Leave Taken and Downloads. These were the notes change 5 added from the owner's picture.
+- Daily Attendance's note ended differently for the In-Charge's today (the one quoted), the line tablet's today ("Mark in as you arrive…") and an earlier day. It was one box, so all three versions went. The Date box and + Add Operator now sit straight under the title.
+- Words only: the rules the notes described are enforced by the server and the page, not the notes, and hold as before (one line per operator per shift, the 10-minute In-Time window, the stamped Out-Time, no time later than now, the leave lines). The page's subtitle under "Attendance" stays.
+- `InfoNote` and its icon, used by nothing else, are removed.
+
+#### Files
+
+- `src/components/attendance/AttendanceClient.tsx`, identical to Robo ERP's copy (its CR-026).
+
+#### Unchanged
+
+Saving, rights, the clock rules, leave, the registers' tables and the downloads. No migration.
+
+#### Verified
+
+- `tsc --noEmit` clean; Vitest 789 / 789; node tests 149 / 149.
+- Robo ERP, with the same file: `npm test` 916 / 916, `tsc --noEmit` clean, and in the browser (local, a throwaway copy of its database, In-Charge view): none of the three notes is on the page.
+
+#### Main ERP notes
+
+- Pacific ERP's `AttendanceClient.tsx` is the same as before this change: copy the file. No test there pins the notes.

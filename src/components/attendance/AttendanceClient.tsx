@@ -43,7 +43,7 @@ import {
   overnightShiftOpen, parseLines, shiftDate, shiftLeaveClash, shiftLengthError, workedLabel,
   type LineCode,
 } from "@/lib/attendance/attendance";
-import { IN_TIME_GRACE_MINUTES, earliestInTime, inTimeErrorOn, inTimeUnchanged } from "@/lib/attendance/clock";
+import { earliestInTime, inTimeErrorOn, inTimeUnchanged } from "@/lib/attendance/clock";
 import type { PlantRights } from "@/lib/plantAccess";
 // The sentence only: the rights themselves still arrive as a prop.
 import { ONLY_TODAY } from "@/lib/plantAccess";
@@ -109,7 +109,7 @@ const editBtn = "inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 
 /** Cancel and + Another shift: plain. */
 const plainBtn = "inline-flex min-w-[5.5rem] items-center justify-center whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-1 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60";
 const removeBtn = "inline-flex min-w-[5.5rem] items-center justify-center whitespace-nowrap rounded-lg border border-red-300 bg-white px-4 py-1 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-60";
-/** The Date box beside the note. */
+/** The Date box at the head of the day's register. */
 const dateBox = "flex min-w-[15rem] items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm transition";
 const dateLabel = "text-xs font-medium text-slate-500";
 /** The date itself, borderless inside its box; the browser's own small
@@ -726,16 +726,7 @@ function DailyAttendance(props: {
     <section>
       <Card className="sm:p-6">
         <SectionHead title="Daily Attendance" icon={<CalendarIcon />} />
-        <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center">
-          <InfoNote className="lg:flex-1">
-            {`One line per operator per shift. An operator on both lines in a shift has one In and one Out; one called back later the same day gets another shift. ` +
-            `Leave recorded by the Plant In-Charge shows on the operator's line in its own colour; after leave for part of the day, mark in once it has ended. ` +
-            (clockRules
-              ? `Mark in as you arrive: an In-Time may be up to ${IN_TIME_GRACE_MINUTES} minutes old, and the Out-Time is stamped with the clock.`
-              : isToday
-                ? `You are putting today right, so both times are typed. Neither may be later than now.`
-                : `This is an earlier day, so its times are filled in rather than marked — a shift that ended after midnight shows the date it ended on.`)}
-          </InfoNote>
+        <div className="mb-5">
           <div className="flex flex-wrap items-center gap-3">
             {/* THE TABLET SHOWS TODAY AND ONLY TODAY, so it shows the date
                 rather than offering it: a date field that cannot be changed
@@ -1189,7 +1180,6 @@ function LeaveTaken(props: {
     <section>
       <Card className="sm:p-6">
         <SectionHead title="Leave Taken" icon={<LeaveIcon />} />
-        <InfoNote className="mb-5">The leave an operator took, and whether they told anyone first. Shared with the other line&rsquo;s register.</InfoNote>
         {/* Three across on a wide screen (two on a tablet held upright): the
             Leave Time needs room for its choice and its two hours. */}
         <div ref={formRef} className="mb-5 grid scroll-mt-20 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1393,7 +1383,6 @@ function Downloads({ api, operators, operatorsFailed }: { api: string; operators
     <section>
       <Card className="sm:p-6">
         <SectionHead title="Downloads" icon={<DownloadIcon />} />
-        <InfoNote className="mb-5">Filter the register, read it here, then take the same rows as a spreadsheet.</InfoNote>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <span className={label}>Record Type</span>
@@ -1509,7 +1498,9 @@ function UnreadRow({ cols, message, retry }: { cols: number; message: string; re
 }
 
 /** A register's title and its icon, at the head of its card — the page's <h1>
- *  is the module page's own (app/robo/attendance, app/chromia/attendance). */
+ *  is the module page's own (app/robo/attendance, app/chromia/attendance).
+ *  No explanatory note under it: the owner had the registers' three notes
+ *  taken off (25 Dec 2026). */
 function SectionHead({ title, icon }: { title: string; icon: ReactNode }) {
   return (
     <div className="mb-4 flex items-center gap-3 text-[#1c2540]">
@@ -1519,19 +1510,8 @@ function SectionHead({ title, icon }: { title: string; icon: ReactNode }) {
   );
 }
 
-/** A card's note — what the register is and how it is kept — in a pale blue
- *  box with an "i". */
-function InfoNote({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={`flex items-start gap-3 rounded-xl border border-blue-100 bg-[#edf2fc] px-4 py-3 ${className}`}>
-      <InfoIcon />
-      <p className="max-w-3xl text-[13px] leading-relaxed text-slate-700">{children}</p>
-    </div>
-  );
-}
-
 /* ── The page's icons ─────────────────────────────────────────────────
-   Drawn here: the ERP carries no icon library, and six small shapes do not
+   Drawn here: the ERP carries no icon library, and five small shapes do not
    need one. Each is decoration (aria-hidden); the words beside it say what
    it is. */
 const outline = { "aria-hidden": true, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6 } as const;
@@ -1556,16 +1536,6 @@ function DownloadIcon() {
   return (
     <svg {...outline} className="h-7 w-7">
       <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
-    </svg>
-  );
-}
-
-function InfoIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0 text-blue-600">
-      <circle cx="10" cy="10" r="9" fill="currentColor" />
-      <circle cx="10" cy="6.2" r="1.2" fill="white" />
-      <rect x="9.1" y="8.6" width="1.8" height="6" rx="0.9" fill="white" />
     </svg>
   );
 }

@@ -59,8 +59,8 @@ import {
    globals.css sizes every button and rounded link under `pointer: coarse`.
 
    THE LOOK (owner, 21 Dec 2026, from a picture of the page they wanted). Each
-   card opens with an icon and its title, and its note sits in a pale blue box
-   with an "i". A register has a navy head in white capitals, ruled cells, and
+   card opens with an icon and its title (its pale blue note was taken off on
+   25 Dec 2026). A register has a navy head in white capitals, ruled cells, and
    rows banded white and the palest blue, one band to an operator however many
    lines they have; the name is in strong type. A row's action is one button
    of one width, centred: outlined to Enter, navy with a pencil to Edit. Drawn

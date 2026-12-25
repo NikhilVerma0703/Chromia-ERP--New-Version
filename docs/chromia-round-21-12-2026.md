@@ -2,7 +2,7 @@
 
 The running record of this round's changes, in the order they were asked for.
 Built on `30a3bbd` (the 19 Dec round, `main`), on branch `chromia-round-21-12-2026`.
-Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020, change 5 its CR-021, change 11 its CR-026 (`docs/change-requests/` in that repo).
+Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020, change 5 its CR-021, change 8's Attendance rows its CR-023, change 11 its CR-026 (`docs/change-requests/` in that repo).
 
 ## Status
 

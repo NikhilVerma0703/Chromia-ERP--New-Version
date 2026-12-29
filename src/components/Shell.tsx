@@ -4,6 +4,7 @@ import { Nav } from "./Nav";
 import { CollapsibleSidebar } from "./CollapsibleSidebar";
 import { MobileNav } from "./MobileNav";
 import { chromiaNav } from "@/lib/navModel";
+import { canSeeInventoryModule } from "@/lib/inventory/accessRules";
 
 // STANDALONE: the page chrome.
 //
@@ -17,7 +18,7 @@ import { chromiaNav } from "@/lib/navModel";
 /** `wide` lets one screen use up to 1600px instead of the default reading width. */
 export async function Shell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const user = await requirePageUser();
-  const navModel = chromiaNav();
+  const navModel = chromiaNav({ inventory: canSeeInventoryModule(user) });
   const initials = (user.name || user.email || "?").slice(0, 2).toUpperCase();
 
   return (

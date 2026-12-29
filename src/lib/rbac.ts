@@ -12,6 +12,10 @@
 // import a register, delete an import), are open. Restoring sign-in later means
 // replacing currentUser() here; nothing that calls it has to change.
 
+import { isCommercialRole, rankOf, ROLE_RANK } from "@/lib/roles";
+
+export { isCommercialRole };
+
 export interface LocalUser {
   id: string;
   name: string;
@@ -37,6 +41,8 @@ export const LOCAL_USER_ID = "local-user";
  *   the Chromia Operator (chromia@):      CHROMIA_LOCAL_ROLE=CHROMIA
  *   the Fab & Chromia Head (gibin@) in
  *   his Chromia job:                      CHROMIA_LOCAL_ROLE=CHROMIA CHROMIA_LOCAL_ALT_ROLE=CHROMIA
+ *   the Chromia Incharge (chromia.incharge@,
+ *   and gibin.incharge@ in that job):     CHROMIA_LOCAL_ROLE=CHROMIA_INCHARGE
  *   the Plant In-Charge:                  CHROMIA_LOCAL_ROLE=PLANT_INCHARGE
  *   a Line Manager on the Chromia branch: CHROMIA_LOCAL_ROLE=LINE_MANAGER CHROMIA_LOCAL_BRANCH=CHROMIA
  * The branches default to SHOP_FLOOR. Standalone only: the main ERP signs in.
@@ -61,4 +67,14 @@ export function localUser(): LocalUser {
 /** The signed-in user — always the local user in the standalone app. */
 export async function currentUser(): Promise<LocalUser> {
   return localUser();
+}
+
+/** The role in use, as the main ERP's rbac.ts has it. */
+export async function currentRole(): Promise<string> {
+  return String((await currentUser())?.role ?? "");
+}
+
+/** A real admin. Finished Goods asks isInventoryAdmin (lib/inventory/access) instead. */
+export async function isAdmin(): Promise<boolean> {
+  return rankOf(await currentRole()) >= ROLE_RANK.ADMIN;
 }

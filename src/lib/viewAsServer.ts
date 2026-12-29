@@ -3,7 +3,7 @@
 // In Pacific ERP an admin can view the ERP as another login, read-only, and
 // these helpers refuse writes while that view is on. The standalone app has one
 // local user and no views, so nothing is ever blocked. The signatures are the
-// ERP's, so the attendance server (the only caller) is unchanged.
+// ERP's, so the callers (attendance, Finished Goods) are unchanged.
 
 /** The sentence a blocked write shows, or null when writes are allowed — always null here. */
 export async function viewAsBlocked(): Promise<string | null> {
@@ -17,3 +17,8 @@ export async function unlessViewing<T>(fn: () => Promise<T>): Promise<T | undefi
 
 /** Throws while viewing as another login — never throws here. */
 export async function assertNotViewingAs(_what: string): Promise<void> {}
+
+/** Tidying done while a page is read (Finished Goods releasing lapsed holds) — simply runs here. */
+export function upkeep<T>(fn: () => Promise<T>): Promise<T> {
+  return fn();
+}

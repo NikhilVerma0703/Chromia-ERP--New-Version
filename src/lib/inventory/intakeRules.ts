@@ -29,7 +29,7 @@ export const GRADE_OPTIONS = ["A", "A2", "B", "C", "CTS", "SAMPLE", "Printing"] 
  *  here to stop OFFERING it would have made that one row unsaveable: open it in
  *  the intake form, correct its bay, and the save would be refused for a status
  *  nobody touched. */
-export const SLAB_STATUSES = ["AVAILABLE", "RESERVED", "PACKED", "DISPATCHED", "RETURNED", "CTS", "CHROMIA"] as const;
+export const SLAB_STATUSES = ["AVAILABLE", "RESERVED", "PACKED", "DISPATCHED", "RETURNED", "CTS", "CHROMIA", "NOT_FOUND"] as const;
 
 /** The statuses a PICKER may offer from a standing start — SLAB_STATUSES minus
  *  the four that are somebody else's to write.
@@ -65,7 +65,9 @@ export const SLAB_STATUSES = ["AVAILABLE", "RESERVED", "PACKED", "DISPATCHED", "
  *  hand target in statusChangeRefusal too, so a request typed past the picker
  *  is refused the same way; a slab that already holds either stays editable by
  *  the re-add rule above. */
-export const SLAB_STATUS_OPTIONS = SLAB_STATUSES.filter((s) => s !== "CHROMIA" && s !== "CTS" && s !== "RESERVED" && s !== "PACKED");
+// NOT_FOUND (14 Dec 2026) is an approved Read Inventory's (lib/rfidCount): never offered, refused as a hand target
+// below; a slab that holds it stays editable by the re-add rule, and setting it to Available is the hand way back.
+export const SLAB_STATUS_OPTIONS = SLAB_STATUSES.filter((s) => s !== "CHROMIA" && s !== "CTS" && s !== "RESERVED" && s !== "PACKED" && s !== "NOT_FOUND");
 
 /** Every status TRANSITIONS knows — what the drift test compares SLAB_STATUSES against. */
 export const statusesFromTransitions = (): string[] =>
@@ -163,11 +165,23 @@ export function statusChangeRefusal(current: string | null, next: string): strin
     return "RESERVED is not set by hand — reserve the slab from Finished Goods with a PI or customer (or hold it from a Commercial order), so the hold carries who it is for and lapses on its own.";
   if (next === "PACKED" && current !== "PACKED")
     return "PACKED is not set by hand — a slab is packed by a Commercial packing list or the Finished Goods pack action.";
+  if (next === "NOT_FOUND" && current !== "NOT_FOUND")
+    return "NOT FOUND is not set by hand — it is set when an admin approves a Read Inventory (RFID stock count) that did not find the slab.";
   return null;
 }
 
 /** The bays the plant has. The vocabulary the bay box is checked against. */
 export const BAYS = ["Bay 1", "Bay 2", "Bay 3", "Bay 4", "Bay 5"] as const;
+
+/** The bays a list offers: all five, ALWAYS, plus any other value the column
+ *  still carries, so a slab under a legacy spelling stays reachable. Never only
+ *  the bays that hold slabs: on 29 Dec 2026 every slab of Bay 1 and Bay 2 went
+ *  to Bay 3 and both bays dropped off the lists with their last slab. An empty
+ *  bay stays on the list and answers 0 slabs (asked for the same day: "it
+ *  should be present there , but count as 0 slabs"). */
+export function bayChoices(live: readonly string[]): string[] {
+  return [...new Set<string>([...BAYS, ...live])].sort((a, b) => a.localeCompare(b));
+}
 
 /** "bay2", "BAY 2", "bay-2", plain "2" — all the same bay, stored one way so
  *  the inventory filter has one value per bay instead of five spellings. A

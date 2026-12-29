@@ -71,12 +71,13 @@ Then open http://localhost:3000.
 
 ```
 src/app/chromia/          the 11 Chromia screens (+ forwarding routes)
+src/app/inventory/        Inventory → Finished Goods (the Chromia Incharge and the admin; never the operator)
 src/app/slab-intake/      Inventory → Slab Intake (finished goods)
-src/app/api/              chromia exports, attendance API, /api/photo
+src/app/api/              chromia exports, attendance API, inventory API, /api/photo
 src/lib/chromia/          the module: actions, services, repositories, validation, import, exports
 src/lib/attendance/       the attendance register
 src/lib/daily-activities/ what each operator worked on (shared with Robo, like attendance)
-src/lib/inventory/        the finished-goods slice Slab Intake and the Chromia bridge use
+src/lib/inventory/        the finished-goods rules: who may see it, statuses, holds, approvals
 src/components/           Shell + sidebar, chromia/ UI kit, attendance UI, shared widgets
 prisma/                   schema, migrations, seeds
 tests/                    chromia/ (vitest) and chromia*.test.ts (node --test)

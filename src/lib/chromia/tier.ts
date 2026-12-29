@@ -14,7 +14,7 @@
 import { isSecondJob, rankOf, ROLE_RANK } from "../roles.ts";
 // The plant table, import-free but for roles.ts, so this module stays as
 // importable by `node --test` as it was.
-import { PLANT_INCHARGE } from "../plantAccess.ts";
+import { CHROMIA_INCHARGE, PLANT_INCHARGE } from "../plantAccess.ts";
 
 export type ChromiaTier = "OPERATOR" | "ADMIN";
 
@@ -26,6 +26,8 @@ export function chromiaTierOf(user: unknown): ChromiaTier | null {
   const role = String((user as { role?: string | null }).role ?? "");
   if (rankOf(role) >= ROLE_RANK.ADMIN) return "ADMIN"; // admins span every department
   if (role === "CHROMIA") return "OPERATOR";
+  // The Chromia Incharge (the main ERP's scripts/0215): the whole module, the import controls too.
+  if (role === CHROMIA_INCHARGE) return "ADMIN";
   // The Plant In-Charge (scripts/0141). OPERATOR, not ADMIN, and the
   // distinction matters: OPERATOR opens every screen in this module — which
   // is the owner's "full access to all sections and subsections", and what

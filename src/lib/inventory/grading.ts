@@ -186,14 +186,26 @@ export function dispatchCut(slab: { grade?: unknown; mark?: unknown }): CutMark 
   return (CUT_GRADES as readonly string[]).includes(upper) ? (upper as CutMark) : null;
 }
 
-export type StatusAction = "reserve" | "release" | "pack" | "dispatch" | "return" | "cts" | "uncts" | "chromia" | "unchromia";
+export type StatusAction = "reserve" | "release" | "pack" | "dispatch" | "return" | "cts" | "uncts" | "chromia" | "unchromia" | "rechromia" | "notfound" | "found";
 
 /** Slab lifecycle: which statuses each action may move FROM, and where it lands. */
 export const TRANSITIONS: Record<StatusAction, { from: string[]; to: string }> = {
   reserve:  { from: ["AVAILABLE", "RETURNED"],                    to: "RESERVED" },
   release:  { from: ["RESERVED", "PACKED", "RETURNED", "CTS"],    to: "AVAILABLE" },
-  pack:     { from: ["AVAILABLE", "RESERVED", "RETURNED"],        to: "PACKED" },
-  dispatch: { from: ["AVAILABLE", "RESERVED", "PACKED"],          to: "DISPATCHED" },
+  // CHROMIA packs too (owner, 12 Dec 2026: "status Chromia slabs must be dispatchable", through Commercial's packing
+  // list): a slab Chromia has finished goes on a list as its printed design (lib/chromia/printed-rules; the bridge
+  // and slabEligibility let only those through). Taken off the list again it goes back to CHROMIA (rechromia).
+  pack:     { from: ["AVAILABLE", "RESERVED", "RETURNED", "CHROMIA"], to: "PACKED" },
+  // CHROMIA ships too (owner, 3 Nov 2026: "Chromia slab not able to mark
+  // dispatched in finished goods"). A slab the Chromia module took in leaves
+  // the yard printed, and Finished Goods must be able to say so — before this,
+  // CHROMIA was a dead end on this sheet and every printed slab that left kept
+  // counting as stock "At Chromia" for ever. It goes out through the same doors
+  // and the same checks as any other slab (the cut mark, the PI, the customer,
+  // Commercial's invoice); the commercial bridge's own dispatches stay narrowed
+  // to PACKED/RESERVED with onlyFrom: a packing list takes a CHROMIA slab by PACKING
+  // it first (pack, above; owner, 12 Dec 2026), never straight from CHROMIA.
+  dispatch: { from: ["AVAILABLE", "RESERVED", "PACKED", "CHROMIA"], to: "DISPATCHED" },
   return:   { from: ["DISPATCHED"],                               to: "RETURNED" },
   // Cut to size: the slab is committed to cutting rather than sale as a full slab. It is
   // still physically in the bay, so every "stock on hand" query (status <> 'DISPATCHED')
@@ -232,6 +244,17 @@ export const TRANSITIONS: Record<StatusAction, { from: string[]; to: string }> =
   // itself: absent from /api/inventory/status's zod enum, so it is not a hand
   // action; the hand path for a person stays the slab-intake status override.
   unchromia:{ from: ["CHROMIA"],                                  to: "AVAILABLE" },
+  // A slab packed FROM CHROMIA and taken off its list (unpack: reopen, reject, remove, replace, a slab change, a
+  // failed submit) goes back where it came from — still Chromia's, not open stock (owner, 12 Dec 2026). Machine-only,
+  // as chromia: the commercial bridge's unpackSlabs chooses it for a slab whose latest pack came from CHROMIA.
+  rechromia:{ from: ["PACKED"],                                   to: "CHROMIA" },
+  // READ INVENTORY (the RFID stock count, owner 14 Dec 2026; src/lib/rfidCount): a slab of the count's stock that was
+  // not read and not kept is NOT_FOUND once an admin approves the count, and a later count that reads it puts it back.
+  // Machine-only, as chromia: absent from /api/inventory/status's zod enum; the approval writes both in its own
+  // transaction (lib/rfidCount/server.ts), from exactly these statuses (lib/rfidCount/rules.ts MAY_MARK). RESERVED and
+  // PACKED are never marked: a hold or a pallet is somebody's. The hand way out is the slab-intake status box.
+  notfound: { from: ["AVAILABLE", "RETURNED", "CTS"],             to: "NOT_FOUND" },
+  found:    { from: ["NOT_FOUND"],                                to: "AVAILABLE" },
 };
 
 export const DEFAULT_RESERVATION_DAYS = 7;
@@ -289,6 +312,10 @@ export interface PackedOnListLike {
   id: string;
   number: string;
   order: string;
+  /** When that list was sent (its submittedAt), where the caller read it:
+   *  packedOnListRefusal uses it to tell a stale claim from the list's own
+   *  pack (E2E-32 review). Absent = not known, and the claim stands. */
+  submittedAt?: Date | string | null;
 }
 
 /**
@@ -407,6 +434,60 @@ export function holdOwnershipRefusal(
 }
 
 /**
+ * A SLAB PACKED ON A COMMERCIAL LIST IS NOT TAKEN OUT OF ITS CRATE ON THE
+ * FINISHED GOODS PAGE (code review 27 Oct 2026, E2E-32). Release (PACKED →
+ * AVAILABLE) and cts (PACKED → CTS, then uncts → AVAILABLE) there asked
+ * nothing of the packing list, which kept naming the slab: the list could then
+ * not be dispatched, and once the slab was packed again elsewhere nobody could
+ * dispatch it. Asked only when the caller passes the list (`packedOn`, the
+ * status route does) and only of a PACKED slab; the commercial bridge's own
+ * unpack passes none and is not asked. null = go ahead.
+ */
+export function packedOnListRefusal(
+  action: StatusAction,
+  status: unknown,
+  packedOn: PackedOnListLike | null | undefined,
+  latestPack?: PackEntryLike | null,
+): string | null {
+  if ((action !== "release" && action !== "cts") || String(status ?? "") !== "PACKED" || !packedOn) return null;
+  if (packedOutsideTheListSince(packedOn, latestPack)) return null;
+  return `packed on ${packedOn.number} for ${packedOn.order} — take it off that list (Reopen / Change slabs) first`;
+}
+
+/** The slab's latest entry into PACKED, as fg_slab_event recorded it (field
+ *  "status", newValue starting "PACKED"): who packed it, and when. */
+export interface PackEntryLike {
+  source?: string | null;
+  at?: Date | string | null;
+}
+
+/** The source the commercial bridge's packSlabs writes on every pack it does
+ *  (inventory-bridge.ts) — submit, Change slabs and the check's re-pack alike. */
+const COMMERCIAL_PACKING_SOURCE = "Commercial packing";
+
+/**
+ * A STALE CLAIM (E2E-32 review; the claim itself is E2E-60, still open). A
+ * list keeps naming a slab after it was released on the Finished Goods page;
+ * if the slab was then reserved and packed THERE for another PI, the list the
+ * holder read names is not the one whose pack this is, and refusing the
+ * release would block that other PI's own Finished Goods pack with a message
+ * naming the wrong order. So the claim is set aside here only when the slab's
+ * latest entry into PACKED came from somewhere other than commercial packing
+ * AND after the list was sent. Anything not known — no entry, no source, no
+ * submit time, an unreadable date — keeps the claim (the refusal stands): a
+ * list's own pack, a slab adopted on re-submit and one swapped in by Change
+ * slabs were all packed by "Commercial packing" and are never set aside.
+ */
+export function packedOutsideTheListSince(packedOn: PackedOnListLike, latestPack: PackEntryLike | null | undefined): boolean {
+  if (!latestPack || packedOn.submittedAt == null || latestPack.at == null) return false;
+  const source = typeof latestPack.source === "string" ? latestPack.source.trim() : "";
+  if (!source || source === COMMERCIAL_PACKING_SOURCE) return false;
+  const at = new Date(latestPack.at).getTime();
+  const sent = new Date(packedOn.submittedAt).getTime();
+  return Number.isFinite(at) && Number.isFinite(sent) && at > sent;
+}
+
+/**
  * THE HOLD A RETURN TO OPEN STOCK MUST TAKE WITH IT (FG-5).
  *
  * release always cleared reservedForPi, customer, reservedAt and
@@ -427,8 +508,32 @@ export function holdOwnershipRefusal(
  * RESERVED keeps the hold it packs, which is the whole point of packing it.
  */
 export function clearsHold(action: StatusAction, from?: string | null): boolean {
-  if (action === "pack") return from === "AVAILABLE" || from === "RETURNED";
-  return action === "release" || action === "uncts" || action === "unchromia";
+  if (action === "pack") return from === "AVAILABLE" || from === "RETURNED" || from === "CHROMIA";
+  // notfound / found (Read Inventory, 14 Dec 2026): neither a missing slab nor one found again is held for anybody.
+  return action === "release" || action === "uncts" || action === "unchromia" || action === "rechromia" || action === "notfound" || action === "found";
+}
+
+/**
+ * WHAT A DISPATCH WRITES INTO THE PI AND CUSTOMER COLUMNS. A typed PI or
+ * customer is written, as it always was. Left blank, a dispatch keeps what the
+ * row carries — a RESERVED or PACKED slab's PI is its hold, the order it ships
+ * for — EXCEPT from CHROMIA (owner, 3 Nov 2026: a slab at Chromia can be
+ * dispatched). CHROMIA is never a hold: the bridge enters it from AVAILABLE or
+ * RETURNED, and a RETURNED slab still carries the PI and customer it last left
+ * under, so keeping them would ship a printed slab, and log it, as the old
+ * order's. Those are cleared instead. Absent key = the column is left alone.
+ */
+export function dispatchLabels(
+  status: unknown,
+  typed: { pi?: string | null; customer?: string | null },
+): { pi?: string | null; customer?: string | null } {
+  const leftover = String(status ?? "") === "CHROMIA";
+  const out: { pi?: string | null; customer?: string | null } = {};
+  if (typed.pi !== undefined && typed.pi !== null) out.pi = typed.pi;
+  else if (leftover) out.pi = null;
+  if (typed.customer !== undefined && typed.customer !== null) out.customer = typed.customer;
+  else if (leftover) out.customer = null;
+  return out;
 }
 
 /**

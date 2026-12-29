@@ -20,6 +20,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 10 | Orders: Printing Completed Slabs and Printing Pending Slabs (new names); Slabs by Design over the table each KPI opens | Done |
 | 11 | Attendance: the three pale blue notes taken off (Daily Attendance, Leave Taken, Downloads) | Done |
 | 12 | Attendance: Clear inside a shift's Edit, for the In-Charge; the shift leaves the date and the later shifts close up, so one shift left is a plain single-shift day | Done |
+| 13 | Inventory → Finished Goods for the Chromia Incharge, as the main ERP's admin has it; closed to the Chromia operator | Done; in the main ERP from its first release of 30 Dec 2026 |
 
 ---
 
@@ -555,3 +556,67 @@ Saving, rights, the clock rules, leave, the registers' tables and the downloads.
 
 - Pacific ERP's three attendance files are the ones these replace: copy them. Its `tests/attendance.test.ts` needs the same trail-count change as Robo ERP's (`deleteMany` and `updateMany` in the write pattern, writes 10, transactions 8, trail rows 9, and `attendance.day.clear` among the removals that keep the whole row).
 - No migration.
+
+### Change #13: Finished Goods for the Chromia Incharge (29 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> Make the main ERP's Shop Floor → Inventory → Finished Good section available to the Chromia Incharge (Gibin), on both of
+> that role's logins. The same section the main ERP's admin has: layout, tables, filters, functions, data. No redesign, no
+> simplification, no new features. Chromia operators must not have it at all: not in the sidebar, by address or by API.
+> Reuse what exists; disturb nothing else in either ERP.
+
+#### Implemented
+
+- **The rule.** `src/lib/inventory/accessRules.ts` has one new answer, `isFinishedGoodsAdmin`: a real admin, or the role
+  `CHROMIA_INCHARGE`. Every Finished Goods page and API asks it. The ERP-wide `isAdmin` is unchanged, so the role is an admin
+  of this section and of nothing else.
+- **The section**, copied from the main ERP (`fe130772`): the page `/inventory`, its 16 API routes, its components and rules.
+- **The sidebar.** Inventory → Finished Goods, above Slab Intake, only for a login the rule admits.
+- **The Chromia operator** is sent from `/inventory` to the dashboard, gets 403 from every route, and gets 403 for a slab
+  photo (`/api/photo` used to serve one to any login here).
+- **The role itself.** `CHROMIA_INCHARGE` is known here now: In-Charge tier, the whole Chromia module, no door into Robo.
+  Try it with `CHROMIA_LOCAL_ROLE=CHROMIA_INCHARGE`.
+
+#### Different from the main ERP here (each marked STANDALONE)
+
+- "Full production timeline" and "Open QC record" are not shown: they lead to main ERP pages this app does not have.
+- An attached invoice is kept in the database, never in R2.
+- There is no Commercial module, so no packing list ever holds a slab, and a hold is matched on the PI as typed.
+
+#### Database
+
+- `prisma/migrations/0019_finished_goods`: two new tables (`fg_dispatch_invoice`, `polish_entry`) and the slab status
+  `NOT_FOUND`. Nothing existing is altered or deleted.
+- This app's own database has no finished slabs, so the section opens empty here.
+
+#### Files
+
+- New: `src/app/inventory/`, `src/app/api/inventory/`, `src/components/inventory/`, `src/components/fab/SlabChips.tsx`,
+  `src/lib/commercial/`, `src/lib/fab/`, `src/lib/fileStore/`, `src/lib/dailyReport.ts`, `src/lib/slabLabel.ts`,
+  `src/lib/chromia/printed*.ts`, eleven files in `src/lib/inventory/`, `tests/chromia/finished-goods.test.ts`.
+- The main ERP's later version, in place of ours: `approvalKey`, `finishedSlab`, `grading`, `intakeRules` and `slabSource` in
+  `src/lib/inventory/`. In Slab Intake this means a slab any intake save touched reads "Corrected by hand".
+- Changed: `navModel.ts`, `Shell.tsx`, `rbac.ts`, `roles.ts`, `plantAccess.ts`, `chromia/tier.ts`, `viewAsServer.ts`,
+  `api/photo/route.ts`, `schema.prisma`.
+
+#### Verified
+
+- Types clean, the production build succeeded, Vitest 814 of 814 (25 new), node tests 157 of 157.
+- The new tests call every verb of all 16 routes as the operator on five branches and with no login: refused each time,
+  before the database is asked.
+- **Running, on a throwaway database with 72 made-up slabs** (dropped afterwards), as three logins:
+  - Chromia Incharge: the page and 19 reads gave the same answers as the admin's, byte for byte. Reserve, release, pack,
+    cut to size, move bay, edit, approve, merge a design, dispatch with an invoice and return all worked.
+  - Chromia operator: all of the same refused, and no row in the sidebar.
+  - Checked at 1440 and 768 px wide: no sideways scroll, no console errors.
+- This app's own database: backed up (`db-backups/chromia_erp-2026-12-29-before-0019.dump`), then 0019 applied. Every
+  existing row count is unchanged.
+
+#### Main ERP notes
+
+- The live ERP needs the permission half only, since it has the section. That is written and tested on `fe130772`, and
+  goes out with the main ERP's first release of 30 Dec 2026: `accessRules.ts`, `access.ts`, the inventory routes, the page, `routeCaps.ts`, `middleware.ts`,
+  `/slab` (Commercial's basic form), Read Inventory kept shut, and `tests/chromiaInchargeFinishedGoods.test.ts`.
+- No database change and no change to either login there. `gibin.incharge@` has two jobs and sees the section while working
+  as Chromia Incharge.

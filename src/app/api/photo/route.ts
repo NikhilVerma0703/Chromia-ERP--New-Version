@@ -4,11 +4,14 @@
 // STANDALONE: Pacific ERP's route serves every module's entry photos and
 // decides per login and per table who may see which (canSeeModel, station and
 // department rules, the finished-goods grant). Here the only photos are Slab
-// Intake's and the only user is the local admin, so the ERP's own answer for
-// that user — the FinishedSlab intake viewer — is the whole rule: the photo
-// is served if it is a FinishedSlab photo. The response and its headers are
+// Intake's, which Slab Intake and Finished Goods show, so the ERP's two rules
+// for those — a Slab Intake person, or the Finished Goods audience — are the
+// whole rule, and any other login (the Chromia operator) is refused. The response and its headers are
 // the ERP's, unchanged.
 import { prisma } from "@/lib/prisma";
+import { currentUser } from "@/lib/rbac";
+import { hasInventoryAccess } from "@/lib/inventory/access";
+import { canUseSlabIntake } from "@/lib/inventory/intakeAccess";
 
 const db = prisma as any;
 
@@ -19,7 +22,9 @@ export async function GET(request: Request) {
     const rows: any[] = await db.$queryRaw`SELECT model, filename, mime, data FROM entry_photo WHERE id = ${id}`;
     if (!rows.length) return Response.json({ error: "Not found" }, { status: 404 });
     const r = rows[0];
-    if (r.model !== "FinishedSlab") return Response.json({ error: "Not authorized" }, { status: 403 });
+    const me = await currentUser();
+    const mayLook = canUseSlabIntake(me.role, me.email, process.env.SLAB_INTAKE_EMAILS) || hasInventoryAccess(me);
+    if (r.model !== "FinishedSlab" || !mayLook) return Response.json({ error: "Not authorized" }, { status: 403 });
     return new Response(new Uint8Array(r.data), {
       headers: {
         "Content-Type": r.mime,

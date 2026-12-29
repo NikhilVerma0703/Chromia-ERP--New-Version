@@ -9,7 +9,7 @@
 //
 // Role hierarchy (low -> high). Kept as string-typed so this compiles even
 // before `prisma generate` refreshes the @prisma/client enum.
-export type RoleName = "OPERATOR" | "INCHARGE" | "LINE_MANAGER" | "ADMIN" | "FINANCE" | "ACCOUNTS" | "SALES" | "COMMERCIAL" | "COMMERCIAL_MANAGER" | "COMMERCIAL_EXEC" | "COMMERCIAL_DOCS" | "COMMERCIAL_LOGISTICS" | "STORE" | "MAINTENANCE" | "ROBO" | "CHROMIA" | "SAMPLING" | "LAB" | "VIEWER" | "PLANT_INCHARGE";
+export type RoleName = "OPERATOR" | "INCHARGE" | "LINE_MANAGER" | "ADMIN" | "FINANCE" | "ACCOUNTS" | "SALES" | "COMMERCIAL" | "COMMERCIAL_MANAGER" | "COMMERCIAL_EXEC" | "COMMERCIAL_DOCS" | "COMMERCIAL_LOGISTICS" | "STORE" | "MAINTENANCE" | "ROBO" | "CHROMIA" | "SAMPLING" | "LAB" | "VIEWER" | "PLANT_INCHARGE" | "CHROMIA_INCHARGE";
 
 // FINANCE and ACCOUNTS are flat office roles directly under ADMIN (rank 2:
 // they may edit office tables, but user management stays admin-only in Office).
@@ -25,7 +25,7 @@ export type RoleName = "OPERATOR" | "INCHARGE" | "LINE_MANAGER" | "ADMIN" | "FIN
 // lib/plantAccess.ts's table, which is read by name, so giving it a rank above
 // the tablets would hand it every `rankOf(role) >= INCHARGE` test in the ERP —
 // batch rectification, record edits — that nobody asked for it to have.
-export const ROLE_RANK: Record<string, number> = { OPERATOR: 1, STORE: 1, MAINTENANCE: 1, SALES: 1, COMMERCIAL: 1, COMMERCIAL_MANAGER: 1, COMMERCIAL_EXEC: 1, COMMERCIAL_DOCS: 1, COMMERCIAL_LOGISTICS: 1, ROBO: 1, CHROMIA: 1, SAMPLING: 1, LAB: 1, VIEWER: 1, PLANT_INCHARGE: 1, INCHARGE: 2, FINANCE: 2, ACCOUNTS: 2, LINE_MANAGER: 3, ADMIN: 4 };
+export const ROLE_RANK: Record<string, number> = { OPERATOR: 1, STORE: 1, MAINTENANCE: 1, SALES: 1, COMMERCIAL: 1, COMMERCIAL_MANAGER: 1, COMMERCIAL_EXEC: 1, COMMERCIAL_DOCS: 1, COMMERCIAL_LOGISTICS: 1, ROBO: 1, CHROMIA: 1, SAMPLING: 1, LAB: 1, VIEWER: 1, PLANT_INCHARGE: 1, CHROMIA_INCHARGE: 1, INCHARGE: 2, FINANCE: 2, ACCOUNTS: 2, LINE_MANAGER: 3, ADMIN: 4 };
 
 // VIEWER (scripts/0134) is the VIEW-ONLY login (Shyam, 23 Oct 2026: "a view
 // only login, can see everything admin sees"). Its rank here only places it
@@ -68,7 +68,7 @@ export function rankOf(role?: string | null): number { return ROLE_RANK[String(r
  *
  *  What is left below an admin is the ladder itself: a LINE_MANAGER hands out
  *  INCHARGE and OPERATOR, an INCHARGE hands out OPERATOR. */
-export const CAPPED_MODULE_ROLES: ReadonlySet<string> = new Set(["STORE", "MAINTENANCE", "ROBO", "CHROMIA", "SAMPLING", "LAB", "VIEWER", "PLANT_INCHARGE"]);
+export const CAPPED_MODULE_ROLES: ReadonlySet<string> = new Set(["STORE", "MAINTENANCE", "ROBO", "CHROMIA", "SAMPLING", "LAB", "VIEWER", "PLANT_INCHARGE", "CHROMIA_INCHARGE"]);
 
 /** The first capped module role among `targetRoles` (primary first, then the
  *  second job — getUserRoles' order), or null. What the refusal names. */
@@ -130,6 +130,7 @@ export const ROLE_LABEL: Record<string, string> = {
   // subsections"). One login over both plant modules and the whole shared
   // register — see lib/plantAccess.ts, which is the whole of what it means.
   PLANT_INCHARGE: "Plant In-Charge",
+  CHROMIA_INCHARGE: "Chromia Incharge",
   // The owner's own word for this person. Not "Sampling Operator": there is one
   // sampling login and it runs the whole module — the inventory, the intake and
   // all three dispatch transitions.

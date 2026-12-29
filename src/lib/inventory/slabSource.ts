@@ -12,10 +12,14 @@
 // changes: a bulk-upload or QC slab corrected by hand is shown and filtered
 // under "Entered or corrected by hand", never under "Bulk upload" or "From QC"
 // (owner, 26 Oct 2026, for the QC slabs: "Yes please").
-// "Corrected by hand" = a field of it was changed by a person: one of the two
-// HAND_CORRECTIONS events (the intake form's correction, or the Edit button in
-// the Finished Goods slab panel). A save on the form that changed nothing but
-// carried a design/batch approval, or only added a photo, is not a correction.
+// "Corrected by hand" = a person worked on it: ANYTHING the slab intake form
+// saved against it (a field corrected, a defect photo added, a design/batch
+// approval — owner, 27 Oct 2026: "everything that goes through slab intake
+// form, correction or addition, should come under entered or corrected by
+// hand"), or the Edit button in the Finished Goods slab panel. Until then a
+// save that only added a photo or carried an approval left the slab under
+// "Bulk upload" or "From QC". It reads the slab's own event history, which is
+// append-only, so a slab once filed by hand stays there.
 //
 // PURE: no imports, so node --test loads it bare (tests/fgSourceByHand.test.ts).
 
@@ -26,10 +30,12 @@ export const HAND_EDIT_SOURCE = "Slab intake form";
  *  (api/inventory/slab/edit imports it). */
 export const ADMIN_EDIT_SOURCE = "Admin edit";
 
-/** The SlabEvents that are a person correcting a field of the slab, as
- *  (kind, source) pairs — a Prisma `OR` over SlabEvent as it stands. */
-export const HAND_CORRECTIONS: ReadonlyArray<{ kind: string; source: string }> = [
-  { kind: "manual_correction", source: HAND_EDIT_SOURCE },
+/** The SlabEvents that are a person working on the slab by hand — a Prisma
+ *  `OR` over SlabEvent as it stands: every event the intake form wrote (any
+ *  kind), and the panel's Edit button (kind "edit" only: its source names other
+ *  admin actions too). */
+export const HAND_CORRECTIONS: ReadonlyArray<{ kind?: string; source: string }> = [
+  { source: HAND_EDIT_SOURCE },
   { kind: "edit", source: ADMIN_EDIT_SOURCE },
 ];
 
@@ -74,7 +80,7 @@ export function sourceFilterWhere(v: string): Record<string, unknown> | null {
 export function sourceFilterSql(v: string, ph: (value: unknown) => string): string | null {
   const byHand = () =>
     `EXISTS (SELECT 1 FROM fg_slab_event e WHERE e.slab_number = fg_finished_slab.slab_number AND (${
-      HAND_CORRECTIONS.map((c) => `(e.kind = ${ph(c.kind)} AND e.source = ${ph(c.source)})`).join(" OR ")}))`;
+      HAND_CORRECTIONS.map((c) => (c.kind ? `(e.kind = ${ph(c.kind)} AND e.source = ${ph(c.source)})` : `(e.source = ${ph(c.source)})`)).join(" OR ")}))`;
   if (v === "MANUAL_ENTRY") return `(source::text = 'MANUAL_ENTRY' OR (source::text IN ('BULK_UPLOAD', 'QC_AUTOLINK') AND ${byHand()}))`;
   if (v === "BULK_UPLOAD" || v === "QC_AUTOLINK") return `(source::text = '${v}' AND NOT ${byHand()})`;
   return null;

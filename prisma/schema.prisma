@@ -1638,6 +1638,7 @@ enum SlabStatus {
   RETURNED
   CTS // cut to size - committed to cutting, still physically in stock
   CHROMIA // taken into the Chromia printing module - applied by its intake, not by hand
+  NOT_FOUND // the main ERP's stock count sets it, never by hand; nothing here does (0019)
 }
 
 enum SlabSource {
@@ -1786,6 +1787,59 @@ model SalesHiddenDesign {
 
 /// One row per canonical design: the owner's item code (answer 20) and the
 /// shade the planning queue sequences by (answer 13). scripts/0079.
+// THE FINISHED GOODS SECTION'S OWN TABLES (0019, 29 Dec 2026): the invoice
+// attached to a dispatch, and the polishing entries its Polishing report reads.
+model DispatchInvoice {
+  id           String   @id
+  pi           String?  @map("pi")
+  customer     String?  @map("customer")
+  filename     String   @map("filename")
+  mime         String   @map("mime")
+  data         Bytes?   @map("data")
+  /// The main ERP's R2 key; always null here (src/lib/fileStore/store.ts).
+  dataR2Key    String?  @map("data_r2_key")
+  /// The file's SHA-256, 64 lower-case hex .
+  dataSha256   String?  @map("data_sha256")
+  slabNumbers  Float[]  @map("slab_numbers")
+  dispatchedBy String?  @map("dispatched_by")
+  at           DateTime @default(now()) @map("at") @db.Timestamptz(6)
+
+  @@map("fg_dispatch_invoice")
+}
+
+model PolishEntry {
+  id              String    @id @default(cuid())
+  airtableId      String    @unique
+  slabNumber      Float?    @map("slab_number")
+  batchNumber     String?   @map("batch_number")
+  calliberator    String?   @map("calliberator")
+  design          String?   @map("design")
+  created         DateTime? @map("created")
+  polishingStatus String?   @map("polishing_status")
+  slabThickness   String?   @map("slab_thickness")
+  polishSide      String?   @map("polish_side")
+  thickness1Mm    Float?    @map("thickness_1_mm")
+  thickness2Mm    Float?    @map("thickness_2_mm")
+  thickness3Mm    Float?    @map("thickness_3_mm")
+  thickness4Mm    Float?    @map("thickness_4_mm")
+  sku             String?   @map("sku")
+  barcode         Json?     @map("barcode")
+  barcodeApiLink  Json?     @map("barcode_api_link")
+  remarks         String?   @map("remarks")
+  polishQcIds     String[]  @default([]) @map("polish_qc")
+  slabPhoto       Json?     @map("slab_photo")
+  importedAt      DateTime  @default(now()) @map("imported_at")
+  syncedAt        DateTime  @updatedAt @map("synced_at")
+  batchKey        String?   @map("batch_key")
+  enteredById     String?   @map("entered_by_user_id") // who created this row in the ERP (operator self-edit)
+
+  @@index([batchKey])
+  @@index([importedAt])
+  @@index([created])
+  @@index([slabNumber])
+  @@map("polish_entry")
+}
+
 model CommercialDesignCode {
   design         String   @id
   code           String?  @unique

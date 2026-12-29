@@ -4,9 +4,9 @@
 // every department. The standalone app has one: the Chromia login's, which is
 // copied here exactly as production draws it — the same rows, icons, labels,
 // order and section headings (Production, Recalibration, Reports, Setup,
-// Attendance, Inventory). Only the rows that need another ERP module are gone
-// (Finished Goods at /inventory, Month Incentive at /scoreboard/incentive);
-// Slab Intake stays, because the local finished-goods slice it writes to came
+// Attendance, Inventory). Only the row that needs another ERP module is gone
+// (Month Incentive at /scoreboard/incentive). Finished Goods (/inventory) came
+// across on 29 Dec 2026 for the Chromia Incharge; Slab Intake stays, because the local finished-goods slice it writes to came
 // across with it. NAV_ICON and the types are the ERP's, unchanged, so Nav.tsx
 // and MobileNav.tsx are copied as they were.
 
@@ -111,7 +111,10 @@ const sections = (...blocks: NavBlock[][]): NavModel => ({ kind: "sections", blo
 /** The Chromia login's sidebar — the `role === "CHROMIA"` arm of the ERP's
  *  navSections(), with Slab Intake shown (the ERP shows it to the named intake
  *  people; the local user is one). */
-export function chromiaNav(): NavModel {
+/** `inventory`: this login has Finished Goods (accessRules canSeeInventoryModule,
+ *  asked by Shell) — the Chromia Incharge and the local admin, never the Chromia
+ *  operator. False unless said, so a caller that forgets it hides the row. */
+export function chromiaNav({ inventory = false }: { inventory?: boolean } = {}): NavModel {
   return sections(
     section("Production", CHROMIA_ITEMS.filter((t) => ["/chromia/dashboard", "/chromia/operator", "/chromia/slabs", "/chromia/stockyard", "/chromia/dispatch", "/chromia/approved"].includes(t.href))),
     // Trimming, Recalibration, Recalibration Tracking — in that order (7 Nov 2026; renamed from "Recal. Tracking" 21 Dec 2026).
@@ -121,7 +124,10 @@ export function chromiaNav(): NavModel {
     section("Attendance", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/attendance")),
     section("Daily Activities", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/daily-activities")),
     section("Orders", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/orders")),
-    section("Inventory", [{ href: "/slab-intake", icon: I.entry, label: "Slab Intake" }]),
+    section("Inventory", [
+      ...(inventory ? [{ href: "/inventory", icon: I.box, label: "Finished Goods", exact: true }] : []),
+      { href: "/slab-intake", icon: I.entry, label: "Slab Intake" },
+    ]),
   );
 }
 

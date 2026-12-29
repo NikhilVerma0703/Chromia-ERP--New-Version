@@ -34,13 +34,15 @@
 // the line's name. Deployed without it, the 21 leave Salesforce on the next
 // stock push.
 //
-// Import-free apart from displayBatch, the design resolver and the colour
-// chart (all three import-free themselves), so `node --test` reaches it — same
-// reason lib/roles.ts and preventiveMaintenanceShared.ts are split out.
+// Import-free apart from displayBatch, the design resolver, the colour chart
+// and the placeholder-design test (all import-free themselves, or nearly:
+// intakeRules reads grading's transition table), so `node --test` reaches it —
+// same reason lib/roles.ts and preventiveMaintenanceShared.ts are split out.
 // Relative .ts imports for the same reason.
 import { displayBatch } from "../batchDisplay.ts";
 import { buildDesignResolver, foldName } from "./designSuggest.ts";
 import { CATALOGUE_COLOURS } from "../catalogue/colours.ts";
+import { designIsPlaceholder } from "./intakeRules.ts";
 
 /** What a slab with no design at all is filed under, on both sides. */
 export const NO_DESIGN = "(no design)";
@@ -105,6 +107,97 @@ export function approvalsCarried(
     out.push({ design: canonical, batch: r.batch, approvedBy: `carried from "${from}" at merge${by ? ` by ${by}` : ""}` });
   }
   return out;
+}
+
+/** A stock row the batch design fix changed: its design and batch number
+ *  before the change and after it. */
+export interface MovedStock {
+  slabNumber: number;
+  from: { design: string | null; batch: string | null };
+  to: { design: string | null; batch: string | null };
+}
+
+/**
+ * THE APPROVALS A BATCH DESIGN FIX CARRIES (code review 27 Oct 2026, E2E-61;
+ * the owner chose to carry them).
+ *
+ * The fix changes the design on stock rows, so the rows land in another
+ * (design, batch) pair. Approval is keyed on the pair, so a
+ * batch Sales had approved under "Calacata Gold" became "Calacatta Gold /
+ * 1426", awaiting approval: its slabs were hidden from every login but an
+ * administrator, and a FINAL packing list holding them could no longer be
+ * dispatched, held or packed. The slab intake form approves the pair it
+ * writes; the fix did not.
+ *
+ * A pair is approved here only when the pair the rows LEFT was approved — the
+ * same stock, which Sales had already cleared — and the pair they land in is
+ * awaiting approval. A pair that was itself pending stays pending, a design an
+ * administrator hid stays hidden, and a placeholder design is never approved
+ * (the intake form's rule). The old pair's approval is left as it is: this
+ * copies, never moves. One entry per new pair, with the slabs that carried it
+ * and the pair it came from, for the audit lines.
+ *
+ * NEVER ACROSS BATCHES (review of the fix, 27 Oct 2026). Approval is per
+ * (design, batch), so approving the batch a slab was MOVED into approves every
+ * slab of that batch — ones Sales never reviewed, and any QC'd into it later —
+ * as a side effect of an incharge's data correction, when approving is an
+ * administrator's decision (api/inventory/approve). A design fix re-labels the
+ * same batch Sales cleared; a move into a pending batch is the gate working,
+ * so the wrong-batch move only says so (pairsAwaitingApproval below).
+ */
+export function approvalsForMovedStock(
+  moves: ReadonlyArray<MovedStock>,
+  book: ApprovalBook,
+): Array<{ key: ApprovalKey; from: ApprovalKey; slabs: number[] }> {
+  const out = new Map<string, { key: ApprovalKey; from: ApprovalKey; slabs: number[] }>();
+  for (const m of moves) {
+    if (designIsPlaceholder(m.to.design)) continue;
+    const from = slabApprovalKey(book.resolve, m.from.design, m.from.batch);
+    const key = slabApprovalKey(book.resolve, m.to.design, m.to.batch);
+    const k = approvalKeyString(key);
+    if (k === approvalKeyString(from)) continue;
+    if (key.batch !== from.batch) continue;
+    if (book.stateOf(from) !== "approved" || book.stateOf(key) !== "pending") continue;
+    const hit = out.get(k);
+    if (hit) hit.slabs.push(m.slabNumber);
+    else out.set(k, { key, from, slabs: [m.slabNumber] });
+  }
+  return [...out.values()];
+}
+
+/**
+ * THE PAIRS AWAITING SALES APPROVAL among the given stock rows (as they read
+ * now), one entry per pair with its slabs. What the wrong-batch move tells the
+ * person when the slabs it moved landed in a batch Sales has not approved:
+ * they are hidden from every login but an administrator until it is (code
+ * review 27 Oct 2026, E2E-61 — the move carries no approval). A hidden design
+ * is not "awaiting", so it is not listed.
+ */
+export function pairsAwaitingApproval(
+  rows: ReadonlyArray<{ slabNumber: number; design: string | null; batch: string | null }>,
+  book: ApprovalBook,
+): Array<{ key: ApprovalKey; slabs: number[] }> {
+  const out = new Map<string, { key: ApprovalKey; slabs: number[] }>();
+  for (const r of rows) {
+    const key = slabApprovalKey(book.resolve, r.design, r.batch);
+    if (book.stateOf(key) !== "pending") continue;
+    const k = approvalKeyString(key);
+    const hit = out.get(k);
+    if (hit) hit.slabs.push(r.slabNumber);
+    else out.set(k, { key, slabs: [r.slabNumber] });
+  }
+  return [...out.values()].map((p) => ({ key: p.key, slabs: [...p.slabs].sort((a, b) => a - b) }));
+}
+
+/** The line added to a move's message for pairsAwaitingApproval's answer. */
+export function awaitingApprovalNote(pairs: ReadonlyArray<{ key: ApprovalKey; slabs: number[] }>): string {
+  if (!pairs.length) return "";
+  const one = (p: { key: ApprovalKey; slabs: number[] }) => {
+    const shown = p.slabs.slice(0, 5).join(", ");
+    const more = p.slabs.length > 5 ? ` and ${p.slabs.length - 5} more` : "";
+    return `slab ${shown}${more} now sit${p.slabs.length === 1 ? "s" : ""} in ${p.key.design} / ${p.key.batch}, which awaits Sales approval`;
+  };
+  return ` Note: ${pairs.map(one).join("; ")} — hidden from every login but an administrator until an administrator approves it.`;
 }
 
 /**

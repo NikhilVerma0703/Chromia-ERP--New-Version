@@ -9,11 +9,13 @@ import { Prisma, type SlabStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   canonicalGrade, slabBlocksDispatch, dispatchCut, SAMPLE_GRADE, CUT_TO_SIZE_GRADE, CUT_GRADES, CUT_MARKS,
-  TRANSITIONS, DEFAULT_RESERVATION_DAYS, holdOwnersFor, holdOwnershipRefusal, clearsHold, packedLabelIsHold,
-  type StatusAction, type DispatchOwnership, type PackedOnListLike,
+  TRANSITIONS, DEFAULT_RESERVATION_DAYS, holdOwnersFor, holdOwnershipRefusal, clearsHold, dispatchLabels, packedLabelIsHold, packedOnListRefusal,
+  type StatusAction, type DispatchOwnership, type PackedOnListLike, type PackEntryLike,
 } from "./grading";
 import { canonThickness } from "@/lib/thickness";
+import { finishOrDefault } from "@/lib/inventory/finish";
 import { qcSlabsToReproject, isPlaceholderQc, type StockCarry } from "@/lib/slabFixRules";
+import { approvalBook, approvalKey, approvalsForMovedStock, pairsAwaitingApproval, type ApprovalBook, type MovedStock } from "@/lib/inventory/approvalKey";
 
 export { DEFAULT_RESERVATION_DAYS, type StatusAction } from "./grading";
 
@@ -152,13 +154,13 @@ export async function autolinkFinishedSlabFromQc(
     batchKey: qc.batchKey ?? null,
     barcode: barcodeStr(qc.barcode),
     qcInspector: qc.inspector ?? null,
-    polishType: qc.polishType ?? null,
+    polishType: finishOrDefault(qc.polishType), // no finish on the QC row = Polish (scripts/0149)
     bayNumber: qc.bay ?? null,                 // QC assigns the bay
     lastQcAt: qc.createdTime ?? qc.importedAt ?? new Date(),
     frameNumber: null, // location clears on (re-)QC; dispatch re-assigns it
   };
   if (opts.bay !== undefined) qcFields.bayNumber = opts.bay ?? null;         // explicit override wins
-  if (opts.polishType !== undefined) qcFields.polishType = opts.polishType ?? null;
+  if (opts.polishType !== undefined) qcFields.polishType = finishOrDefault(opts.polishType);
 
   const existing = await db.finishedSlab.findUnique({ where: { slabNumber }, select: { id: true, frameNumber: true, bayNumber: true, status: true } });
   // A slab that is no longer plain stock is never relocated by a QC write,
@@ -279,17 +281,26 @@ export async function autolinkFinishedSlabFromQc(
  * from whatever QC data remains for it; if none remains, removes the now-phantom
  * auto-linked row (only when it's plain AVAILABLE stock with no PI/reservation —
  * otherwise it's kept and the audit trail records that QC data is gone).
+ *
+ * `keepStock`: the /batch Delete keeps the stock row in every case and logs
+ * qc_unlinked instead (code review 27 Oct 2026, E2E-62; the owner's choice).
+ * Removing it took its event history, frame, moved bay, notes and stock age
+ * with it, and the Delete's Undo could only mint a fresh row in its place. The
+ * /tables admin delete and a QC slab-number change still remove it.
  */
 export async function relinkFinishedSlabAfterNumberChange(
   oldSlabNumber: number | null | undefined,
-  by?: string | null
+  by?: string | null,
+  opts: { keepStock?: boolean } = {},
 ): Promise<void> {
   if (oldSlabNumber == null || !Number.isInteger(oldSlabNumber)) return;
   const qc = await db.polishQc.findFirst({ where: { slabNumber: oldSlabNumber }, select: { id: true } });
   if (qc) { await autolinkFinishedSlabFromQc(oldSlabNumber, { by }); return; }
   const fg = await db.finishedSlab.findUnique({ where: { slabNumber: oldSlabNumber } });
   if (!fg) return;
-  if (fg.source === "QC_AUTOLINK" && fg.status === "AVAILABLE" && !fg.reservedForPi) {
+  if (opts.keepStock === true) {
+    await writeSlabEvent(oldSlabNumber, "qc_unlinked", { by, newValue: "Polish QC row deleted on /batch; no QC row remains for this slab — stock row kept", source: "Batch slab delete" });
+  } else if (fg.source === "QC_AUTOLINK" && fg.status === "AVAILABLE" && !fg.reservedForPi) {
     await db.$transaction([
       db.slabEvent.deleteMany({ where: { slabNumber: oldSlabNumber } }),
       db.finishedSlab.delete({ where: { slabNumber: oldSlabNumber } }),
@@ -318,7 +329,9 @@ export async function relinkFinishedSlabAfterNumberChange(
  * latest QC row is now an "Add all missing" placeholder, which would only blank
  * the grade, inspector and polish type of a real stock row. Otherwise it is
  * relink's rule: re-projected from the latest QC row left, or, when none is
- * left, removed if it is plain QC-made AVAILABLE stock held for no PI.
+ * left, removed if it is plain QC-made AVAILABLE stock held for no PI — except
+ * for the Delete (`keepStock: true`), which keeps it and logs qc_unlinked
+ * (code review 27 Oct 2026, E2E-62).
  *
  * NEVER A RELOCATION. These are corrections to existing records, not a QC pass:
  * autolink is called without `relocate`, so a slab that already has a stock
@@ -334,14 +347,15 @@ export async function relinkFinishedSlabAfterNumberChange(
 export async function reprojectFinishedSlabs(
   slabNumbers: Iterable<unknown>,
   by?: string | null,
-  opts: { create?: boolean } = {},
+  opts: { create?: boolean; keepStock?: boolean } = {},
 ): Promise<number[]> {
   const queue = qcSlabsToReproject(slabNumbers);
   const one = opts.create === true ? relinkFinishedSlabAfterNumberChange : reprojectExistingFinishedSlab;
+  const keep = { keepStock: opts.keepStock === true };
   const failed: number[] = [];
   const worker = async () => {
     for (let s = queue.shift(); s !== undefined; s = queue.shift()) {
-      try { await one(s, by ?? null); }
+      try { await one(s, by ?? null, keep); }
       catch (e) { failed.push(s); console.error("[inventory] finished goods not re-projected for slab", s, e); }
     }
   };
@@ -351,7 +365,7 @@ export async function reprojectFinishedSlabs(
 
 /** reprojectFinishedSlabs for one slab that is to get no NEW stock row: only
  *  a slab that has one, and never from a placeholder (see above). */
-async function reprojectExistingFinishedSlab(sn: number, by: string | null): Promise<void> {
+async function reprojectExistingFinishedSlab(sn: number, by: string | null, keep: { keepStock?: boolean } = {}): Promise<void> {
   const fg = await db.finishedSlab.findUnique({ where: { slabNumber: sn }, select: { slabNumber: true } });
   if (!fg) return;
   // The row autolink would project from — the same order it reads in.
@@ -361,7 +375,7 @@ async function reprojectExistingFinishedSlab(sn: number, by: string | null): Pro
     select: { remarks: true },
   });
   if (qc && isPlaceholderQc(qc.remarks)) return;
-  await relinkFinishedSlabAfterNumberChange(sn, by);
+  await relinkFinishedSlabAfterNumberChange(sn, by, keep);
 }
 
 /**
@@ -378,15 +392,39 @@ async function reprojectExistingFinishedSlab(sn: number, by: string | null): Pro
  *
  * Best-effort, four at a time, failures returned for reprojectNote — the same
  * contract as reprojectFinishedSlabs.
+ *
+ * `carryApproval` (the batch design fix, not its Undo, and NOT the
+ * wrong-batch move): the rows changed take their Sales approval into the pair
+ * they land in — carrySalesApproval below (code review 27 Oct 2026, E2E-61).
+ * Their design and batch are read first, in one query, so the pair they left
+ * is known.
  */
-export async function carryQcCorrections(carries: readonly StockCarry[], by: string | null, source: string): Promise<number[]> {
+export async function carryQcCorrections(
+  carries: readonly StockCarry[], by: string | null, source: string,
+  opts: { carryApproval?: boolean } = {},
+): Promise<number[]> {
   const queue = [...carries];
   const failed = new Set<number>();
+  const before = new Map<number, { design: string | null; batchNumber: string | null }>();
+  if (opts.carryApproval === true && queue.length) {
+    const rows: any[] = await db.finishedSlab.findMany({
+      where: { slabNumber: { in: [...new Set(queue.map((c) => c.slabNumber))] } },
+      select: { slabNumber: true, design: true, batchNumber: true },
+    }).catch(() => []);
+    for (const r of rows) before.set(r.slabNumber, { design: r.design ?? null, batchNumber: r.batchNumber ?? null });
+  }
+  const moved: MovedStock[] = [];
   const worker = async () => {
     for (let c = queue.shift(); c !== undefined; c = queue.shift()) {
       try {
         const n = await db.finishedSlab.updateMany({ where: { ...c.where, slabNumber: c.slabNumber }, data: c.data });
         if (n.count > 0) await writeSlabEvent(c.slabNumber, "qc_update", { field: c.field, oldValue: c.from, newValue: c.to, by, source });
+        const was = before.get(c.slabNumber);
+        if (n.count > 0 && was) moved.push({
+          slabNumber: c.slabNumber,
+          from: { design: was.design, batch: was.batchNumber },
+          to: { design: "design" in c.data ? c.data.design : was.design, batch: "batchNumber" in c.data ? c.data.batchNumber : was.batchNumber },
+        });
       } catch (e) {
         failed.add(c.slabNumber);
         console.error("[inventory] finished goods", c.field, "not carried for slab", c.slabNumber, e);
@@ -394,7 +432,77 @@ export async function carryQcCorrections(carries: readonly StockCarry[], by: str
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+  if (moved.length) await carrySalesApproval(moved, by, source);
   return [...failed].sort((a, b) => a - b);
+}
+
+/** The gate's approval book for the given batches (their key half, as the
+ *  gate files them): a pair's approval is a row of its own batch. */
+async function readApprovalBook(batches: string[]): Promise<ApprovalBook> {
+  const [aliases, approved, hidden] = await Promise.all([
+    db.designAlias.findMany({ select: { variant: true, canonical: true } }) as Promise<{ variant: string; canonical: string }[]>,
+    db.salesApprovedBatch.findMany({ where: { batch: { in: batches } }, select: { design: true, batch: true } }),
+    db.salesHiddenDesign.findMany({ where: { batch: "" }, select: { design: true } }),
+  ]);
+  return approvalBook({ aliases, approved, hidden });
+}
+
+/**
+ * THE SALES APPROVAL GOES WITH THE STOCK (code review 27 Oct 2026, E2E-61; the
+ * owner's choice). A batch design fix puts stock rows in another (design,
+ * batch) pair — the same batch under a new design; when the pair they left was
+ * approved and the new one awaits approval, the new one is approved, as the
+ * slab intake form approves the pair it saves — otherwise the slabs vanish
+ * from every login but an administrator's and a FINAL packing list holding
+ * them cannot be dispatched (lib/inventory/approvalKey approvalsForMovedStock says exactly
+ * when; never across batches, so the wrong-batch move does not pass
+ * `carryApproval`). Read through the gate's own approvalBook, so the key
+ * written is the key the gate looks up. The old pair keeps its approval, and
+ * the fix's Undo changes no approval at all. Each slab whose pair was approved gets a
+ * sales_approved event naming both pairs.
+ *
+ * Best-effort: the fix stands either way, and an administrator can still tick
+ * the pair by hand.
+ */
+async function carrySalesApproval(moved: readonly MovedStock[], by: string | null, source: string): Promise<void> {
+  try {
+    // Only the batches in play.
+    const batches = [...new Set(moved.flatMap((m) => [approvalKey(null, m.from.batch).batch, approvalKey(null, m.to.batch).batch]))];
+    const carry = approvalsForMovedStock(moved, await readApprovalBook(batches));
+    if (!carry.length) return;
+    await db.salesApprovedBatch.createMany({
+      data: carry.map((a) => ({ design: a.key.design, batch: a.key.batch, approvedBy: `${by ?? source} (${source}, carried from ${a.from.design} / ${a.from.batch})` })),
+      skipDuplicates: true,
+    });
+    for (const a of carry) for (const sn of a.slabs) {
+      await writeSlabEvent(sn, "sales_approved", { field: "design/batch", oldValue: `${a.from.design} / ${a.from.batch}`, newValue: `${a.key.design} / ${a.key.batch}`, by, source });
+    }
+  } catch (e) {
+    console.error("[inventory] Sales approval not carried after", source, e);
+  }
+}
+
+/**
+ * The (design, batch) pairs awaiting Sales approval that these slabs' stock
+ * rows now sit in — what the wrong-batch move reports after it carried the
+ * batch (code review 27 Oct 2026, E2E-61: the move carries no approval, since
+ * approving the batch moved into would approve every slab of it). Read through
+ * the gate's own approvalBook. Best-effort: a failed read reports nothing.
+ */
+export async function stockAwaitingApproval(slabNumbers: readonly number[]): Promise<ReturnType<typeof pairsAwaitingApproval>> {
+  if (!slabNumbers.length) return [];
+  try {
+    const rows: { slabNumber: number; design: string | null; batchNumber: string | null }[] = await db.finishedSlab.findMany({
+      where: { slabNumber: { in: [...new Set(slabNumbers)] } },
+      select: { slabNumber: true, design: true, batchNumber: true },
+    });
+    if (!rows.length) return [];
+    const book = await readApprovalBook([...new Set(rows.map((r) => approvalKey(null, r.batchNumber).batch))]);
+    return pairsAwaitingApproval(rows.map((r) => ({ slabNumber: r.slabNumber, design: r.design ?? null, batch: r.batchNumber ?? null })), book);
+  } catch (e) {
+    console.error("[inventory] Sales approval state not read for moved slabs", e);
+    return [];
+  }
 }
 
 /** Canonical design for a raw design name, via the DesignAlias merge table.
@@ -697,6 +805,8 @@ async function recordCutMark(sn: number, by?: string | null, source?: string | n
 /** Who may take a PACKED slab is asked of the packing list that packed it; when
  *  that list cannot be read, the slab is refused rather than guessed at. */
 const PACKING_LIST_UNREADABLE = "could not read which packing list it is packed on — not dispatched; try again";
+/** The same, for a release or cts on the Finished Goods page (E2E-32). */
+const PACKING_LIST_UNREADABLE_HERE = "could not read which packing list it is packed on — left as it is; try again";
 
 /**
  * Which status the slab went PACKED from, as its latest entry into PACKED
@@ -706,7 +816,7 @@ const PACKING_LIST_UNREADABLE = "could not read which packing list it is packed 
  * known", which the dispatch rule counts as a hold. Asked only of a PACKED slab
  * whose PI is not the dispatcher's, i.e. one about to be refused.
  */
-async function packedFrom(sn: number): Promise<string | null> {
+export async function packedFrom(sn: number): Promise<string | null> {
   try {
     const ev = await db.slabEvent.findFirst({
       where: { slabNumber: sn, field: "status", newValue: { startsWith: "PACKED" } },
@@ -716,6 +826,28 @@ async function packedFrom(sn: number): Promise<string | null> {
     return (ev?.oldValue as string | null | undefined) ?? null;
   } catch (e) {
     console.error("[inventory] slab", sn, "— could not read what it was packed from; its PI counts as a hold:", e);
+    return null;
+  }
+}
+
+/**
+ * The slab's latest entry into PACKED — its source and time — as the same
+ * fg_slab_event read as packedFrom finds it. Asked only of a PACKED slab a
+ * packing list still names, on a Finished Goods release or cts
+ * (grading.packedOutsideTheListSince). null when none is found or the read
+ * fails, which keeps the list's claim: the release is refused, never let
+ * through on a guess.
+ */
+async function latestPackEntry(sn: number): Promise<PackEntryLike | null> {
+  try {
+    const ev = await db.slabEvent.findFirst({
+      where: { slabNumber: sn, field: "status", newValue: { startsWith: "PACKED" } },
+      orderBy: { at: "desc" },
+      select: { source: true, at: true },
+    });
+    return ev ? { source: (ev.source as string | null | undefined) ?? null, at: (ev.at as Date | string | null | undefined) ?? null } : null;
+  } catch (e) {
+    console.error("[inventory] slab", sn, "— could not read who packed it last; the packing list's claim stands:", e);
     return null;
   }
 }
@@ -933,6 +1065,28 @@ export async function changeSlabStatus(
       const foreign = holdOwnershipRefusal(action, slab, owners, ctx);
       if (foreign) { res.skipped.push({ slab: sn, reason: foreign }); continue; }
     }
+    // A PACKED slab a commercial packing list still names is not released or
+    // marked CTS out of its crate (code review 27 Oct 2026, E2E-32;
+    // grading.packedOnListRefusal). Asked at this read, and only when the
+    // caller passes the list — the Finished Goods page does, the bridge's own
+    // unpack does not. A list that cannot be read leaves the slab as it is.
+    //
+    // Not a stale claim, though (review of E2E-32): a slab released here and
+    // then reserved and packed here for another PI is that PI's pack, and
+    // its release goes ahead as it always did. Told apart by the slab's latest
+    // entry into PACKED (latestPackEntry); not known = the refusal stands.
+    if ((action === "release" || action === "cts") && opts.packedOn && String(slab.status) === "PACKED") {
+      let why: string | null;
+      try {
+        const list = await opts.packedOn(sn);
+        why = packedOnListRefusal(action, slab.status, list, list ? await latestPackEntry(sn) : null);
+      }
+      catch (e) {
+        console.error("[inventory] slab", sn, "— packing list not read:", e);
+        why = PACKING_LIST_UNREADABLE_HERE;
+      }
+      if (why) { res.skipped.push({ slab: sn, reason: why }); continue; }
+    }
 
     const data: Record<string, unknown> = { status: t.to };
     if (action === "reserve") {
@@ -952,8 +1106,13 @@ export async function changeSlabStatus(
       data.reservedForPi = null; data.customer = null;
       data.reservedAt = null; data.reservationExpiresAt = null;
     }
-    if (action === "dispatch" && opts.pi !== undefined && opts.pi !== null) data.reservedForPi = opts.pi;
-    if (action === "dispatch" && opts.customer !== undefined && opts.customer !== null) data.customer = opts.customer;
+    // The PI and customer a dispatch writes (grading.dispatchLabels): typed ones
+    // as always; from CHROMIA, which is never a hold, a leftover is cleared
+    // rather than shipped under.
+    const labels: { pi?: string | null; customer?: string | null } =
+      action === "dispatch" ? dispatchLabels(slab.status, { pi: opts.pi, customer: opts.customer }) : {};
+    if ("pi" in labels) data.reservedForPi = labels.pi;
+    if ("customer" in labels) data.customer = labels.customer;
     if (action === "dispatch") { data.reservationExpiresAt = null; }
 
     // guarded write: only flips if the status is still one we validated against
@@ -1032,10 +1191,11 @@ export async function changeSlabStatus(
     if (action === "dispatch" || (action === "pack" && dropsHold)) guard.status = slab.status as SlabStatus;
     const n = await db.finishedSlab.updateMany({ where: guard, data });
     if (n.count === 0) { res.skipped.push({ slab: sn, reason: "changed concurrently — retry" }); continue; }
-    const effectivePi = opts.pi ?? slab.reservedForPi;
+    const effectivePi = "pi" in labels ? labels.pi : slab.reservedForPi;
+    const leftoverPi = action === "dispatch" && labels.pi === null && slab.reservedForPi ? `leftover PI ${slab.reservedForPi} cleared` : null;
     const detail =
       action === "reserve" ? [opts.pi ? `PI ${opts.pi}` : null, opts.customer, `${days}d hold`].filter(Boolean).join(" · ")
-      : action === "dispatch" ? ([effectivePi ? `PI ${effectivePi}` : null, opts.customer].filter(Boolean).join(" · ") || null)
+      : action === "dispatch" ? ([effectivePi ? `PI ${effectivePi}` : null, opts.customer, leftoverPi].filter(Boolean).join(" · ") || null)
       // The hold uncts/unchromia now clear (FG-5) goes in the trail, so the
       // PI that disappeared from the row is still findable in the history.
       : (action === "uncts" || action === "unchromia") && slab.reservedForPi ? `hold PI ${slab.reservedForPi} cleared`

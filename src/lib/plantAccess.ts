@@ -43,6 +43,10 @@ import { isSecondJob, rankOf, ROLE_RANK, SECOND_JOB_LABEL } from "./roles.ts";
  *  than on the shop-floor ladder. */
 export const PLANT_INCHARGE = "PLANT_INCHARGE";
 
+/** The Chromia Incharge (the main ERP's scripts/0215): tier INCHARGE over the
+ *  Chromia module only. No door into Robo (roboAudience below). */
+export const CHROMIA_INCHARGE = "CHROMIA_INCHARGE";
+
 /** The line's shared tablet logins. ROBO and CHROMIA are already named
  *  "Robo Operator" and "Chromia Operator" in ROLE_LABEL; this is that name
  *  taken at its word. */
@@ -109,7 +113,7 @@ export function plantTierOf(role?: string | null, branch?: string | null): Plant
   // because a caller that forgot would lock an admin out of a screen they are
   // meant to be able to repair.
   if (rankOf(r) >= ROLE_RANK.ADMIN) return "INCHARGE";
-  if (r === PLANT_INCHARGE) return "INCHARGE";
+  if (r === PLANT_INCHARGE || r === CHROMIA_INCHARGE) return "INCHARGE";
   if (PLANT_OPERATOR_ROLES.has(r)) return "OPERATOR";
   // TRANSITIONAL, exactly as in lib/chromia/tier.ts: logins created by the
   // retired department-style Chromia integration carry branch CHROMIA and a
@@ -154,6 +158,7 @@ export function plantTierOfUser(user: unknown): PlantTier | null {
  * to all sections and subsections".
  */
 export function roboAudience(role?: string | null, branch?: string | null): boolean {
+  if (String(role ?? "") === CHROMIA_INCHARGE) return false;
   return String(role ?? "") === "ROBO" || plantTierOf(role, branch) === "INCHARGE";
 }
 

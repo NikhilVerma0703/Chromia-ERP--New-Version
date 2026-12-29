@@ -118,6 +118,14 @@ export function isFinishedGoodsAdmin(user: unknown): boolean {
   return roleOf(user) === "ADMIN" || isFinishedGoodsIncharge(user);
 }
 
+/** Whether the Bay cell of the Slabs table is a list to pick from (owner, 29 Dec
+ *  2026: the Chromia Incharge's logins only; no other role's, not even an
+ *  admin's). It is about that cell alone: the pick is saved through
+ *  /api/inventory/location like "Move to bay", whose own gate is unchanged. */
+export function mayPickBay(user: unknown): boolean {
+  return isFinishedGoodsIncharge(user);
+}
+
 /**
  * The rule exactly as it stood before the view grant existed: Admin anywhere,
  * otherwise an OFFICE-branch login holding one of the module's roles.

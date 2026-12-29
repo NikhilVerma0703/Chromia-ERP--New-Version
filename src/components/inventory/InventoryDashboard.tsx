@@ -8,6 +8,8 @@ import { displayBatch } from "@/lib/batchDisplay";
 import { canonThickness } from "@/lib/thickness";
 import { NONE, filterParams, splitMulti } from "@/lib/inventory/filterValues";
 import { MultiSelect } from "./MultiSelect";
+import { BayCell } from "./BayCell";
+import { bayPickFailure, bayPickSentence, BAY_PICK_NO_ANSWER } from "@/lib/inventory/bayPick";
 // Which of the four flags below are on, decided in a module of its own so the
 // decision can be tested without rendering anything. See its header for why
 // readOnly removes controls rather than disabling them.
@@ -327,7 +329,7 @@ const fmtAt = (iso: string) => {
 /** STANDALONE: the main ERP's Slab Lookup page is not part of this app. */
 const SLAB_TIMELINE = false;
 
-export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: roleSummaryOnly = false, slabsOnly: roleSlabsOnly = false, readOnly: roleReadOnly = false, mayExport = false, qcRecords = false }: { admin?: boolean; summaryOnly?: boolean; slabsOnly?: boolean;
+export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: roleSummaryOnly = false, slabsOnly: roleSlabsOnly = false, readOnly: roleReadOnly = false, mayExport = false, qcRecords = false, pickBay: roleMayPickBay = false }: { admin?: boolean; summaryOnly?: boolean; slabsOnly?: boolean;
   /** This login may LOOK at finished goods and change nothing in it — the
    *  2026-09-14 view grant (users.fg_view), which chromia@ and gibin@ hold.
    *  The page sets it to `!canWriteInventory(user)`, the same rule the write
@@ -344,7 +346,10 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
   /** This login may open the production tables, where "Open QC record" leads —
    *  a real admin. The Chromia Incharge has this module as an admin has it and
    *  not those tables, so the link is not drawn for it. */
-  qcRecords?: boolean }) {
+  qcRecords?: boolean;
+  /** The Slabs table's Bay cell is a list this login picks from, saved as it is
+   *  picked — accessRules.mayPickBay: the Chromia Incharge's alone. */
+  pickBay?: boolean }) {
   // ADMIN preview: view the module exactly as a Sales or Commercial login would
   // Admin-only preview of the module as each role that can reach it sees it.
   // "office" is Finance/Accounts: everything except the admin-only controls.
@@ -358,6 +363,8 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
     { admin: isRealAdmin, summaryOnly: roleSummaryOnly, slabsOnly: roleSlabsOnly, readOnly: roleReadOnly },
     viewAs,
   );
+  // Not in a "View as" preview: those roles do not have it.
+  const pickBay = roleMayPickBay && admin && !readOnly;
   const [kpi, setKpi] = useState<Kpi | null>(null);
   const [rows, setRows] = useState<Slab[]>([]);
   const [showPending, setShowPending] = useState(false); // ADMIN: include unapproved stock everywhere
@@ -465,9 +472,17 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
   // not whatever is in the boxes now — the two differ the moment someone starts
   // typing a new search while the failed one is still on screen.
   const lastRun = useRef({ ...EMPTY });
+  // Bays picked in the table, and when each was saved: a list that was asked for
+  // before the save may still carry the old bay, and must not put it back.
+  const pickedBays = useRef(new Map<number, { bay: string | null; at: number }>());
+  const withPickedBays = (list: Slab[], askedAt: number): Slab[] => list.map((r) => {
+    const p = pickedBays.current.get(r.slabNumber);
+    return p && p.at >= askedAt ? { ...r, bayNumber: p.bay } : r;
+  });
   const run = (filters: typeof EMPTY) => {
     const seq = ++runSeq.current;
     const latest = () => seq === runSeq.current;
+    const askedAt = Date.now();
     setLoading(true);
     // NOTE: the selection is deliberately NOT cleared here — it is cleared only after an
     // action succeeds (applyMove / applyStatus) or when the user clears it themselves.
@@ -490,7 +505,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
         setWithheld(Number.isFinite(n) ? n : 0);
         const t = Number(r.headers.get("X-Total-Count"));
         setTotal(r.headers.has("X-Total-Count") && Number.isFinite(t) ? t : null);
-        const list: Slab[] = Array.isArray(d) ? d : [];
+        const list: Slab[] = withPickedBays(Array.isArray(d) ? d : [], askedAt);
         setLoadError(null);
         setRows(list);
         // keep the basket honest: refresh the data of any selected slab that this search
@@ -521,6 +536,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
     // The page belongs to the search on screen NOW: if another search starts before it arrives, it is dropped,
     // or the next page of the old search would be appended under the first page of the new one.
     const seq = runSeq.current;
+    const askedAt = Date.now();
     const p = filterParams(lastRun.current);
     if (showPendingRef.current) p.set("pending", "1");
     p.set("offset", String(rows.length));
@@ -531,7 +547,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
         if (seq !== runSeq.current) return;
         const t = Number(r.headers.get("X-Total-Count"));
         if (r.headers.has("X-Total-Count") && Number.isFinite(t)) setTotal(t);
-        const more: Slab[] = Array.isArray(d) ? d : [];
+        const more: Slab[] = withPickedBays(Array.isArray(d) ? d : [], askedAt);
         setLoadError(null);
         setRows((cur) => {
           const seen = new Set(cur.map((r) => r.slabNumber));
@@ -667,6 +683,26 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
   const selList = [...sel.values()].sort((a, b) => a.slabNumber - b.slabNumber);
   const MAX_ACTION_SLABS = 500;             // every action route caps at 500
   const tooMany = sel.size > MAX_ACTION_SLABS;
+
+  // One slab's bay, picked in the table (BayCell): the same address, the same
+  // record and the same audit trail as "Move to bay" below. The row, and the
+  // slab's copy in the basket, take the new bay where they stand.
+  const saveBay = useCallback(async (slab: number, bay: string | null): Promise<string | null> => {
+    let why: string | null;
+    try {
+      const r = await fetch("/api/inventory/location", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slabs: [slab], bay }) });
+      why = bayPickFailure(r.ok, await r.json().catch(() => null));
+    } catch { why = BAY_PICK_NO_ANSWER; }
+    if (why) { setMoveMsg(bayPickSentence(slab, why)); return why; }
+    setMoveMsg((m) => (m?.startsWith(`Slab ${slab}: `) ? null : m)); // an earlier failure of this slab is over
+    pickedBays.current.set(slab, { bay, at: Date.now() });
+    setRows((cur) => cur.map((r) => (r.slabNumber === slab ? { ...r, bayNumber: bay } : r)));
+    setSel((s) => { const r = s.get(slab); return r ? new Map(s).set(slab, { ...r, bayNumber: bay }) : s; });
+    // The cards change only when they are counting one bay.
+    if (kpiFilters.current.bay) loadKpi();
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const applyMove = async () => {
     if (sel.size === 0) return;
@@ -1560,7 +1596,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
                     {withheld > 0 && <span className="mt-1 block text-amber-700">{withheld === 1 ? "One slab matches" : `${withheld.toLocaleString("en-IN")} slabs match`} but {withheld === 1 ? "is" : "are"} held back — see below.</span>}
                   </td></tr>
                 ) : (
-                  <SlabRows rows={displayRows} sel={sel} onToggle={toggle} onOpen={openDetail} />
+                  <SlabRows rows={displayRows} sel={sel} onToggle={toggle} onOpen={openDetail} onPickBay={pickBay ? saveBay : undefined} />
                 )}
               </tbody>
             </table>
@@ -1812,8 +1848,9 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
  *  only the form strip; the rows still re-render whenever rows, the sort or
  *  the selection change, exactly as before. Markup is byte-for-byte what the
  *  inline map produced. */
-const SlabRows = memo(function SlabRows({ rows, sel, onToggle, onOpen }: {
+const SlabRows = memo(function SlabRows({ rows, sel, onToggle, onOpen, onPickBay }: {
   rows: Slab[]; sel: Map<number, Slab>; onToggle: (r: Slab) => void; onOpen: (n: number) => void;
+  onPickBay?: (slab: number, bay: string | null) => Promise<string | null>;
 }) {
   return (
     <>
@@ -1829,7 +1866,7 @@ const SlabRows = memo(function SlabRows({ rows, sel, onToggle, onOpen }: {
           <td className="px-3 py-2"><GradeCell grade={r.grade} mark={r.slabMark} /></td>
           <td className="px-3 py-2 max-w-[180px] truncate" title={(r.qualityIssue ?? []).join(", ")}>{r.qualityIssue?.length ? r.qualityIssue.join(", ") : "—"}</td>
           <td className="px-3 py-2">{r.polishType ?? "—"}</td>
-          <td className="px-3 py-2">{r.bayNumber ?? "—"}</td>
+          <td className="px-3 py-2">{onPickBay ? <BayCell slab={r.slabNumber} bay={r.bayNumber} onPick={onPickBay} /> : r.bayNumber ?? "—"}</td>
           <td className="px-3 py-2">{r.frameNumber ?? "—"}</td>
           <td className="px-3 py-2 text-right tabular-nums">{r.sqft || "—"}</td>
           <td className="px-3 py-2 text-right tabular-nums" title="Days in inventory">{r.ageDays ?? "—"}{r.ageDays != null ? "d" : ""}</td>

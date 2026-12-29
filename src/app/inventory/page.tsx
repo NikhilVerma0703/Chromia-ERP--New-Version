@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { canAccessInventory, canWriteInventory, isInventoryAdmin, mayExportSlabs, SUMMARY_ONLY_ROLES, SLABS_ONLY_ROLES } from "@/lib/inventory/access";
+import { canAccessInventory, canWriteInventory, isInventoryAdmin, mayExportSlabs, mayPickBay, SUMMARY_ONLY_ROLES, SLABS_ONLY_ROLES } from "@/lib/inventory/access";
 import { currentRole, currentUser } from "@/lib/rbac";
 import { InventoryDashboard } from "@/components/inventory/InventoryDashboard";
 
@@ -38,7 +38,7 @@ export default async function InventoryPage() {
   const mayExport = mayExportSlabs(await currentUser());
   return (
     <Shell>
-      <InventoryDashboard admin={admin} summaryOnly={summaryOnly} slabsOnly={slabsOnly} readOnly={readOnly} mayExport={mayExport} qcRecords={qcRecords} />
+      <InventoryDashboard admin={admin} summaryOnly={summaryOnly} slabsOnly={slabsOnly} readOnly={readOnly} mayExport={mayExport} qcRecords={qcRecords} pickBay={mayPickBay(await currentUser())} />
     </Shell>
   );
 }

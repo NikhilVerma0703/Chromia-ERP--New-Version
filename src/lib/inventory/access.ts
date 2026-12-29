@@ -29,6 +29,7 @@
 //
 import { currentUser } from "@/lib/rbac";
 import {
+  mayPickBay,
   INVENTORY_ROLES,
   SUMMARY_ONLY_ROLES,
   SLABS_ONLY_ROLES,
@@ -50,6 +51,7 @@ import {
 } from "./accessRules";
 
 export {
+  mayPickBay,
   INVENTORY_ROLES,
   SUMMARY_ONLY_ROLES,
   SLABS_ONLY_ROLES,

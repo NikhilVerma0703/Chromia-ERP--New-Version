@@ -21,6 +21,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 11 | Attendance: the three pale blue notes taken off (Daily Attendance, Leave Taken, Downloads) | Done |
 | 12 | Attendance: Clear inside a shift's Edit, for the In-Charge; the shift leaves the date and the later shifts close up, so one shift left is a plain single-shift day | Done |
 | 13 | Inventory → Finished Goods for the Chromia Incharge, as the main ERP's admin has it; closed to the Chromia operator | Done; in the main ERP from its first release of 30 Dec 2026 |
+| 14 | Finished Goods: the Chromia Incharge picks a slab's bay in the table, saved as it is picked | Done; in the main ERP from its first release of 30 Dec 2026 |
 
 ---
 
@@ -620,3 +621,42 @@ Saving, rights, the clock rules, leave, the registers' tables and the downloads.
   `/slab` (Commercial's basic form), Read Inventory kept shut, and `tests/chromiaInchargeFinishedGoods.test.ts`.
 - No database change and no change to either login there. `gibin.incharge@` has two jobs and sees the section while working
   as Chromia Incharge.
+
+### Change #14: the bay, picked in the Finished Goods table (29 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> In Inventory → Finished Good, the Chromia Incharge (Gibin, both logins) clicks a slab's Bay and picks Bay 1 to Bay 5 or
+> --No bay--. It saves at once: no Edit button, no Save button, no editing mode, no page refresh. It is the same bay the main
+> ERP's admin sees, never a separate value. Chromia operators cannot. No other column becomes editable.
+
+#### Implemented
+
+- **The cell.** `src/components/inventory/BayCell.tsx`: the bay reads as before, with a dotted line under it, and the
+  browser's own list lies over it. One press opens the list. A pick saves, with a small spinner and then a tick for two seconds.
+- **Who has it.** `mayPickBay` in `accessRules.ts`: the role `CHROMIA_INCHARGE` and no other, an admin included. Everyone
+  else sees the plain cell. It is off in a "View as" preview.
+- **The save.** `POST /api/inventory/location` with the one slab, the address "Move to bay" already used. It writes
+  `fg_finished_slab.bay_number` and a line in the slab's activity (old bay, new bay, who). No new table, column or route.
+- **If it fails,** the old bay comes back with "Not saved" and the reason. If no answer comes, it says "Not confirmed",
+  because the change may have landed.
+- **By keyboard,** an arrow or a letter on the closed list opens it. The browser would otherwise change the bay, and here save it.
+- A slab that leaves the bay being filtered on stays in the table until the next search.
+
+"Move to bay" and the slab panel's Edit are as they were, for the logins that had them.
+
+#### Files
+
+- New: `src/components/inventory/BayCell.tsx`, `src/lib/inventory/bayPick.ts`, `tests/chromia/bay-pick.test.ts`.
+- Changed: `InventoryDashboard.tsx`, `src/app/inventory/page.tsx`, `accessRules.ts`, `access.ts`.
+- No migration.
+
+#### Verified
+
+- Types clean, the production build succeeded, Vitest 824 of 824 (10 new), node tests 157 of 157.
+- In a real browser with real clicks and keys, on throwaway databases with made-up slabs, in this app and in the main ERP:
+  a pick, --No bay--, a slab with no bay, an older spelling (B-3), a refusal, a lost connection, and a second try.
+- In the main ERP copy the admin and both incharge logins read the same bay after every change, whoever made it. The Chromia
+  operator (also with a forged role cookie), the Robo operator, the Head Operator and the two-job login working as Robo
+  Incharge got 403.
+- Not tried with the real logins. This app's own database is separate from the company's, so a bay picked in it stays in it.

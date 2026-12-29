@@ -563,6 +563,51 @@ export function amendsSavedRow(
   });
 }
 
+/**
+ * CLEAR (CR-031, 29 Dec 2026): a shift saved back with nothing on it — no
+ * Line, no In-Time, no Out-Time — is the Plant In-Charge's Clear in the row's
+ * Edit. A saved shift saved like this is taken off its date instead of being
+ * kept as an empty row, which is the empty "Shift 1" above a "Shift 2" the
+ * owner asked never to see. Pure: the caller brings what was sent.
+ */
+export function clearsShift(next: { lines?: string | null; inTime?: unknown; outTime?: unknown }): boolean {
+  const text = (v: unknown) => String(v ?? "").trim();
+  return text(next.lines) === "" && text(next.inTime) === "" && text(next.outTime) === "";
+}
+
+/**
+ * After a shift is cleared, the operator's other shifts on the date close up
+ * behind it, in their order: shift 2 becomes shift 1, shift 3 becomes shift 2.
+ * The one shift left is then shift 1, which the register draws as a plain
+ * single-shift day with no "Shift" label. Returns the moves to make, in the
+ * order to make them: each lands on a number nothing holds by then, so the
+ * (date, operator, shift) key is never held twice on the way.
+ */
+export function closeUpShifts(remaining: readonly number[]): { from: number; to: number }[] {
+  return [...remaining].sort((a, b) => a - b)
+    .map((from, i) => ({ from, to: i + 1 }))
+    .filter((m) => m.from !== m.to);
+}
+
+/**
+ * Is the stored shift no longer the one a screen opened (CR-031)? Since a
+ * cleared shift closes the later ones up, a shift's number can name another
+ * shift by the time a screen opened earlier saves; the page sends the saved
+ * row it opened, and a row that is not that any more is refused rather than
+ * written over. Gone counts as changed. Lines are compared as the set they
+ * mean, times as text, empty and missing alike. Pure.
+ */
+export function shiftChangedSince(
+  stored: { lines?: string | null; inTime?: string | null; outTime?: string | null } | null | undefined,
+  opened: { lines?: unknown; inTime?: unknown; outTime?: unknown },
+): boolean {
+  if (!stored) return true;
+  const text = (v: unknown) => String(v ?? "").trim();
+  return parseLines(text(stored.lines)).join(",") !== parseLines(text(opened.lines)).join(",")
+    || text(stored.inTime) !== text(opened.inTime)
+    || text(stored.outTime) !== text(opened.outTime);
+}
+
 /** The hours away on a leave row, by the same rule. Both times empty is the
  *  whole day, which the register writes in words rather than as a number. */
 export function leaveLabel(fromTime: string | null | undefined, toTime: string | null | undefined): string {

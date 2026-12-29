@@ -417,15 +417,24 @@ export function AttendanceClient({ api, rights }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(night
           ? { date: night.date, operatorId: r.operatorId, shiftNo: night.shiftNo, lines: parseLines(night.lines), inTime: night.inTime, outTime: draft.outTime, outDate: date }
-          : { date, operatorId: r.operatorId, shiftNo: r.shiftNo, ...draft }),
+          /* A saved row says what it held when it was opened (CR-031), so a
+             shift that another screen changed or cleared since is refused. */
+          : { date, operatorId: r.operatorId, shiftNo: r.shiftNo, ...draft, ...(r.saved ? { was: { lines: r.lines, inTime: r.inTime, outTime: r.outTime } } : {}) }),
       });
+      /* A CLEARED SHIFT (CR-031) is not merged into its row: the register is
+         read again first, with the row still open on "Saving…", so it closes
+         onto the shifts as the server closed them up — never an empty line
+         above them, not even for a moment. */
+      const cleared = !night && Boolean((saved as { cleared?: unknown }).cleared);
       if (night) {
         done(`${r.operatorName} marked out for ${dmy(night.date)}.`);
+      } else if (cleared) {
+        await loadDay(date, true);
       } else {
         setRows((rs) => rs.map((row) => (rowKey(row) === key ? { ...row, ...(saved as Partial<DayRow>) } : row)));
       }
       setEditing(null);
-      void loadDay(date, true);
+      if (!cleared) void loadDay(date, true);
     } catch (e) {
       if ((e as Error).message === ONLY_TODAY && followToday()) return;
       setRowError({ operatorId: key, message: (e as Error).message });
@@ -980,6 +989,13 @@ function DailyAttendance(props: {
                       {isEditing ? (
                         <div className="flex justify-center gap-2 whitespace-nowrap">
                           <button type="button" className={plainBtn} onClick={props.cancel} disabled={saving}>Cancel</button>
+                          {/* CLEAR (CR-031): the Plant In-Charge's, inside the
+                              Edit of a saved shift. It empties the row; Save
+                              takes the shift off the date, and the server
+                              closes the operator's later shifts up behind it. */}
+                          {rights.amendSaved && r.saved && (
+                            <button type="button" className={removeBtn} onClick={() => props.setDraft(() => NO_DRAFT)} disabled={saving}>Clear</button>
+                          )}
                           <button type="button" className={editBtn} onClick={() => props.saveRow(key)} disabled={saving || Boolean(inError) || Boolean(outError)}>
                             {saving ? "Saving…" : "Save"}
                           </button>

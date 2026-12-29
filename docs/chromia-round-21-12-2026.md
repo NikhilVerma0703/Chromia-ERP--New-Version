@@ -2,7 +2,7 @@
 
 The running record of this round's changes, in the order they were asked for.
 Built on `30a3bbd` (the 19 Dec round, `main`), on branch `chromia-round-21-12-2026`.
-Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020, change 5 its CR-021, change 8's Attendance rows its CR-023, change 11 its CR-026 (`docs/change-requests/` in that repo).
+Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020, change 5 its CR-021, change 8's Attendance rows its CR-023, change 11 its CR-026, change 12 its CR-031 (`docs/change-requests/` in that repo).
 
 ## Status
 
@@ -19,6 +19,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 9 | Stockyard: In Stock Records and Sent From Stock are two tabs beside the heading, one table at a time | Done |
 | 10 | Orders: Printing Completed Slabs and Printing Pending Slabs (new names); Slabs by Design over the table each KPI opens | Done |
 | 11 | Attendance: the three pale blue notes taken off (Daily Attendance, Leave Taken, Downloads) | Done |
+| 12 | Attendance: Clear inside a shift's Edit, for the In-Charge; the shift leaves the date and the later shifts close up, so one shift left is a plain single-shift day | Done |
 
 ---
 
@@ -481,3 +482,76 @@ Saving, rights, the clock rules, leave, the registers' tables and the downloads.
 #### Main ERP notes
 
 - Pacific ERP's `AttendanceClient.tsx` is the same as before this change: copy the file. No test there pins the notes.
+
+---
+
+### Change #12: Attendance, Clear a shift in its Edit (29 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> Add a CLEAR button to the Attendance Edit, in both Robo ERP and Chromia ERP. It appears only after an authorized user clicks the existing Edit; the Action column and its Edit stay as they are. Authorized: the Robo, Chromia and combined Incharges and the roles above them; never an operator, on the server as well as the screen. CLEAR empties that shift's row completely, each shift on its own, saved for good. Main case: Saravanan .L on 7 December, Shift 1 06:00–08:30 and Shift 2 08:30–19:20. CLEAR Shift 1, change the other's In to 06:00 and save: one single shift, 06:00–19:20, with no empty Shift 1 and no Shift labels. Display, hours and summaries follow; no wrong counts and no duplicate shifts; the existing Edit and save reused.
+
+#### Implemented
+
+- **The button.** In the In-Charge's Edit of a saved shift, the row's buttons are Cancel · Clear · Save. Clear has the register's red outline, the same as Remove.
+  - It empties the row: no line, In and Out blank, the Out date blank.
+  - Save stores it; Cancel puts the row back. The Action column is unchanged.
+- **What Save does with it.** A saved shift sent back with nothing on it is taken off the date, not kept empty.
+  - The operator's later shifts close up behind it: Shift 2 becomes Shift 1.
+  - One shift left is therefore drawn as a plain single-shift day, with no label.
+  - The only shift cleared leaves the line empty, with Enter.
+- **The main case** takes two saves, because the editor opens one shift at a time as before:
+  1. Edit Shift 1 → Clear → Save.
+  2. Edit the remaining row → In 06:00 → Save.
+- **A stuck record.** An empty Shift 1 left above a Shift 2 is put right the same way: Edit, Clear, Save.
+- **The server.**
+  - The clear is done in the shared handler: one transaction, and one audit row. That row records the cleared shift and which shifts moved.
+  - The operator tier is refused with 403, "This row is already saved. Ask the Plant In-Charge to change it."
+  - A shift already gone gives 409.
+- **Daily Activities move with the shift**, in the same transaction.
+  - The cleared shift's activities go with it, and the audit row keeps them.
+  - The later shifts' activities follow their new numbers.
+  - The day's version moves on, so an older Daily Activities screen reloads.
+- **A screen opened before is refused.** Every save of a saved shift sends the row it opened. One that has changed since (a second Save after a lost answer, a second tab, Robo's screen) gets 409, "This shift was changed on another screen. Reload the page.", and nothing is written.
+- **No empty row, even for a moment.** After a clear, the register is read again before the row closes.
+- **Who has it.** Who has it follows `amendSaved` in `src/lib/plantAccess.ts`, the In-Charge tier.
+  - In the main ERP that is the Robo Incharge, the Chromia Incharge, the Plant In-Charge and every admin rank.
+  - This standalone copy has no Chromia Incharge role (it came to the main ERP later, with its scripts/0215). Here the tier is the Plant In-Charge, a second job's In-Charge rights, and the admins.
+
+#### Files
+
+- `src/components/attendance/AttendanceClient.tsx`, `src/lib/attendance/server.ts` and `src/lib/attendance/attendance.ts`: identical to Robo ERP's copies (its CR-031).
+- `tests/cr031AttendanceClearShift.test.ts` (new, 8 tests; the same file as Robo ERP's).
+
+#### Unchanged
+
+- Editing and saving a shift that is not cleared, the clock rules, the overlap rule, the previous-day hold, night shifts, leave, the line tablet, Downloads and the database schema.
+- In the audit log, the clear is recorded as UPDATE: `lib/actionLog.ts` names only `.add`, `.create` and `.delete` otherwise.
+
+#### Verified
+
+- `tsc --noEmit` clean. Vitest: 789 of 789. Node tests: 157 of 157 (149 before, plus 8 new). The production build succeeded (before the review fixes below; `tsc` was run again after them).
+- **In the browser,** on a throwaway copy of the local database, dropped afterwards.
+  - **As the Plant In-Charge:**
+    - Saravanan .L's Shift 1 was cleared, then the remaining shift's In set to 06:00. That left one unlabelled row, 06:00–19:20, 13h 20m, still there after a reload.
+    - Jagadeesh V's middle shift of three cleared: two rows were left, labelled Shift 1 and Shift 2.
+    - Rajesh's only shift cleared: his line was empty, with Enter.
+    - Kiran's empty Shift 1 above a Shift 2 was put right.
+  - **As the Chromia Operator:**
+    - There was no Edit or Clear on a saved row.
+    - Clears sent by hand were refused with 403, and nothing changed.
+- **After the review fixes,** on a fresh throwaway copy, through `/api/chromia/attendance` as the Plant In-Charge.
+  - Saravanan .L had "Setup" on Shift 1, and "Polishing" and "Packing" on Shift 2.
+  - Clearing Shift 1 and then setting In 06:00 left one shift, 06:00–19:20, 13h 20m, with Polishing and Packing on it. The remarks were kept, and the version was 2.
+  - The same Save sent again, as after a lost answer, was refused with 409, and so was an edit from the older screen.
+  - The audit log held the clear, then the edit.
+- **Robo ERP, with the same files:** `npm test` 954 of 954, `tsc` clean, and the same browser checks passed as the Robo Incharge and the Robo Operator.
+- **Review.** A separate review found three problems, all fixed before the commit:
+  1. the Daily Activities did not move;
+  2. an older screen could hit the next shift;
+  3. an empty row showed for a moment.
+
+#### Main ERP notes
+
+- Pacific ERP's three attendance files are the ones these replace: copy them. Its `tests/attendance.test.ts` needs the same trail-count change as Robo ERP's (`deleteMany` and `updateMany` in the write pattern, writes 10, transactions 8, trail rows 9, and `attendance.day.clear` among the removals that keep the whole row).
+- No migration.

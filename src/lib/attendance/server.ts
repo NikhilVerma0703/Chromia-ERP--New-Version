@@ -64,6 +64,9 @@ import {
   anotherShiftError,
   canStartAnotherShift,
   cleanOperatorName,
+  clearsShift,
+  closeUpShifts,
+  shiftChangedSince,
   nightShiftStillOpen,
   previousDayState,
   shiftLengthError,
@@ -541,6 +544,92 @@ const dayWords = (d: { lines: string; inTime: string | null; outTime: string | n
  *  be named (it always can, inside a request — this is the fallback). */
 const VIEWING = "This is a read-only view of another login — nothing was saved.";
 
+/** The answers when a screen opened earlier saves a shift that has changed
+ *  or gone since (CR-031): a cleared shift closes the later ones up, so the
+ *  number it sends may name another shift by now. */
+const SHIFT_CHANGED = "This shift was changed on another screen. Reload the page.";
+const SHIFT_GONE = "That shift is not on the register any more. Reload the page.";
+/** Thrown inside the clear's transaction when the rows moved under it, so
+ *  all of it is undone and the screen is told to reload. */
+class ShiftsMoved extends Error {}
+
+type OpenedShift = { lines?: unknown; inTime?: unknown; outTime?: unknown };
+
+/**
+ * Clear one shift (CR-031, 29 Dec 2026): its row goes, and the operator's
+ * later shifts on the date close up behind it (closeUpShifts), so that one
+ * shift left is shift 1 — a plain single-shift day, never a "Shift 2" under an
+ * empty "Shift 1". `opened` is the row the screen opened, when it sent one;
+ * a shift that is not that any more is refused (409), not cleared.
+ *
+ * DAILY ACTIVITIES (CR-015) hang on a shift by its number, so they move with
+ * it in the same transaction: the cleared shift's activities go with the
+ * shift (the trail keeps them), the later shifts' follow their shifts' new
+ * numbers, and the day's version moves on, so a Daily Activities screen
+ * opened before is asked to reload rather than writing to the old numbers.
+ *
+ * One transaction, with the trail row for all of it.
+ */
+async function clearShift(date: string, operatorId: string, shiftNo: number, opened: OpenedShift | null): Promise<Response> {
+  let done: boolean;
+  try {
+    done = await prisma.$transaction(async (tx) => {
+      const before = await tx.attendanceDay.findUnique({
+        where: { date_operatorId_shiftNo: { date, operatorId, shiftNo } },
+        include: { operator: { select: { name: true } } },
+      });
+      if (!before) return false;
+      if (opened && shiftChangedSince(before, opened)) throw new ShiftsMoved();
+      const gone = await tx.attendanceDay.deleteMany({ where: { id: before.id } });
+      if (gone.count === 0) return false;
+      const rest = await tx.attendanceDay.findMany({ where: { date, operatorId }, select: { id: true, shiftNo: true } });
+      const moves = closeUpShifts(rest.map((r) => r.shiftNo));
+      // One after the other, lowest first: each lands on a number already free.
+      for (const m of moves) {
+        const row = rest.find((r) => r.shiftNo === m.from) as (typeof rest)[number];
+        const moved = await tx.attendanceDay.updateMany({ where: { id: row.id, shiftNo: m.from }, data: { shiftNo: m.to } });
+        if (moved.count === 0) throw new ShiftsMoved();
+      }
+      // (date, operatorId) is unique there: one record per operator per date.
+      const record = await tx.dailyActivityDay.findFirst({
+        where: { date, operatorId },
+        select: { id: true, entries: { where: { shiftNo }, select: { position: true, description: true, fromTime: true, toTime: true }, orderBy: { position: "asc" } } },
+      });
+      if (record) {
+        let touched = (await tx.dailyActivityEntry.deleteMany({ where: { dayId: record.id, shiftNo } })).count;
+        for (const m of moves) {
+          touched += (await tx.dailyActivityEntry.updateMany({ where: { dayId: record.id, shiftNo: m.from }, data: { shiftNo: m.to } })).count;
+        }
+        if (touched > 0) await tx.dailyActivityDay.update({ where: { id: record.id }, data: { version: { increment: 1 } } });
+      }
+      const activities = record?.entries ?? [];
+      const shift = shiftNo > 1 || rest.length > 0 ? `, shift ${shiftNo}` : "";
+      const moved = moves.map((m) => `shift ${m.from} is now shift ${m.to}`).join(", ");
+      const alsoActivities = activities.length ? `; its ${activities.length} Daily ${activities.length === 1 ? "Activity" : "Activities"} removed` : "";
+      await trail(tx, "AttendanceDay",
+        `Attendance: ${before.operator?.name ?? "an operator"} on ${onDay(date)}${shift} cleared (was ${dayWords(before, date)})${alsoActivities}${moved ? `; ${moved}` : ""}`,
+        { action: "attendance.day.clear", before: { id: before.id, date, operatorId, shiftNo, lines: before.lines, inTime: before.inTime, outTime: before.outTime, outDate: before.outDate }, renumbered: moves, activities });
+      return true;
+    });
+  } catch (e) {
+    if (e instanceof ShiftsMoved) return bad(SHIFT_CHANGED, 409);
+    throw e;
+  }
+  if (!done) return bad(SHIFT_GONE, 409);
+  return json({
+    operatorId,
+    shiftNo,
+    lines: "",
+    linesLabel: linesLabel(""),
+    inTime: "",
+    outTime: "",
+    outDate: "",
+    worked: workedLabel(null, null),
+    saved: false,
+    cleared: true,
+  });
+}
+
 /**
  * Dispatch on the path AFTER ".../attendance". Both module routes hand their
  * own segments in, so the same request reaches the same code whichever ERP
@@ -686,7 +775,7 @@ async function route(req: Request, segments: string[], method: string, rights: P
       return json({ date, rows: await dayRegister(date) });
     }
     if (method === "PUT") {
-      const b = body as { date?: unknown; operatorId?: unknown; shiftNo?: unknown; lines?: unknown; inTime?: unknown; outTime?: unknown; outDate?: unknown };
+      const b = body as { date?: unknown; operatorId?: unknown; shiftNo?: unknown; lines?: unknown; inTime?: unknown; outTime?: unknown; outDate?: unknown; was?: unknown };
       if (!isDate(b.date)) return bad("Pick a date.");
       const operatorId = String(b.operatorId ?? "");
       if (!operatorId) return bad("Pick an operator.");
@@ -710,6 +799,24 @@ async function route(req: Request, segments: string[], method: string, rights: P
         where: { date_operatorId_shiftNo: { date, operatorId, shiftNo } },
         select: { lines: true, inTime: true, outTime: true, outDate: true },
       });
+      /* WHAT THE SCREEN OPENED (CR-031). A cleared shift closes the later
+         ones up, so the number a screen opened earlier sends may name another
+         shift by now. The page sends the saved row it opened; one that has
+         changed or gone since is refused, never written over or cleared. A
+         save that sends none (the tablet's one-tap Out, last night's Out, a
+         new line) is asked nothing new. */
+      const opened = b.was && typeof b.was === "object" ? (b.was as OpenedShift) : null;
+      if (opened && shiftChangedSince(existing, opened)) return bad(existing ? SHIFT_CHANGED : SHIFT_GONE, 409);
+      /* CLEAR (CR-031, 29 Dec 2026): a saved shift sent back with no Line, no
+         In-Time and no Out-Time is the Clear in the row's Edit. The row is
+         taken off the date, not kept empty, and the operator's later shifts
+         close up behind it (clearShift). The Plant In-Charge's only: the
+         tablet has no Clear, and a request made without the page is refused
+         here with the sentence for a saved row. */
+      if (existing && clearsShift({ lines, inTime: b.inTime, outTime: b.outTime })) {
+        if (!rights.amendSaved) return bad(ALREADY_SAVED, 403);
+        return clearShift(date, operatorId, shiftNo, opened);
+      }
       /* The operator's other shifts on this date, and the previous date's —
          what a new shift has to follow, and what no shift may overlap — and
          their leave on this date and the dates either side (16 Dec 2026). */

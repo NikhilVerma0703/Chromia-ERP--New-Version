@@ -38,6 +38,9 @@ export default async function InventoryPage() {
   const mayExport = mayExportSlabs(await currentUser());
   return (
     <Shell>
+      {/* Full width, as every page of Chromia (owner, 29 Dec 2026). globals.css gives it to a page that holds
+          .chromia-root; this one is empty, so that nothing of the dashboard itself changes. */}
+      <div className="chromia-root" hidden />
       <InventoryDashboard admin={admin} summaryOnly={summaryOnly} slabsOnly={slabsOnly} readOnly={readOnly} mayExport={mayExport} qcRecords={qcRecords} pickBay={mayPickBay(await currentUser())} />
     </Shell>
   );

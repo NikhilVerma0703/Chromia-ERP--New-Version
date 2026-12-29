@@ -30,7 +30,7 @@ export const BAY_PICK_NO_ANSWER = "no answer from the server";
 
 /** The words in the cell, and the line over the table, when a pick was not saved or not confirmed. */
 export const bayPickNote = (why: string): string => (why === BAY_PICK_NO_ANSWER ? "Not confirmed" : "Not saved");
-export function bayPickSentence(slab: number, why: string): string {
+export function bayPickSentence(slab: number | string, why: string): string {
   return why === BAY_PICK_NO_ANSWER
     ? `Slab ${slab}: no answer from the server, so its new bay may not be saved. Search again to check it.`
     : `Slab ${slab}: the bay was not changed. ${why.charAt(0).toUpperCase()}${why.slice(1)}.`;

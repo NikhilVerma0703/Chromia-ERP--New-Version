@@ -112,9 +112,11 @@ const sections = (...blocks: NavBlock[][]): NavModel => ({ kind: "sections", blo
  *  navSections(), with Slab Intake shown (the ERP shows it to the named intake
  *  people; the local user is one). */
 /** `inventory`: this login has Finished Goods (accessRules canSeeInventoryModule,
- *  asked by Shell) — the Chromia Incharge and the local admin, never the Chromia
- *  operator. False unless said, so a caller that forgets it hides the row. */
-export function chromiaNav({ inventory = false }: { inventory?: boolean } = {}): NavModel {
+ *  asked by Shell) — the Chromia Incharge and the local admin. `operatorStock`:
+ *  it is the Chromia operator, whose Finished Goods is the page made for it
+ *  (operatorRules isFinishedGoodsOperator). Never both. False unless said, so a
+ *  caller that forgets one hides the row. */
+export function chromiaNav({ inventory = false, operatorStock = false }: { inventory?: boolean; operatorStock?: boolean } = {}): NavModel {
   return sections(
     section("Production", CHROMIA_ITEMS.filter((t) => ["/chromia/dashboard", "/chromia/operator", "/chromia/slabs", "/chromia/stockyard", "/chromia/dispatch", "/chromia/approved"].includes(t.href))),
     // Trimming, Recalibration, Recalibration Tracking — in that order (7 Nov 2026; renamed from "Recal. Tracking" 21 Dec 2026).
@@ -126,6 +128,7 @@ export function chromiaNav({ inventory = false }: { inventory?: boolean } = {}):
     section("Orders", CHROMIA_ITEMS.filter((t) => t.href === "/chromia/orders")),
     section("Inventory", [
       ...(inventory ? [{ href: "/inventory", icon: I.box, label: "Finished Goods", exact: true }] : []),
+      ...(operatorStock ? [{ href: "/chromia/finished-goods", icon: I.box, label: "Finished Goods" }] : []),
       { href: "/slab-intake", icon: I.entry, label: "Slab Intake" },
     ]),
   );

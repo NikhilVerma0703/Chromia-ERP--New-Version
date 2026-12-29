@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * FINISHED GOODS FOR THE CHROMIA INCHARGE (owner, 29 Dec 2026).
  *
  * "Provide Gibin with the same Finished Good experience that the Main ERP Admin
- * currently has", and "Chromia Operators must NOT have access to this section
- * under any circumstances" - not the sidebar, the page, an API or a slab photo.
- * Every route is called for real here, with the database replaced by one that
- * fails the test if anything touches it.
+ * currently has", and "Chromia Operators must NOT have access to this section":
+ * not its row in the sidebar, its page, an API of it or a slab photo. Every route
+ * is called for real here, with the database replaced by one that fails the test
+ * if anything touches it. (Later the same day the operator was given a page of
+ * its own, six filters and a slab's bay: operator-finished-goods.test.ts.)
  */
 const h = vi.hoisted(() => ({ user: null as null | Record<string, unknown>, touched: [] as string[] }));
 vi.mock('server-only', () => ({}));
@@ -72,7 +73,7 @@ describe('the sidebar', () => {
     expect(JSON.stringify(chromiaNav()), 'a caller that says nothing hides it').not.toContain('/inventory');
   });
   it('is asked with the login itself in Shell', () => {
-    expect(readFileSync('src/components/Shell.tsx', 'utf8')).toContain('chromiaNav({ inventory: canSeeInventoryModule(user) })');
+    expect(readFileSync('src/components/Shell.tsx', 'utf8')).toContain('chromiaNav({ inventory: canSeeInventoryModule(user), ');
   });
 });
 

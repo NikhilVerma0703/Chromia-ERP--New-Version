@@ -22,6 +22,7 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 12 | Attendance: Clear inside a shift's Edit, for the In-Charge; the shift leaves the date and the later shifts close up, so one shift left is a plain single-shift day | Done |
 | 13 | Inventory → Finished Goods for the Chromia Incharge, as the main ERP's admin has it; closed to the Chromia operator | Done; in the main ERP from its first release of 30 Dec 2026 |
 | 14 | Finished Goods: the Chromia Incharge picks a slab's bay in the table, saved as it is picked | Done; in the main ERP from its first release of 30 Dec 2026 |
+| 15 | Inventory → Finished Goods for the Chromia operator: a page of its own with six search boxes, the slabs entered or corrected by hand, and a slab's bay as the one thing it can change | Done |
 
 ---
 
@@ -660,3 +661,67 @@ Saving, rights, the clock rules, leave, the registers' tables and the downloads.
   operator (also with a forged role cookie), the Robo operator, the Head Operator and the two-job login working as Robo
   Incharge got 403.
 - Not tried with the real logins. This app's own database is separate from the company's, so a bay picked in it stays in it.
+
+### Change #15: Finished Goods for the Chromia operator, to look and to set the bay (29 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+> The Chromia operator gets Inventory → Finished Goods, below Orders, strictly limited. Six filters only: Colour/Design,
+> Batch, Slab #/Barcode, Bay, Grade, Thickness, with Search and Clear. No Source filter, no Excel, none of the other five
+> boxes. The table lists every slab whose Source is Entered or Corrected By Hand (about 3,983 in the main ERP), read live,
+> without saying so; nothing From QC or from Bulk Upload. The operator changes only a slab's bay, by the Incharge's list in
+> the table, saved at once, and it is the main ERP's own bay. Everything else is read-only, by direct request too. Full
+> width, as every page. The Incharge's and the admin's sections stay as they are.
+
+This replaces change 13's rule that the operator has nothing here. The whole section stays closed to it.
+
+#### Implemented
+
+- **A page and an address of its own:** `/chromia/finished-goods` and `/api/chromia/finished-goods`. `/inventory` and every
+  route under `/api/inventory` refuse the operator as before, so nothing of the section can be reached by address.
+- **Who has it.** `isFinishedGoodsOperator` in `operatorRules.ts`: a Chromia operator login that does not have the section
+  itself. A login that has the section is sent to `/inventory`; its request to the new address gets 403.
+- **Which slabs.** The main ERP's own rule for its Source filter, and its rule that only approved stock is shown to a login
+  that is not an admin. The server adds both to every search and every change. A `source`, or any other key but the six
+  boxes and the page's own `offset`, is not read from the address, and an answer carries the table's columns only: no
+  source, customer, PI or note.
+- **The search** is the main section's. One difference: a full design name counts as an exact match only when a slab of the
+  operator's own stock carries it. Otherwise a slab the operator may not see could empty the answer.
+- **The bay.** The Incharge's cell and the Incharge's save: the slab's one record and a line in its activity. The request
+  holds one slab and one of the five bays or none. Anything more in it, and it is refused whole. A second pick on a slab is
+  saved after the first, and a search waits for a bay still being saved. A slab with a letter in its number (84a) is refused
+  with the reason: the ERP's bay moves leave those out, and the Incharge changes them with Edit.
+- **The table.** The twelve columns, colours and sorting of the main table. Every slab found is listed, drawn fifty rows at a
+  time as the screen comes near them. All of it fits a screen from 1024 px on; an upright tablet shows it as far as the bay,
+  and the slab number stays in view when it is moved sideways. Quality issues are written out in full, because this login
+  has no slab panel to read them in.
+- **Clear** empties the boxes and the sorting: the list is again as the page opened.
+- **When something fails, it says so:** no network, a login that has ended, a bay not saved or not confirmed. Each such slab
+  has its own line, which stays until the slab is saved or searched again.
+- **Full width.** The page has it from the Chromia layout. `/inventory`, which stands outside that layout, now has it too.
+
+#### Files
+
+- New: `src/app/chromia/finished-goods/`, `src/app/api/chromia/finished-goods/route.ts`, `operatorRules.ts`,
+  `operatorStock.ts` and `slabOrder.ts` in `src/lib/inventory/`, `tests/chromia/operator-finished-goods.test.ts`.
+- Changed: `navModel.ts`, `Shell.tsx`, `src/app/inventory/page.tsx` (width), a comment in `accessRules.ts`, and
+  `tests/chromia/finished-goods.test.ts`. In `src/lib/inventory/`: `searchWhere.ts` takes the login's own stock as a second
+  argument, which only this page gives, and `bayPick.ts` takes a slab's name as well as its number.
+- No migration.
+
+#### Verified
+
+- Types clean, the production build succeeded, Vitest 863 of 863 (39 new), node tests 157 of 157.
+- In a real browser with real clicks and keys, on throwaway databases with about 25,000 made-up slabs, in this app and in the
+  main ERP: the sidebar row, the six boxes, Search, Enter and Clear, every choice of the bay list, sorting, the last of 3,986
+  rows, a refused save, a lost answer, a lost connection, an ended login, and nine screen sizes from 768 to 1920 px.
+- 288 bays picked one after another in the main ERP copy: every one was saved, and each slab ended on its last pick. On the
+  real page over a stand-in server, 2,000 random orders of picking, sorting, searching, refusals and lost answers (6,542
+  picks): no row came to rest on a wrong bay.
+- In the main ERP copy the operator's list was the administrator's list for that Source, slab by slab, and 44 searches gave
+  the two logins the same slabs. The administrator and the Incharge read each new bay at once. Any other login that types the
+  operator's address is sent to its own Finished Goods or turned away, and the section's own addresses refuse the operator.
+- Made-up requests that try to get round the limits: 1,041 searches and 1,800 saves on the running main ERP copy, 6,000 and
+  2,880 more on the server's code alone. No search showed a slab outside the operator's stock. Only the correct saves were
+  taken, and in the whole slab table nothing but the bay of those slabs was different afterwards.
+- Not tried with the real login. This app's own database is separate from the company's, so a bay picked in it stays in it.

@@ -353,7 +353,10 @@ export async function exactDesignWhere(term: string, aliases: Array<{ variant: s
   }
 }
 
-export async function buildInventoryWhere(searchParams: URLSearchParams): Promise<any> {
+/** `within` is for a login that sees one stock only (operatorStock): an exact design name counts when a slab of that
+ *  stock carries it, so what the login may not see never decides what it finds. Left out, as every other caller leaves
+ *  it, the search is what it always was. It narrows nothing else: the caller still adds its own clause. */
+export async function buildInventoryWhere(searchParams: URLSearchParams, within?: any): Promise<any> {
   // SEVERAL VALUES IN ONE FILTER (owner, 17 Nov 2026): the eight pick-lists may
   // arrive more than once (?grade=A&grade=B). A filter picked ONCE is exactly the
   // clause it always was, built by the blocks below, untouched: `q` answers the
@@ -382,6 +385,7 @@ export async function buildInventoryWhere(searchParams: URLSearchParams): Promis
     // search is the contains-search it always was, below.
     const exact = await exactDesignWhere(term, aliases);
     if (exact) where.AND = [exact];
+    if (exact && within && !(await db.finishedSlab.count({ where: { AND: [within, exact] } }))) delete where.AND;
   }
   if (q("design") && !where.AND) {
     const term = q("design");

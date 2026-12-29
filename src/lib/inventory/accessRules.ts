@@ -64,10 +64,11 @@ export const SLABS_READ_ONLY_ROLES = new Set(["COMMERCIAL_PI"]);
  *  same Finished Good experience that the Main ERP Admin currently has"; and
  *  12 Dec 2026: "Do not grant global Admin or unrestricted access across other
  *  ERP modules to either Incharge role"). isFinishedGoodsAdmin below is the one
- *  place the two meet. The Chromia OPERATOR (role CHROMIA) is not in it: "must
- *  NOT have access to this section under any circumstances". Spelled out here
- *  because this file imports nothing; plantAccess.ts CHROMIA_INCHARGE is the
- *  same word (tests/chromiaInchargeFinishedGoods.test.ts). */
+ *  place the two meet. The Chromia OPERATOR (role CHROMIA) is not in it, and no
+ *  rule of this file lets it in: what it has is a page of its own, six filters
+ *  and a slab's bay (operatorRules.ts). Spelled out here because this file
+ *  imports nothing; plantAccess.ts CHROMIA_INCHARGE is the same word
+ *  (tests/chromiaInchargeFinishedGoods.test.ts). */
 export const FINISHED_GOODS_INCHARGE_ROLES = new Set(["CHROMIA_INCHARGE"]);
 
 /** What these rules read off a login, and all they read. Structurally satisfied

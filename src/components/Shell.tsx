@@ -5,6 +5,7 @@ import { CollapsibleSidebar } from "./CollapsibleSidebar";
 import { MobileNav } from "./MobileNav";
 import { chromiaNav } from "@/lib/navModel";
 import { canSeeInventoryModule } from "@/lib/inventory/accessRules";
+import { isFinishedGoodsOperator } from "@/lib/inventory/operatorRules";
 
 // STANDALONE: the page chrome.
 //
@@ -18,7 +19,7 @@ import { canSeeInventoryModule } from "@/lib/inventory/accessRules";
 /** `wide` lets one screen use up to 1600px instead of the default reading width. */
 export async function Shell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const user = await requirePageUser();
-  const navModel = chromiaNav({ inventory: canSeeInventoryModule(user) });
+  const navModel = chromiaNav({ inventory: canSeeInventoryModule(user), operatorStock: isFinishedGoodsOperator(user) });
   const initials = (user.name || user.email || "?").slice(0, 2).toUpperCase();
 
   return (

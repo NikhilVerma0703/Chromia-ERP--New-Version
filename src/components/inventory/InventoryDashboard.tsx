@@ -24,7 +24,7 @@ import { MarkChip } from "@/components/fab/SlabChips";
 import { StockByDesign } from "./StockByDesign";
 import { PolishingReport } from "./PolishingReport";
 import { Lightbox, type LightboxPhoto } from "@/components/Lightbox";
-import { nextPageSize, shownLine } from "@/lib/inventory/listPage";
+import { listTotal, nextPageFrom, nextPageSize, shownLine } from "@/lib/inventory/listPage";
 import { SOURCE_FILTERS, sourceWords } from "@/lib/inventory/slabSource";
 // The route's own size limit and sentences, not a copy (the code review of
 // 20 Oct 2026, FG-8): a 6 MB invoice used to die at the platform's ~4.5 MB body
@@ -479,6 +479,14 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
     const p = pickedBays.current.get(r.slabNumber);
     return p && p.at >= askedAt ? { ...r, bayNumber: p.bay } : r;
   });
+  // How many bays were picked so far; the slabs whose last pick the server has not confirmed (still being saved, its answer
+  // lost, or refused), each with the number of that pick; and the saves, done when each of them has its answer.
+  const bayPicks = useRef({ sent: 0, open: new Map<number, number>(), saves: Promise.resolve<unknown>(null) });
+  // When the list on screen was asked for.
+  const listAskedAt = useRef(0);
+  /** A row whose slab may have left a search by bay: its bay was picked here since the list was asked for, or that is not confirmed. */
+  const mayHaveLeft = (r: Slab): boolean => !!lastRun.current.bay
+    && (bayPicks.current.open.has(r.slabNumber) || (pickedBays.current.get(r.slabNumber)?.at ?? -1) >= listAskedAt.current);
   const run = (filters: typeof EMPTY) => {
     const seq = ++runSeq.current;
     const latest = () => seq === runSeq.current;
@@ -491,7 +499,9 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
     loadKpi();
     const p = filterParams(filters);
     if (showPendingRef.current) p.set("pending", "1");
-    fetch(`/api/inventory?${p.toString()}`)
+    const ask = () => fetch(`/api/inventory?${p.toString()}`);
+    // A bay still being saved goes before a search by bay, or that list would not have its slab: for three seconds at most.
+    (filters.bay && bayPicks.current.open.size > 0 ? Promise.race([bayPicks.current.saves, new Promise((r) => setTimeout(r, 3000))]).then(ask) : ask())
       .then(async (r) => {
         if (!r.ok) throw new LoadFailed(`the server answered ${r.status}`);
         const d = await r.json();
@@ -507,6 +517,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
         setTotal(r.headers.has("X-Total-Count") && Number.isFinite(t) ? t : null);
         const list: Slab[] = withPickedBays(Array.isArray(d) ? d : [], askedAt);
         setLoadError(null);
+        listAskedAt.current = askedAt;
         setRows(list);
         // keep the basket honest: refresh the data of any selected slab that this search
         // returned (its bay/status may have moved on). Selected slabs NOT in these results
@@ -536,24 +547,32 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
     // The page belongs to the search on screen NOW: if another search starts before it arrives, it is dropped,
     // or the next page of the old search would be appended under the first page of the new one.
     const seq = runSeq.current;
-    const askedAt = Date.now();
-    const p = filterParams(lastRun.current);
-    if (showPendingRef.current) p.set("pending", "1");
-    p.set("offset", String(rows.length));
-    fetch(`/api/inventory?${p.toString()}`)
-      .then(async (r) => {
-        if (!r.ok) throw new LoadFailed(`the server answered ${r.status}`);
-        const d = await r.json();
-        if (seq !== runSeq.current) return;
-        const t = Number(r.headers.get("X-Total-Count"));
-        if (r.headers.has("X-Total-Count") && Number.isFinite(t)) setTotal(t);
-        const more: Slab[] = withPickedBays(Array.isArray(d) ? d : [], askedAt);
-        setLoadError(null);
-        setRows((cur) => {
-          const seen = new Set(cur.map((r) => r.slabNumber));
-          return [...cur, ...more.filter((r) => !seen.has(r.slabNumber))];
-        });
-      })
+    // `room`: for so many bays picked while the page is on its way, it starts early enough.
+    const next = async (room: number): Promise<void> => {
+      const askedAt = Date.now();
+      const sent = bayPicks.current.sent;
+      const p = filterParams(lastRun.current);
+      if (showPendingRef.current) p.set("pending", "1");
+      // Rows the server's list may no longer have are not counted, or the page would pass over a slab for each (listPage).
+      const from = nextPageFrom(rows.length, rows.filter(mayHaveLeft).length + room);
+      p.set("offset", String(from));
+      const r = await fetch(`/api/inventory?${p.toString()}`);
+      if (!r.ok) throw new LoadFailed(`the server answered ${r.status}`);
+      const d = await r.json();
+      if (seq !== runSeq.current) return;
+      // More bays were picked meanwhile, and may have moved the list under the page: ask once more, with room for 20.
+      if (lastRun.current.bay && bayPicks.current.sent - sent > room) return next(20);
+      const more: Slab[] = withPickedBays(Array.isArray(d) ? d : [], askedAt);
+      const shown = new Set(rows.map((r) => r.slabNumber));
+      const t = Number(r.headers.get("X-Total-Count"));
+      if (r.headers.has("X-Total-Count") && Number.isFinite(t)) setTotal(listTotal(t, rows.length - from, more.filter((r) => shown.has(r.slabNumber)).length));
+      setLoadError(null);
+      setRows((cur) => {
+        const seen = new Set(cur.map((r) => r.slabNumber));
+        return [...cur, ...more.filter((r) => !seen.has(r.slabNumber))];
+      });
+    };
+    next(0)
       .catch((e: unknown) => {
         if (seq !== runSeq.current) return;
         setLoadError(e instanceof LoadFailed ? e.message : "the request did not complete, so the tablet may have lost the network");
@@ -688,12 +707,14 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
   // record and the same audit trail as "Move to bay" below. The row, and the
   // slab's copy in the basket, take the new bay where they stand.
   const saveBay = useCallback(async (slab: number, bay: string | null): Promise<string | null> => {
-    let why: string | null;
-    try {
-      const r = await fetch("/api/inventory/location", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slabs: [slab], bay }) });
-      why = bayPickFailure(r.ok, await r.json().catch(() => null));
-    } catch { why = BAY_PICK_NO_ANSWER; }
+    const nth = ++bayPicks.current.sent;
+    bayPicks.current.open.set(slab, nth);
+    const save = fetch("/api/inventory/location", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slabs: [slab], bay }) })
+      .then(async (r) => bayPickFailure(r.ok, await r.json().catch(() => null)), () => BAY_PICK_NO_ANSWER);
+    bayPicks.current.saves = bayPicks.current.saves.then(() => save);
+    const why = await save;
     if (why) { setMoveMsg(bayPickSentence(slab, why)); return why; }
+    if (bayPicks.current.open.get(slab) === nth) bayPicks.current.open.delete(slab);
     setMoveMsg((m) => (m?.startsWith(`Slab ${slab}: `) ? null : m)); // an earlier failure of this slab is over
     pickedBays.current.set(slab, { bay, at: Date.now() });
     setRows((cur) => cur.map((r) => (r.slabNumber === slab ? { ...r, bayNumber: bay } : r)));

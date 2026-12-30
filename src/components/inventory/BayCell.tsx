@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { bayPickChoices, bayPickNote } from "@/lib/inventory/bayPick";
+import { bayKeyOpens, bayKeyStopped, bayPickChoices, bayPickNote } from "@/lib/inventory/bayPick";
 
 /**
  * A slab's bay in the Finished Goods table, for the login that may change it
@@ -58,11 +58,15 @@ export function BayCell({ slab, bay, onPick }: {
         disabled={state === "saving"}
         onChange={(e) => { e.currentTarget.blur(); void pick(e.target.value); }}
         onKeyDown={(e) => {
-          // A closed list changes its value on an arrow or a letter, which here would save a bay nobody chose: open it instead.
-          if (["Tab", "Escape", "Shift", "Control", "Alt", "Meta"].includes(e.key) || typeof e.currentTarget.showPicker !== "function") return;
+          // A closed list changes its value on an arrow, which here would save a bay nobody chose: open it instead.
+          if (!bayKeyOpens(e)) return;
+          // Safari cannot be told to open it: Space and Enter are left to it, and the other keys then do nothing.
+          if (typeof e.currentTarget.showPicker !== "function" && /^( |Enter)$/.test(e.key)) return;
           e.preventDefault();
           try { e.currentTarget.showPicker(); } catch { /* the browser will not open it from here; nothing has changed */ }
         }}
+        // A typed character is stopped where it arrives: one typed as an Alt code comes without a key press of its own.
+        onKeyPress={(e) => { if (bayKeyStopped(e)) e.preventDefault(); }}
       >
         {bayPickChoices(shown).map((c) => <option key={c.value} value={c.value} hidden={c.hidden} disabled={c.hidden}>{c.label}</option>)}
       </select>

@@ -17,6 +17,28 @@ export function bayPickChoices(current: string | null | undefined): BayChoice[] 
   return six.some((c) => c.value === cur) ? six : [{ value: cur, label: cur, hidden: true }, ...six];
 }
 
+type Pressed = { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean };
+
+/**
+ * Whether a key pressed on the closed list opens it. Left to itself, a closed list changes its value on an arrow, Home,
+ * End, Page Up or Page Down, which here would save a bay nobody chose: these open it, as Space and Enter do. Every other
+ * key does its own work, such as F5, Ctrl+R, Ctrl+F or Alt+Left.
+ */
+export function bayKeyOpens({ key, ctrlKey, altKey, metaKey }: Pressed): boolean {
+  if (altKey) return false;
+  if (/^(Arrow\w+|Home|End)$/.test(key)) return true; // Firefox moves the value on these with Ctrl held as well
+  if (ctrlKey) return false;
+  if (/^Page(Up|Down)$/.test(key)) return true; // and on these with the Windows key held
+  return !metaKey && /^( |Enter)$/.test(key);
+}
+
+/**
+ * Whether a character typed on the closed list is stopped. A letter, number or sign moves its value too. Opening the list
+ * for it is no help: it would move the list just opened, and Escape would save that bay. Space and Enter may open it, and
+ * with Ctrl or Cmd held the key is the browser's.
+ */
+export const bayKeyStopped = ({ key, ctrlKey, metaKey }: Pressed): boolean => !ctrlKey && !metaKey && !/^( |Enter)$/.test(key);
+
 /** null = the slab's record now holds the bay picked; otherwise what to tell the person. */
 export function bayPickFailure(ok: boolean, answer: unknown): string | null {
   const a = answer as { error?: unknown; updated?: unknown; unchanged?: unknown; missing?: unknown } | null;

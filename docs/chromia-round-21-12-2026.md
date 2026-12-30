@@ -22,7 +22,8 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 12 | Attendance: Clear inside a shift's Edit, for the In-Charge; the shift leaves the date and the later shifts close up, so one shift left is a plain single-shift day | Done |
 | 13 | Inventory → Finished Goods for the Chromia Incharge, as the main ERP's admin has it; closed to the Chromia operator | Done; in the main ERP from its first release of 30 Dec 2026 |
 | 14 | Finished Goods: the Chromia Incharge picks a slab's bay in the table, saved as it is picked | Done; in the main ERP from its first release of 30 Dec 2026 |
-| 15 | Inventory → Finished Goods for the Chromia operator: a page of its own with six search boxes, the slabs entered or corrected by hand, and a slab's bay as the one thing it can change | Done |
+| 15 | Inventory → Finished Goods for the Chromia operator: a page of its own with six search boxes, the slabs entered or corrected by hand, and a slab's bay as the one thing it can change | Done; in the main ERP from its first release of 30 Dec 2026 |
+| 16 | Finished Goods, two faults of the bay list put right: "Show the next 1,000" after bays were picked, and the browser's own keys on a closed list | Done |
 
 ---
 
@@ -641,7 +642,8 @@ Saving, rights, the clock rules, leave, the registers' tables and the downloads.
   `fg_finished_slab.bay_number` and a line in the slab's activity (old bay, new bay, who). No new table, column or route.
 - **If it fails,** the old bay comes back with "Not saved" and the reason. If no answer comes, it says "Not confirmed",
   because the change may have landed.
-- **By keyboard,** an arrow or a letter on the closed list opens it. The browser would otherwise change the bay, and here save it.
+- **By keyboard,** an arrow or a letter on the closed list opens it (a letter no longer does since change 16). The browser would
+  otherwise change the bay, and here save it.
 - A slab that leaves the bay being filtered on stays in the table until the next search.
 
 "Move to bay" and the slab panel's Edit are as they were, for the logins that had them.
@@ -725,3 +727,55 @@ This replaces change 13's rule that the operator has nothing here. The whole sec
   2,880 more on the server's code alone. No search showed a slab outside the operator's stock. Only the correct saves were
   taken, and in the whole slab table nothing but the bay of those slabs was different afterwards.
 - Not tried with the real login. This app's own database is separate from the company's, so a bay picked in it stays in it.
+
+---
+
+### Change #16: the bay list, two faults put right (30 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+Both were found in the last review before the main ERP's release of 30 Dec and told to the owner, who answered "Fix them":
+
+> In a list filtered by bay with more than 1,000 slabs, "Show the next 1,000" can skip some slabs after the Incharge has
+> changed bays. If the bay list is closed with Escape, F5 opens the list again instead of refreshing the page.
+
+#### Implemented
+
+- **"Show the next 1,000".** In a search by bay, a slab given another bay in the table leaves the server's list while its row
+  still stands on the screen. The next page was asked for by the number of rows, so it passed over one slab for each. Now a
+  row whose bay was picked since the list was read is not counted (`nextPageFrom`), and the line under the table keeps it in
+  its total (`listTotal`).
+- **Bays not certain.** Such a slab may also still be in the search: the pick was put back, refused, not saved yet, or its
+  answer was lost. The page then brings its row a second time, which is dropped as before: a press may bring a few less than
+  the button says, and the count stays right.
+- **Bays picked while the page is on its way.** It is asked for once more, 20 rows earlier, so that it also holds for the next
+  20 picks.
+- **A search by bay right after a pick.** The new list was read before the bay was saved, so it did not have that slab. It now
+  waits for the save, three seconds at most, as the operator's page has done since change 15.
+- **Keys** (`bayKeyOpens`). F5, Ctrl+R, Ctrl+F and the browser's other keys do their own work on the closed list. The arrows, Home,
+  End, Page Up, Page Down, Space and Enter open it. So does Ctrl with an arrow, Home or End, because Firefox takes that as a
+  change of bay. The Incharge's table and the operator's page share the cell, so both have it.
+- **A letter, a number or a sign does nothing there.** It opened the list and then moved it: after B or the minus sign, Escape
+  saved another bay, or none. Found in this change's own review, with the key and its letter sent one after the other, as
+  Windows does. It is stopped where the character arrives (`bayKeyStopped`), so one typed as an Alt code is stopped too.
+- **Safari** cannot be told to open the list, and a letter saved a bay there at once. Now the letters and the arrows do nothing;
+  Space and Enter are left to the browser.
+- With no bay picked in the table nothing is different, so every other login's list is as it was.
+
+#### Files
+
+- `bayPick.ts` and `listPage.ts` in `src/lib/inventory/`, `InventoryDashboard.tsx` and `BayCell.tsx` in
+  `src/components/inventory/`, `tests/chromia/bay-pick.test.ts`. No migration.
+
+#### Verified
+
+- Type check without errors; 868 of 868 tests in the Chromia set and 157 of 157 in the other. Twenty-six faults put back into
+  the code one at a time were each caught.
+- In a real browser on a throwaway database with about 25,000 made-up slabs: fifteen ways of picking bays and reading on. The
+  version before left slabs out in twelve of them, this one in none. Thirty-five keys in Chrome and in Edge, each followed
+  by Escape, and ten in a browser without the means to open the list. The earlier browser tests of changes 14 and 15 ran
+  again without a difference.
+- The table's own search, next page and save were run 5,000 times against a made-up server (about 79,000 picks; saves slow,
+  lost and refused). One slab was left out in all: its save took longer than the three seconds a search waits.
+- **Known, and left as it is, because it is in every login's list:** after a search that failed, "Show the next" adds the new
+  search's slabs below the old list and takes the red warning away. "Retry" is right.

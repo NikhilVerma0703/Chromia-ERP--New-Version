@@ -33,6 +33,16 @@ export function pageSplit(offset: number, limit: number, realCount: number): {
   return { real: null, nb: lim > 0 ? { skip: off - real, take: lim } : null };
 }
 
+/**
+ * Where the next page starts when slabs may have left the list since it was read. In a search by bay, a slab given
+ * another bay in the table is no longer in the server's list, though its row still stands on the screen. Of the `shown`
+ * rows, `off` may have left it: counting them would pass over one slab for each. One that had not comes twice.
+ */
+export const nextPageFrom = (shown: number, off: number): number => Math.max(0, shown - off);
+
+/** How many slabs the list then comes to: the server's count, and the rows that have left it. One the page brought `again` had not. */
+export const listTotal = (total: number, off: number, again: number): number => total + Math.max(0, off - again);
+
 /** The line under the table: "1,000 of 1,312 slab(s)". */
 export function shownLine(shown: number, total: number | null): string {
   const n = (x: number) => x.toLocaleString("en-IN");

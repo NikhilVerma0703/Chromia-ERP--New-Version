@@ -33,7 +33,8 @@ vi.mock('@/lib/rbac', async (original) => ({
 
 import { POST } from '@/app/api/inventory/location/route';
 import { mayPickBay } from '@/lib/inventory/accessRules';
-import { BAY_PICK_NO_ANSWER, bayPickChoices, bayPickFailure, bayPickNote, bayPickSentence } from '@/lib/inventory/bayPick';
+import { BAY_PICK_NO_ANSWER, bayKeyOpens, bayKeyStopped, bayPickChoices, bayPickFailure, bayPickNote, bayPickSentence } from '@/lib/inventory/bayPick';
+import { INVENTORY_PAGE, listTotal, nextPageFrom, nextPageSize, pageSplit } from '@/lib/inventory/listPage';
 import { ROLE_RANK } from '@/lib/roles';
 
 const read = (p: string) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
@@ -108,6 +109,91 @@ describe('a pick', () => {
   });
 });
 
+describe('a key on the closed list', () => {
+  type Held = 'ctrlKey' | 'altKey' | 'metaKey' | null;
+  const pressed = (key: string, held: Held) => ({ key, ctrlKey: held === 'ctrlKey', altKey: held === 'altKey', metaKey: held === 'metaKey' });
+  const opens = (key: string, held: Held = null) => bayKeyOpens(pressed(key, held));
+  const stopped = (key: string, held: Held = null) => bayKeyStopped(pressed(key, held));
+  const MOVES = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+  it('opens the list where the browser would move it by itself', () => {
+    for (const key of [...MOVES, 'PageDown', 'PageUp', ' ', 'Enter']) expect(opens(key), key).toBe(true);
+    for (const key of MOVES) for (const held of ['ctrlKey', 'metaKey'] as const) expect(opens(key, held), `${held} ${key}`).toBe(true);
+    expect(opens('PageDown', 'metaKey')).toBe(true); // Firefox takes no notice of the Windows key
+  });
+  it('does nothing when it types: it would go on to move the list just opened, and Escape would save that bay', () => {
+    for (const key of ['b', 'B', '1', '-', '€']) { expect(opens(key), key).toBe(false); expect(stopped(key), key).toBe(true); }
+    for (const key of [' ', 'Enter']) expect(stopped(key), key).toBe(false); // a browser may open the list on these by itself
+    for (const held of ['ctrlKey', 'metaKey'] as const) for (const key of ['r', 'f']) expect(stopped(key, held), `${held} ${key}`).toBe(false);
+  });
+  it('is left to the browser when it is one of its own', () => {
+    for (const key of ['Tab', 'Escape', 'Shift', 'CapsLock', 'F1', 'F3', 'F5', 'F11', 'F12', 'BrowserRefresh', 'AudioVolumeMute', 'ContextMenu', 'Delete']) expect(opens(key), key).toBe(false);
+    for (const key of ['r', 'R', 'f', 'p', '0', 'F5', 'Control', 'PageDown']) expect(opens(key, 'ctrlKey'), `Ctrl ${key}`).toBe(false);
+    for (const key of ['r', 'f', 'Meta']) expect(opens(key, 'metaKey'), `Cmd ${key}`).toBe(false);
+    for (const key of ['ArrowLeft', 'ArrowRight', 'd', '4', 'Alt']) expect(opens(key, 'altKey'), `Alt ${key}`).toBe(false);
+  });
+});
+
+describe('a list searched by bay, after picks in it', () => {
+  it('passes over no slab, whatever became of the bays picked', () => {
+    let n = 7;
+    const chance = (below: number) => (n = (n * 48271) % 2147483647) % below; // the same picks each run
+    for (let list = 0; list < 60; list++) {
+      const real = chance(3400), old = chance(500);
+      const slabs = [...Array.from({ length: real }, (_, i) => 700_000 - i), ...Array.from({ length: old }, (_, i) => 9_000_001 + i)];
+      const left = new Set<number>(); // slabs the server no longer has in this search
+      const answer = (offset: number) => {
+        const now = slabs.filter((s) => !left.has(s)), high = now.filter((s) => s < 9_000_000), low = now.filter((s) => s >= 9_000_000);
+        const { real: a, nb: b } = pageSplit(offset, INVENTORY_PAGE, high.length);
+        return { total: now.length, page: [...(a ? high.slice(a.skip, a.skip + a.take) : []), ...(b ? low.slice(b.skip, b.skip + b.take) : [])] };
+      };
+      const first = answer(0), shown = [...first.page], picked = new Set<number>(); // rows whose bay was picked since the list was read
+      const pick = () => {
+        const slab = shown[chance(shown.length)];
+        picked.add(slab);
+        if (chance(2)) left.add(slab); // out of the search, whether the answer came or was lost
+        else left.delete(slab); // still in it: put back, refused, not saved yet
+      };
+      let total = first.total;
+      while (nextPageSize(shown.length, total) > 0) {
+        for (let k = chance(40); k > 0; k--) pick();
+        const room = chance(2) * 20, from = nextPageFrom(shown.length, picked.size + room);
+        for (let k = chance(room + 1); k > 0; k--) pick(); // while the page is on its way
+        const { total: count, page } = answer(from), have = new Set(shown);
+        const fresh = page.filter((s) => !have.has(s));
+        total = listTotal(count, shown.length - from, page.length - fresh.length);
+        shown.push(...fresh);
+        const missing = slabs.filter((s) => !left.has(s)).length - shown.filter((s) => !left.has(s)).length;
+        expect(nextPageSize(shown.length, total)).toBe(Math.min(INVENTORY_PAGE, missing));
+      }
+      expect(new Set(shown)).toEqual(new Set(slabs));
+      expect(shown).toHaveLength(slabs.length);
+    }
+  });
+  it('is what the table asks for, and only a pick made there changes it', () => {
+    const dash = read('src/components/inventory/InventoryDashboard.tsx');
+    for (const line of [
+      'const mayHaveLeft = (r: Slab): boolean => !!lastRun.current.bay\n    && (bayPicks.current.open.has(r.slabNumber) || (pickedBays.current.get(r.slabNumber)?.at ?? -1) >= listAskedAt.current);',
+      'const from = nextPageFrom(rows.length, rows.filter(mayHaveLeft).length + room);',
+      'p.set("offset", String(from));',
+      'if (lastRun.current.bay && bayPicks.current.sent - sent > room) return next(20);',
+      'next(0)\n      .catch(',
+      'setTotal(listTotal(t, rows.length - from, more.filter((r) => shown.has(r.slabNumber)).length));',
+      'return [...cur, ...more.filter((r) => !seen.has(r.slabNumber))];',
+      'listAskedAt.current = askedAt;\n        setRows(list);',
+      'const nth = ++bayPicks.current.sent;',
+      'bayPicks.current.open.set(slab, nth);\n    const save = fetch("/api/inventory/location", {',
+      'bayPicks.current.saves = bayPicks.current.saves.then(() => save);',
+      '(filters.bay && bayPicks.current.open.size > 0 ? Promise.race([bayPicks.current.saves, new Promise((r) => setTimeout(r, 3000))]).then(ask) : ask())',
+      'return why; }\n    if (bayPicks.current.open.get(slab) === nth) bayPicks.current.open.delete(slab);',
+      'pickedBays.current.set(slab, { bay, at: Date.now() });',
+    ]) expect(dash.split(line), line).toHaveLength(2);
+    expect(dash.match(/listAskedAt\.current = /g)).toHaveLength(1); // a page added below is not the list anew
+    expect(nextPageFrom(1000, 0)).toBe(1000);
+    expect(listTotal(3000, 0, 0)).toBe(3000);
+    expect(listTotal(3005, 0, 5)).toBe(3005); // slabs somebody added meanwhile: counted as before
+  });
+});
+
 describe('the table', () => {
   const dash = read('src/components/inventory/InventoryDashboard.tsx');
   const cell = read('src/components/inventory/BayCell.tsx');
@@ -121,5 +207,9 @@ describe('the table', () => {
   it('has no button and no editing mode: a list that saves on its change', () => {
     expect(cell).not.toMatch(/<button|>\s*(Edit|Save)\s*</);
     expect(cell).toMatch(/onChange=\{\(e\) => \{ e\.currentTarget\.blur\(\); void pick\(e\.target\.value\); \}\}/);
+    // Each key asks the rule, and where the browser cannot be told to open the list no key changes the bay either.
+    expect(cell).toContain('if (!bayKeyOpens(e)) return;\n');
+    expect(cell).toContain('if (typeof e.currentTarget.showPicker !== "function" && /^( |Enter)$/.test(e.key)) return;\n          e.preventDefault();\n          try { e.currentTarget.showPicker(); }');
+    expect(cell).toContain('onKeyPress={(e) => { if (bayKeyStopped(e)) e.preventDefault(); }}');
   });
 });

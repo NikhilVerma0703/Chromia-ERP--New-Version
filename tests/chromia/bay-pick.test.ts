@@ -172,10 +172,10 @@ describe('a list searched by bay, after picks in it', () => {
   it('is what the table asks for, and only a pick made there changes it', () => {
     const dash = read('src/components/inventory/InventoryDashboard.tsx');
     for (const line of [
-      'const mayHaveLeft = (r: Slab): boolean => !!lastRun.current.bay\n    && (bayPicks.current.open.has(r.slabNumber) || (pickedBays.current.get(r.slabNumber)?.at ?? -1) >= listAskedAt.current);',
+      'const mayHaveLeft = (r: Slab): boolean => shownRun.current.p.has("bay")\n    && (bayPicks.current.open.has(r.slabNumber) || (pickedBays.current.get(r.slabNumber)?.at ?? -1) >= listAskedAt.current);',
       'const from = nextPageFrom(rows.length, rows.filter(mayHaveLeft).length + room);',
       'p.set("offset", String(from));',
-      'if (lastRun.current.bay && bayPicks.current.sent - sent > room) return next(20);',
+      'if (p.has("bay") && bayPicks.current.sent - sent > room) return next(20);',
       'next(0)\n      .catch(',
       'setTotal(listTotal(t, rows.length - from, more.filter((r) => shown.has(r.slabNumber)).length));',
       'return [...cur, ...more.filter((r) => !seen.has(r.slabNumber))];',

@@ -472,6 +472,9 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
   // not whatever is in the boxes now — the two differ the moment someone starts
   // typing a new search while the failed one is still on screen.
   const lastRun = useRef({ ...EMPTY });
+  // The search whose list is on screen: its number and what it asked for. When the last search failed that is not lastRun,
+  // and "Show the next" goes on with this one.
+  const shownRun = useRef({ seq: 0, p: new URLSearchParams() });
   // Bays picked in the table, and when each was saved: a list that was asked for
   // before the save may still carry the old bay, and must not put it back.
   const pickedBays = useRef(new Map<number, { bay: string | null; at: number }>());
@@ -485,7 +488,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
   // When the list on screen was asked for.
   const listAskedAt = useRef(0);
   /** A row whose slab may have left a search by bay: its bay was picked here since the list was asked for, or that is not confirmed. */
-  const mayHaveLeft = (r: Slab): boolean => !!lastRun.current.bay
+  const mayHaveLeft = (r: Slab): boolean => shownRun.current.p.has("bay")
     && (bayPicks.current.open.has(r.slabNumber) || (pickedBays.current.get(r.slabNumber)?.at ?? -1) >= listAskedAt.current);
   const run = (filters: typeof EMPTY) => {
     const seq = ++runSeq.current;
@@ -517,6 +520,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
         setTotal(r.headers.has("X-Total-Count") && Number.isFinite(t) ? t : null);
         const list: Slab[] = withPickedBays(Array.isArray(d) ? d : [], askedAt);
         setLoadError(null);
+        shownRun.current = { seq, p };
         listAskedAt.current = askedAt;
         setRows(list);
         // keep the basket honest: refresh the data of any selected slab that this search
@@ -539,7 +543,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
       .finally(() => { if (latest()) setLoading(false); });
   };
 
-  // The next page of the SAME search (lastRun), appended. A slab already on
+  // The next page of the list on screen (shownRun), appended. A slab already on
   // screen is not added twice, should the list have shifted between pages.
   const loadMore = () => {
     if (loadingMore) return;
@@ -551,8 +555,7 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
     const next = async (room: number): Promise<void> => {
       const askedAt = Date.now();
       const sent = bayPicks.current.sent;
-      const p = filterParams(lastRun.current);
-      if (showPendingRef.current) p.set("pending", "1");
+      const p = new URLSearchParams(shownRun.current.p);
       // Rows the server's list may no longer have are not counted, or the page would pass over a slab for each (listPage).
       const from = nextPageFrom(rows.length, rows.filter(mayHaveLeft).length + room);
       p.set("offset", String(from));
@@ -561,12 +564,12 @@ export function InventoryDashboard({ admin: isRealAdmin = false, summaryOnly: ro
       const d = await r.json();
       if (seq !== runSeq.current) return;
       // More bays were picked meanwhile, and may have moved the list under the page: ask once more, with room for 20.
-      if (lastRun.current.bay && bayPicks.current.sent - sent > room) return next(20);
+      if (p.has("bay") && bayPicks.current.sent - sent > room) return next(20);
       const more: Slab[] = withPickedBays(Array.isArray(d) ? d : [], askedAt);
       const shown = new Set(rows.map((r) => r.slabNumber));
       const t = Number(r.headers.get("X-Total-Count"));
       if (r.headers.has("X-Total-Count") && Number.isFinite(t)) setTotal(listTotal(t, rows.length - from, more.filter((r) => shown.has(r.slabNumber)).length));
-      setLoadError(null);
+      if (shownRun.current.seq === seq) setLoadError(null); // the red bar of a failed search stays until one succeeds
       setRows((cur) => {
         const seen = new Set(cur.map((r) => r.slabNumber));
         return [...cur, ...more.filter((r) => !seen.has(r.slabNumber))];

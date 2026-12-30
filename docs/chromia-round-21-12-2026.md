@@ -23,7 +23,8 @@ Shared with Robo ERP: changes 1 and 2 are its CR-019, changes 3 and 4 its CR-020
 | 13 | Inventory → Finished Goods for the Chromia Incharge, as the main ERP's admin has it; closed to the Chromia operator | Done; in the main ERP from its first release of 30 Dec 2026 |
 | 14 | Finished Goods: the Chromia Incharge picks a slab's bay in the table, saved as it is picked | Done; in the main ERP from its first release of 30 Dec 2026 |
 | 15 | Inventory → Finished Goods for the Chromia operator: a page of its own with six search boxes, the slabs entered or corrected by hand, and a slab's bay as the one thing it can change | Done; in the main ERP from its first release of 30 Dec 2026 |
-| 16 | Finished Goods, two faults of the bay list put right: "Show the next 1,000" after bays were picked, and the browser's own keys on a closed list | Done |
+| 16 | Finished Goods, two faults of the bay list put right: "Show the next 1,000" after bays were picked, and the browser's own keys on a closed list | Done; in the main ERP from its eleventh release of 30 Dec 2026 |
+| 17 | Finished Goods: after a search that failed, "Show the next 1,000" goes on with the list on the screen, and the red bar stays until a search has succeeded | Done |
 
 ---
 
@@ -777,5 +778,50 @@ Both were found in the last review before the main ERP's release of 30 Dec and t
   again without a difference.
 - The table's own search, next page and save were run 5,000 times against a made-up server (about 79,000 picks; saves slow,
   lost and refused). One slab was left out in all: its save took longer than the three seconds a search waits.
-- **Known, and left as it is, because it is in every login's list:** after a search that failed, "Show the next" adds the new
-  search's slabs below the old list and takes the red warning away. "Retry" is right.
+- **Known then, and left as it was, because it was in every login's list:** after a search that failed, "Show the next" added
+  the new search's slabs below the old list and took the red warning away. "Retry" was right. Put right by change 17.
+
+### Change #17: "Show the next" after a search that failed (30 Dec 2026)
+
+#### Requirement (as given, condensed)
+
+The older fault named at the end of change 16, asked for as a fix of its own:
+
+> After a failed search, "Show the next" goes on with the list on the screen, with its own filters and its own count, and the
+> red bar stays until a search has succeeded. Retry still repeats the failed search. The same for "Show unapproved stock". No
+> new button, no new wording. With no failed search, every request, row, count and message is what it was, for every login.
+
+#### What was there
+
+- When a search fails, the old list stays on the screen under the red bar "Stock list not refreshed", with Retry. That is
+  right. "Show the next 1,000" then asked for the next page of the search that had failed: its slabs came under the old list,
+  the count became the failed search's, and the red bar was gone.
+
+#### Implemented
+
+- **The search whose list is on the screen is kept by itself** (`shownRun`), when its answer has arrived. "Show the next" takes
+  its request from there: the filters, and whether unapproved stock was asked for. `lastRun` stays what it was, the last
+  search asked for, and is Retry's alone.
+- **The red bar of a failed search stays** until a search has succeeded. A page that did not come has its own red bar, as
+  before, and the press that brings it takes that bar away.
+- **Bays picked in the table.** Change 16's rule for a list searched by bay goes by the list on the screen too, so it passes
+  over no slab when a search without a bay has failed after it.
+
+#### Files
+
+- `src/components/inventory/InventoryDashboard.tsx`, `tests/chromia/next-after-failed-search.test.ts` (new) and
+  `tests/chromia/bay-pick.test.ts` (two lines it names). No migration.
+
+#### Verified
+
+- Type check without errors; 872 of 872 tests in the Chromia set and 157 of 157 in the other. The fault put back in eight ways
+  was caught each time.
+- In a real browser on production builds of both versions, over a throwaway database with about 25,000 made-up slabs, with
+  requests made to fail (network lost, server error): a search, Clear, Retry, "Show unapproved stock" ticked and taken off, and
+  a list searched by bay with bays picked. The version before lost the red bar every time, and mixed the two lists or passed
+  over slabs. This one never did.
+- With nothing failing, a walk of 31 steps over the page (filters, Clear, sorting, "Show unapproved stock", "View as", "Show the
+  next" after each) gave the same requests and the same screen in both versions, as administrator and as Incharge. The bay
+  tests of change 16 ran again without a fault.
+- The table's own search and next page were also run against a made-up server: 4,800 sessions with no search failing, the same
+  at every step in both versions, and 5,000 with searches failing, without a fault. Both counts are for the two apps together.
